@@ -139,6 +139,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "ask",
             "review",
             "change",
+            "write",
             "optimize",
             "generate_code",
             "gate",

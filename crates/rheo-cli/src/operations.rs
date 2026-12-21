@@ -651,7 +651,7 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "read" | "rheo_read" | "rheo-read" => Some("read"),
         "grep" | "rheo_grep" | "rheo-grep" => Some("grep"),
         "review" | "rheo_review" | "rheo-review" | "code_review" => Some("review"),
-        "edit" | "rheo_write" | "rheo-edit" => Some("edit"),
+        "edit" | "rheo-edit" => Some("edit"),
         "optimize" | "rheo_optimize" | "rheo-optimize" => Some("optimize"),
         "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise" | "rheo-summarize"
         | "rheo-summarise" => Some("summarize"),
@@ -662,7 +662,9 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         | "rheo_inspect_img" | "read_image" | "read_screenshot" => Some("inspect_image"),
         "inspect_video" | "rheo_inspect_video" | "rheo-inspect-video" => Some("inspect_video"),
         "undo" | "rheo_undo" | "rheo-undo" => Some("undo"),
-        "change" | "rheo_change" | "rheo-change" => Some("change"),
+        "change" | "write" | "rheo_change" | "rheo-change" | "rheo_write" | "rheo-write" => {
+            Some("change")
+        }
         "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
         "gate" | "rheo_gate" | "rheo-gate" => Some("gate"),
         "help" | "rheo-help" | "rheo_help" => Some("help"),
@@ -1177,7 +1179,13 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
         };
         if inferred == "edit" {
             let mut edit = parse_edit(arguments)?;
-            edit.write = optional_bool(arguments, "write");
+            // Legacy `rheo_write` callers omitted `write` and expected a direct
+            // write; keep that default while honoring an explicit `write:false`.
+            edit.write = if name == "rheo_write" {
+                arguments.get("write").and_then(Value::as_bool).unwrap_or(true)
+            } else {
+                optional_bool(arguments, "write")
+            };
             return Ok(Operation::Edit(edit));
         }
         return parse(inferred, arguments);
@@ -2659,6 +2667,55 @@ pub(crate) struct ToolSpec {
     pub schema: fn() -> (Value, &'static [&'static str]),
 }
 
+fn change_tool(name: &'static str, description: &'static str) -> ToolSpec {
+    ToolSpec {
+        name,
+        description,
+        read_only: false,
+        schema: || {
+            (
+                json!({
+                    "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
+                    "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total`, `A.get`, `tests::name`, `mod::name`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
+                    "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
+                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
+                    "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
+                    "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
+                    "edits": {
+                        "type": "array",
+                        "description": "One atomic multi-file transaction: each item is `{path, symbol, content}` / `{path, symbol, old_string, new_string, replace_all}` or `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string/symbol or base.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string", "description": "File path relative to `root`."},
+                                "symbol": {"type": "string", "description": "Optional function/symbol target for this item (with `content` replaces the symbol; with `old_string`+`new_string` scopes inside it)."},
+                                "content": {"type": "string", "description": "Whole replacement file, new-file content, or (with `symbol`) the replacement function declaration/body."},
+                                "old_string": {"type": "string", "description": "Exact existing text to replace."},
+                                "new_string": {"type": "string", "description": "Replacement text."},
+                                "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
+                                "create": {"type": "boolean", "description": "Refuse if the file already exists. Default false.", "default": false}
+                            },
+                            "required": ["path"]
+                        }
+                    },
+                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
+                    "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
+                    "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
+                    "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
+                    "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
+                    "base": {"type": "string", "description": "Patch base revision."},
+                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
+                    "red_before": {"type": "string", "enum": ["optional", "required"], "description": "For code edits: optional (default) writes on a green suite with a weak-oracle warning when no test fails on the old production; required refuses until a covering test fails on the old production.", "default": "optional"},
+                    "write": {"type": "boolean", "description": "Set true to apply in one call; default false previews.", "default": false},
+                    "root": root_property()
+                }),
+                &[],
+            )
+        },
+    }
+}
+
 pub(crate) fn tools() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
@@ -2794,52 +2851,14 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                 )
             },
         },
-        ToolSpec {
-            name: "change",
-            description: "Use this tool for all project-file edits: symbol+hash addressed edits (`symbol` + `content` replaces one function declaration/body, or `symbol` + `old_string`+`new_string` scopes a replacement inside it; guard with `expect_hashes: {\"path:function\": hash}` from `read` function_hashes), whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Prefer `symbol` when editing a function so moved/duplicate text is unambiguous; `old_string` misses report the nearest line and whitespace-only matches, and `edits:[...]` reports all failing items at once across independent files. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production (existing functions need an assert-red; compile-red is accepted only for a new surface). `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds ranked follow-up hints; `expect_hashes` refuses stale hints.",
-            read_only: false,
-            schema: || {
-                (
-                    json!({
-                        "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
-                        "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total`, `A.get`, `tests::name`, `mod::name`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
-                        "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
-                        "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
-                        "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
-                        "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
-                        "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
-                        "edits": {
-                            "type": "array",
-                            "description": "One atomic multi-file transaction: each item is `{path, symbol, content}` / `{path, symbol, old_string, new_string, replace_all}` or `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string/symbol or base.",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "path": {"type": "string", "description": "File path relative to `root`."},
-                                    "symbol": {"type": "string", "description": "Optional function/symbol target for this item (with `content` replaces the symbol; with `old_string`+`new_string` scopes inside it)."},
-                                    "content": {"type": "string", "description": "Whole replacement file, new-file content, or (with `symbol`) the replacement function declaration/body."},
-                                    "old_string": {"type": "string", "description": "Exact existing text to replace."},
-                                    "new_string": {"type": "string", "description": "Replacement text."},
-                                    "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
-                                    "create": {"type": "boolean", "description": "Refuse if the file already exists. Default false.", "default": false}
-                                },
-                                "required": ["path"]
-                            }
-                        },
-                        "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
-                        "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
-                        "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
-                        "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
-                        "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
-                        "base": {"type": "string", "description": "Patch base revision."},
-                        "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
-                        "red_before": {"type": "string", "enum": ["optional", "required"], "description": "For code edits: optional (default) writes on a green suite with a weak-oracle warning when no test fails on the old production; required refuses until a covering test fails on the old production.", "default": "optional"},
-                        "write": {"type": "boolean", "description": "Set true to apply in one call; default false previews.", "default": false},
-                        "root": root_property()
-                    }),
-                    &[],
-                )
-            },
-        },
+        change_tool(
+            "change",
+            "Use this tool for all project-file edits (`write` is an equivalent alias): symbol+hash addressed edits (`symbol` + `content` replaces one function declaration/body, or `symbol` + `old_string`+`new_string` scopes a replacement inside it; guard with `expect_hashes: {\"path:function\": hash}` from `read` function_hashes), whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Prefer `symbol` when editing a function so moved/duplicate text is unambiguous; `old_string` misses report the nearest line and whitespace-only matches, and `edits:[...]` reports all failing items at once across independent files. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production (existing functions need an assert-red; compile-red is accepted only for a new surface). `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds ranked follow-up hints; `expect_hashes` refuses stale hints.",
+        ),
+        change_tool(
+            "write",
+            "Use this tool for all project-file edits (visible alias of `change`; identical schema and preview-first gate): whole-file, symbol+hash, `old_string`+`new_string`, multi-file `edits:[...]`, and unified patch writes. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`.",
+        ),
         ToolSpec {
             name: "optimize",
             description: "Preview or apply fold-aware rewrites and dead cuts for code, or invariance-witnessed condensation for prose. Set `write:true` to apply through the gate.",
@@ -3170,6 +3189,9 @@ mod tests {
             ("rheo-inspect-video", "inspect_video"),
             ("inspect_img", "inspect_image"),
             ("rheo-change", "change"),
+            ("write", "change"),
+            ("rheo-write", "change"),
+            ("rheo_write", "change"),
             ("rheo-undo", "undo"),
             ("rheo-verify", "verify"),
             ("rheo-gate", "gate"),
@@ -3264,6 +3286,29 @@ mod tests {
         }
         let direct = parse("edit", &args).expect("edit");
         let (cli, cleanup) = direct.prepare_cli().expect("edit cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let alias_preview = parse("write", &args).expect("write alias preview");
+        assert_eq!(alias_preview.canonical_name(), "edit");
+        let (cli, cleanup) = alias_preview.prepare_cli().expect("write alias cli");
+        assert!(!cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let alias_write = parse(
+            "write",
+            &json!({"path": "src/lib.rs", "content": "fn f() {}", "write": true}),
+        )
+        .expect("write alias apply");
+        let (cli, cleanup) = alias_write.prepare_cli().expect("write alias apply cli");
+        assert!(cli.contains(&"--write".to_string()), "{cli:?}");
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let legacy = parse("rheo_write", &args).expect("legacy rheo_write");
+        let (cli, cleanup) = legacy.prepare_cli().expect("legacy cli");
         assert!(cli.contains(&"--write".to_string()), "{cli:?}");
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
@@ -3501,6 +3546,7 @@ mod tests {
                 "ask",
                 "review",
                 "change",
+                "write",
                 "optimize",
                 "generate_code",
                 "gate",
@@ -3513,6 +3559,11 @@ mod tests {
             .into_iter()
             .find(|tool| tool.name == "change")
             .expect("change");
+        let write_tool = tools()
+            .into_iter()
+            .find(|tool| tool.name == "write")
+            .expect("write");
+        assert_eq!((change.schema)().0, (write_tool.schema)().0);
         let (properties, _) = (change.schema)();
         for hidden in ["target", "lossy", "document", "prompt"] {
             assert!(properties.get(hidden).is_none(), "{hidden} leaked");
@@ -3520,6 +3571,7 @@ mod tests {
         for alias in ["edit", "summarize", "move", "verify", "rheo-help"] {
             assert!(canonical_name(alias).is_some(), "hidden alias {alias}");
         }
+        assert_eq!(canonical_name("write"), Some("change"));
         assert_eq!(canonical_name("help"), Some("help"));
         assert_eq!(canonical_name("rheo-help"), Some("help"));
     }
@@ -3542,6 +3594,20 @@ mod tests {
             change.description.contains("call once with `write:true`"),
             "{}",
             change.description
+        );
+        let write = tools
+            .iter()
+            .find(|tool| tool.name == "write")
+            .expect("write");
+        assert!(
+            write.description.contains("Do not use Bash, Python heredocs"),
+            "{}",
+            write.description
+        );
+        assert!(
+            write.description.contains("call once with `write:true`"),
+            "{}",
+            write.description
         );
         for name in ["read", "grep"] {
             let tool = tools.iter().find(|tool| tool.name == name).expect(name);
@@ -3844,7 +3910,7 @@ mod tests {
         )
         .expect("parse scoped near miss");
         let error = scoped_miss.prepare_cli().expect_err("scoped near miss");
-        assert!(error.contains("around line 23"), "{error}");
+        assert!(error.contains("line(s) 23-23"), "{error}");
 
         let wrong = parse(
             "change",
@@ -3858,7 +3924,7 @@ mod tests {
         let error = wrong.prepare_cli().expect_err("near miss");
         assert!(error.contains("old_string was not found"), "{error}");
         assert!(error.contains("nearest match"), "{error}");
-        assert!(error.contains("  1: pub fn total"), "{error}");
+        assert!(error.contains("nearest match is line(s) 1-7"), "{error}");
 
         let whitespace = parse(
             "change",

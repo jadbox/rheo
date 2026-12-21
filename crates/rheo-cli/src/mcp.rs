@@ -2,7 +2,7 @@
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
 //! advertises one compact surface: `help`, `read`, `grep`, `ask`, `review`,
-//! `change`, `optimize`, `generate_code`, `gate`, `undo`, `inspect_image`,
+//! `change` (alias `write`), `optimize`, `generate_code`, `gate`, `undo`, `inspect_image`,
 //! and `inspect_video`.
 //! The names are prefix-neutral because MCP clients already prefix them with
 //! the server name. Compatibility names (`edit`, `summarize`, `move`, `verify`,
@@ -272,7 +272,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` edits; reserve shell for builds and tests. `read` returns content + outline/contracts/hashes/next (supports `reads:[...]`, `sections:[...]`, `meta_only:true`, impact on focused `function` reads, and scoped WGSL footguns); `grep` groups matches by function/section (`patterns:[...]`, `greps:[...]`, `regex:true` for `a|b`, default cap 32 total matches). Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:fn\": hash}` (qualified, e.g. `tests::name`); also accepts whole-file/patch/`edits:[...]`, previews by default, applies with `write:true` (clean tree or `snapshot_files`). Code edits default `red_before` optional (green writes with weak-oracle warning); `red_before:required` demands assert-red on existing functions. `optimize`/`generate_code` are preview-first (WGSL includes static footguns); `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` accepts 1–3 images or single-strip `panels` (`1`, `2x1`, `1x2`, `3x1`, `1x3`; never mixed); `inspect_video` accepts one short clip. Call `help` once (`full:true` for README). Not for arithmetic or general knowledge."
+            "instructions": "Prefer `read`, `grep`, and `change` (alias `write`) over shell `cat`/`rg`/`python` edits; reserve shell for builds and tests. `read` returns content + outline/contracts/hashes/next (supports `reads:[...]`, `sections:[...]`, `meta_only:true`, impact on focused `function` reads, and scoped WGSL footguns); `grep` groups matches by function/section (`patterns:[...]`, `greps:[...]`, `regex:true` for `a|b`, default cap 32 total matches). Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:fn\": hash}` (qualified, e.g. `tests::name`); also accepts whole-file/patch/`edits:[...]`, previews by default, applies with `write:true` (clean tree or `snapshot_files`). Code edits default `red_before` optional (green writes with weak-oracle warning); `red_before:required` demands assert-red on existing functions. `optimize`/`generate_code` are preview-first (WGSL includes static footguns); `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` accepts 1–3 images or single-strip `panels` (`1`, `2x1`, `1x2`, `3x1`, `1x3`; never mixed); `inspect_video` accepts one short clip. Call `help` once (`full:true` for README). Not for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),

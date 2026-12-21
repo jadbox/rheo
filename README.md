@@ -1088,15 +1088,16 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-The registry advertises a compact 12-tool surface, ordered **`help`**,
-**`read`**, **`grep`**, **`ask`**, **`review`**, **`change`**, **`optimize`**,
-**`generate_code`**, **`gate`**, **`undo`**, **`inspect_image`**,
-**`inspect_video`**. Tool names
-are prefix-neutral: raw MCP lists `read`/`change`, and OpenCode's direct tool
-exposure prefixes them once as `rheo_read`/`rheo_change` (no `rheo_rheo-*`). `help` takes no arguments and
+The registry advertises a compact 13-tool surface, ordered **`help`**,
+**`read`**, **`grep`**, **`ask`**, **`review`**, **`change`**, **`write`** (alias for
+**`change`**), **`optimize`**, **`generate_code`**, **`gate`**, **`undo`**,
+**`inspect_image`**, **`inspect_video`**. Tool names
+are prefix-neutral: raw MCP lists `read`/`change`/`write`, and OpenCode's direct tool
+exposure prefixes them once as `rheo_read`/`rheo_change`/`rheo_write` (no `rheo_rheo-*`). `help` takes no arguments and
 returns the build git hash plus a compact operating guide (`full: true` for
 this README); call it once to discover the read/grep-first workflow.
-Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**, and
+Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**,
+**`rheo-write`**, **`rheo_write`** (legacy direct-write default), and
 **`rheo-help`** remain callable by old clients but are not advertised.
 `read` returns the requested content plus outline/contract/coverage insights,
 hashes, next calls, and (for a focused `function` read) a cross-file `impact`
@@ -1191,13 +1192,15 @@ execute in-process through one typed dispatcher and return
 `structuredContent` beside text. A refusal returns `isError: true` and the
 named reason.
 
-#### MCP write operation (`change`)
+#### MCP write operation (`change` / `write`)
 
-Prefer `read`, `grep`, and `change` over shell/Python file writes; do not
+Prefer `read`, `grep`, and `change` (or its advertised alias `write`) over
+shell/Python file writes; do not
 modify project files through Bash/Python heredocs, sed, or redirection. Use
-`change`: preview first (`write: false` is the default) and apply with
-`write: true`. `edit`/`rheo_write` remain compatibility aliases that apply
-immediately; they are not advertised.
+`change`/`write`: preview first (`write: false` is the default) and apply with
+`write: true`. `edit` (and legacy `rheo_write`) remain compatibility aliases;
+`rheo_write` applies immediately when `write` is omitted. They are not
+advertised.
 
 - **Whole file**: pass `path` and `content` (the complete new file). Omit
   `base`. Use for tracked, clean files with a discriminating test; new or
