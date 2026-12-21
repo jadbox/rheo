@@ -82,7 +82,7 @@ pub fn log(
     prune_old(&dir, &today, &day);
     let path = dir.join(&today);
     let raw_file = write_raw(&dir, &day, output, now);
-    let line = json!({
+    let mut record = json!({
         "ts": secs,
         "ts_ms": secs.saturating_mul(1000).saturating_add(now.subsec_millis() as u64),
         "surface": surface,
@@ -94,11 +94,21 @@ pub fn log(
         "error": error,
         "ms": ms,
     })
-    .to_string();
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = file.write_all(line.as_bytes());
-        let _ = file.write_all(b"\n");
-    }
+    .to_string()
+    .into_bytes();
+    record.push(b'\n');
+    append_record(&path, &record);
+}
+
+/// Append one JSONL line under an exclusive lock and in one write. CLI and
+/// MCP processes share the daily file; separate line and newline writes
+/// interleaved into concatenated JSON objects.
+fn append_record(path: &Path, record: &[u8]) {
+    let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) else {
+        return;
+    };
+    let _ = file.lock();
+    let _ = file.write_all(record);
 }
 
 /// The full output as plain text beside the JSONL metadata; a debugging aid
@@ -164,5 +174,51 @@ mod tests {
         assert_eq!(day_name(0), "1970-01-01");
         assert_eq!(day_name(86_400), "1970-01-02");
         assert_eq!(day_name(1_797_357_279), "2026-12-15");
+    }
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn concurrent_trace_appends_stay_valid_jsonl() {
+        let _guard = ENV_LOCK.lock().expect("env lock");
+        let dir = std::env::temp_dir().join(format!("rheo-trace-append-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let previous = std::env::var_os("RHEO_TRACE_LOG");
+        unsafe { std::env::set_var("RHEO_TRACE_LOG", &dir) };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_secs();
+        let path = dir.join(format!("trace-{}.jsonl", day_name(now)));
+        let workers: Vec<_> = (0..8)
+            .map(|worker| {
+                std::thread::spawn(move || {
+                    for index in 0..25 {
+                        let params = json!({
+                            "worker": worker,
+                            "index": index,
+                            "pad": "x".repeat(4096),
+                        });
+                        log("test", "concurrent", &params, "ok", false, 1);
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().expect("worker");
+        }
+        match previous {
+            Some(value) => unsafe { std::env::set_var("RHEO_TRACE_LOG", value) },
+            None => unsafe { std::env::remove_var("RHEO_TRACE_LOG") },
+        }
+        let text = fs::read_to_string(&path).expect("trace file");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 200, "one line per event");
+        for line in lines {
+            let row: Value =
+                serde_json::from_str(line).unwrap_or_else(|error| panic!("{error}: {line}"));
+            assert_eq!(row["method"], "concurrent");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }
