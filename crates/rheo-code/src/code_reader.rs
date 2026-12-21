@@ -870,7 +870,8 @@ pub fn changed_tests(language: Language, before: &str, after: &str) -> Vec<Strin
     reader(language).changed_tests(before, after)
 }
 
-/// The production names whose function source changed between two revisions.
+/// The production names whose function source changed or was removed between
+/// two revisions.
 pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<String> {
     let reader = reader(language);
     let before_slices = reader.function_slices(before);
@@ -878,11 +879,21 @@ pub fn changed_functions(language: Language, before: &str, after: &str) -> Vec<S
         .iter()
         .map(|(name, start, end)| (name.as_str(), &before[*start..*end]))
         .collect();
+    let after_slices = reader.function_slices(after);
+    let after_names: std::collections::BTreeSet<&str> = after_slices
+        .iter()
+        .map(|(name, _, _)| name.as_str())
+        .collect();
     let mut changed = Vec::new();
-    for (name, start, end) in reader.function_slices(after) {
-        let after_source = &after[start..end];
+    for (name, start, end) in &after_slices {
+        let after_source = &after[*start..*end];
         if before_by_name.get(name.as_str()).copied() != Some(after_source) {
-            changed.push(name);
+            changed.push(name.clone());
+        }
+    }
+    for name in before_by_name.keys() {
+        if !after_names.contains(name) {
+            changed.push((*name).to_string());
         }
     }
     changed
@@ -1525,6 +1536,16 @@ fn uncaught_call(language: Language, block: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_function_is_a_changed_function() {
+        let before = "pub fn f() -> i64 { 1 }\n\npub fn gone() -> i64 { 2 }\n";
+        let after = "pub fn f() -> i64 { 1 }\n";
+        assert_eq!(
+            changed_functions(Language::Rust, before, after),
+            vec!["gone"]
+        );
+    }
 
     #[test]
     fn a_generated_tree_is_outside_the_project_source() {

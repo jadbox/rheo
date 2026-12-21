@@ -3052,11 +3052,12 @@ fn refused_oracle(
     Ok(ExitCode::from(1))
 }
 
-/// The production functions whose body differs between the two sources. A
-/// test function (after the first `#[cfg(test)]`) is not a goal target.
-/// The after source with every changed production function reverted to its
-/// before slice. Tests anywhere in the file are kept, not just a tail module.
-/// None when the production text changed outside a function (unwitnessable).
+/// The production functions whose body differs or was removed between the two
+/// sources. A test function (after the first `#[cfg(test)]`) is not a goal
+/// target. The after source with every changed production function reverted to
+/// its before slice and deleted functions restored; tests anywhere in the file
+/// are kept, not just a tail module. None when the production text changed
+/// outside a function (unwitnessable).
 fn revert_production_language(
     language: rheo_code::code_reader::Language,
     before: &str,
@@ -3087,6 +3088,15 @@ fn revert_production_language(
             out.push('\n');
         }
         return Some(out);
+    }
+    if changed
+        .iter()
+        .any(|name| {
+            rheo_code::code_reader::function_source(language, before, name).is_some()
+                && rheo_code::code_reader::function_source(language, after, name).is_none()
+        })
+    {
+        return Some(before.to_string());
     }
     let mut red = after.to_string();
     let existing: Vec<&String> = changed
@@ -4728,6 +4738,26 @@ mod tests {
         let before = "pub fn f() -> i64 { 1 }\n";
         let after = "pub fn f() -> i64 { 2 }\n";
         assert_eq!(changed_functions(before, after), vec!["f"]);
+    }
+
+    #[test]
+    fn a_deleted_function_is_a_production_target_and_restores_for_red() {
+        let before = "pub fn f() -> i64 { 1 }\n\npub fn gone() -> i64 { 2 }\n";
+        let after = "pub fn f() -> i64 { 1 }\n";
+        assert_eq!(changed_functions(before, after), vec!["gone"]);
+        assert_eq!(revert_production(before, after).as_deref(), Some(before));
+
+        let py_before = "def f():\n    return 1\n\n\ndef gone():\n    return 2\n";
+        let py_after = "def f():\n    return 1\n";
+        let language = rheo_code::code_reader::Language::Python;
+        assert_eq!(
+            changed_functions_language(language, py_before, py_after),
+            vec!["gone"]
+        );
+        assert_eq!(
+            revert_production_language(language, py_before, py_after).as_deref(),
+            Some(py_before)
+        );
     }
 
     #[test]

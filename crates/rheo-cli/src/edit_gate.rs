@@ -107,7 +107,9 @@ pub(crate) fn function_units(
         let before_source = rheo_code::code_reader::function_source(language, before, &name);
         let after_source = rheo_code::code_reader::function_source(language, after, &name);
         let (line_start, line_end) =
-            rheo_code::code_reader::function_line_range(language, after, &name).unwrap_or((1, 1));
+            rheo_code::code_reader::function_line_range(language, after, &name)
+                .or_else(|| rheo_code::code_reader::function_line_range(language, before, &name))
+                .unwrap_or((1, 1));
         units.push(ChangedUnit {
             kind: "function",
             file: file.to_string(),
