@@ -385,6 +385,24 @@ fn parse_deduction(text: &str) -> Option<LogicQuestion> {
         })?;
     let question = &sentences[query_index];
     let lower_question = question.to_ascii_lowercase();
+    if [
+        "are there ",
+        "is there ",
+        "are any ",
+        "do any ",
+        "does any ",
+        "what ",
+        "who ",
+        "where ",
+        "when ",
+        "why ",
+        "how ",
+    ]
+    .iter()
+    .any(|prefix| lower_question.starts_with(prefix))
+    {
+        return None;
+    }
     let clause = if let Some(rest) = lower_question.strip_prefix("does it follow that ") {
         rest.to_string()
     } else if let Some(rest) = lower_question.strip_prefix("does this follow that ") {

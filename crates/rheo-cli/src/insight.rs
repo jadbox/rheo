@@ -1,6 +1,6 @@
 //! `rheo read` and `rheo grep`: content plus structural insight.
 
-use rheo_host::insight::{GrepOptions, ReadBatchItem, ReadOptions};
+use rheo_host::insight::{GrepBatchItem, GrepOptions, ReadBatchItem, ReadOptions};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -10,7 +10,7 @@ fn usage_read() -> &'static str {
 }
 
 fn usage_grep() -> &'static str {
-    "usage: rheo grep <pattern> [path] [--root DIR] [--regex] [--ignore-case] [--limit N] [--context N] [--json]\n\
+    "usage: rheo grep <pattern> [path] [--root DIR] [--regex] [--ignore-case] [--limit N] [--max-total N] [--context N] [--batch-json JSON] [--json]\n\
        groups matches by enclosing function/heading with per-file insights and next reads"
 }
 
@@ -109,6 +109,7 @@ pub(crate) fn read_command(args: &[String]) -> Result<ExitCode, String> {
 
 pub(crate) fn grep_command(args: &[String]) -> Result<ExitCode, String> {
     let mut pattern: Option<String> = None;
+    let mut batch_json: Option<String> = None;
     let mut options = GrepOptions::default();
     let mut root = PathBuf::from(".");
     let mut json = false;
@@ -122,6 +123,14 @@ pub(crate) fn grep_command(args: &[String]) -> Result<ExitCode, String> {
             "--json" => {
                 json = true;
                 index += 1;
+            }
+            "--batch-json" => {
+                batch_json = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--batch-json` requires a JSON array".to_string())?
+                        .clone(),
+                );
+                index += 2;
             }
             "--root" => {
                 root = PathBuf::from(
@@ -140,6 +149,9 @@ pub(crate) fn grep_command(args: &[String]) -> Result<ExitCode, String> {
             }
             "--limit" => {
                 options.limit = parse_usize(args, &mut index, "--limit")?;
+            }
+            "--max-total" | "--max-total-matches" => {
+                options.max_total_matches = parse_usize(args, &mut index, "--max-total")?;
             }
             "--context" | "-C" => {
                 options.context_lines = parse_usize(args, &mut index, "--context")?.min(3);
@@ -161,6 +173,24 @@ pub(crate) fn grep_command(args: &[String]) -> Result<ExitCode, String> {
                 index += 1;
             }
         }
+    }
+    if let Some(raw_batch) = batch_json {
+        let items: Vec<GrepBatchItem> = serde_json::from_str(&raw_batch)
+            .map_err(|error| format!("invalid `--batch-json`: {error}"))?;
+        let report = rheo_host::insight::grep_batch_report(&root, &items)?;
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|error| error.to_string())?
+            );
+        } else {
+            print!("{}", rheo_host::insight::render_grep_batch(&report));
+        }
+        return if report.get("status").and_then(serde_json::Value::as_str) == Some("error") {
+            Ok(ExitCode::from(1))
+        } else {
+            Ok(ExitCode::SUCCESS)
+        };
     }
     let pattern = pattern.ok_or_else(|| usage_grep().to_string())?;
     let report = rheo_host::insight::grep_report(&root, &pattern, &options)?;

@@ -53,7 +53,9 @@ pub(crate) struct GrepArgs {
     pub regex: bool,
     pub ignore_case: bool,
     pub limit: usize,
+    pub max_total_matches: usize,
     pub context_lines: usize,
+    pub greps: Vec<rheo_host::insight::GrepBatchItem>,
     pub root: Option<String>,
     pub json: bool,
 }
@@ -394,6 +396,14 @@ impl Operation {
                 out
             }
             Self::Grep(args) => {
+                if !args.greps.is_empty() {
+                    let batch_json = serde_json::to_string(&args.greps).unwrap_or_default();
+                    let mut out = vec!["grep".to_string(), "--batch-json".to_string(), batch_json];
+                    if args.json {
+                        out.push("--json".to_string());
+                    }
+                    return out;
+                }
                 let mut out = vec!["grep".to_string(), args.pattern.clone()];
                 if let Some(path) = &args.path {
                     out.push(path.clone());
@@ -407,6 +417,10 @@ impl Operation {
                 if args.limit != 50 {
                     out.push("--limit".to_string());
                     out.push(args.limit.to_string());
+                }
+                if args.max_total_matches != rheo_host::insight::DEFAULT_MAX_TOTAL_MATCHES {
+                    out.push("--max-total".to_string());
+                    out.push(args.max_total_matches.to_string());
                 }
                 if args.context_lines > 0 {
                     out.push("--context".to_string());
@@ -1179,24 +1193,7 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             session: optional_text(arguments, "session"),
         }),
         "read" => Operation::Read(parse_read(arguments, root)?),
-        "grep" => Operation::Grep(GrepArgs {
-            pattern: required_text(arguments, "pattern")?,
-            path: optional_text(arguments, "path")
-                .or_else(|| optional_text(arguments, "directory")),
-            regex: optional_bool(arguments, "regex"),
-            ignore_case: optional_bool(arguments, "ignore_case"),
-            limit: optional_usize(arguments, "limit")?
-                .unwrap_or(50)
-                .clamp(1, 200),
-            context_lines: optional_usize(arguments, "context_lines")?
-                .unwrap_or(0)
-                .min(3),
-            root,
-            json: arguments
-                .get("json")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-        }),
+        "grep" => Operation::Grep(parse_grep(arguments, root)?),
         "review" => Operation::Review(parse_review(arguments, root)?),
         "edit" => Operation::Edit(parse_edit(arguments)?),
         "optimize" => Operation::Optimize(OptimizeArgs {
@@ -1395,6 +1392,143 @@ fn parse_read(arguments: &Value, root: Option<String>) -> Result<ReadArgs, Strin
         function,
         meta_only,
         reads: Vec::new(),
+        root,
+        json,
+    })
+}
+
+fn parse_grep(arguments: &Value, root: Option<String>) -> Result<GrepArgs, String> {
+    let default_path =
+        optional_text(arguments, "path").or_else(|| optional_text(arguments, "directory"));
+    let default_regex = optional_bool(arguments, "regex");
+    let default_ignore_case = optional_bool(arguments, "ignore_case");
+    let default_limit = optional_usize(arguments, "limit")?.unwrap_or(50).clamp(1, 200);
+    let default_max_total = optional_usize(arguments, "max_total_matches")?
+        .unwrap_or(rheo_host::insight::DEFAULT_MAX_TOTAL_MATCHES)
+        .clamp(1, 300);
+    let default_context = optional_usize(arguments, "context_lines")?
+        .unwrap_or(0)
+        .min(3);
+    let json = arguments
+        .get("json")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let single_pattern = optional_text(arguments, "pattern");
+    let has_patterns = arguments
+        .get("patterns")
+        .is_some_and(|value| !value.is_null());
+    let has_greps = arguments.get("greps").is_some_and(|value| !value.is_null());
+    if has_patterns && has_greps {
+        return Err("use either `patterns` or `greps`, not both".to_string());
+    }
+    if has_greps {
+        if single_pattern.is_some() {
+            return Err("`greps` cannot be combined with top-level `pattern`".to_string());
+        }
+        let array = arguments
+            .get("greps")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "`greps` must be an array of grep objects".to_string())?;
+        if array.is_empty() {
+            return Err("`greps` must contain at least one item".to_string());
+        }
+        let mut greps = Vec::with_capacity(array.len());
+        for (index, item) in array.iter().enumerate() {
+            if !item.is_object() {
+                return Err(format!("`greps[{index}]` must be an object"));
+            }
+            let pat = required_text(item, "pattern")
+                .map_err(|_| format!("`greps[{index}].pattern` is required"))?;
+            let path = optional_text(item, "path")
+                .or_else(|| optional_text(item, "directory"))
+                .or_else(|| default_path.clone());
+            greps.push(rheo_host::insight::GrepBatchItem {
+                pattern: pat,
+                path,
+                regex: if item.get("regex").is_some() {
+                    optional_bool(item, "regex")
+                } else {
+                    default_regex
+                },
+                ignore_case: if item.get("ignore_case").is_some() {
+                    optional_bool(item, "ignore_case")
+                } else {
+                    default_ignore_case
+                },
+                limit: optional_usize(item, "limit")?
+                    .unwrap_or(default_limit)
+                    .clamp(1, 200),
+                max_total_matches: optional_usize(item, "max_total_matches")?
+                    .unwrap_or(default_max_total)
+                    .clamp(1, 300),
+                context_lines: optional_usize(item, "context_lines")?
+                    .unwrap_or(default_context)
+                    .min(3),
+            });
+        }
+        return Ok(GrepArgs {
+            pattern: String::new(),
+            path: None,
+            regex: default_regex,
+            ignore_case: default_ignore_case,
+            limit: default_limit,
+            max_total_matches: default_max_total,
+            context_lines: default_context,
+            greps,
+            root,
+            json,
+        });
+    }
+    if has_patterns {
+        if single_pattern.is_some() {
+            return Err("`patterns` cannot be combined with top-level `pattern`".to_string());
+        }
+        let array = arguments
+            .get("patterns")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "`patterns` must be an array of pattern strings".to_string())?;
+        if array.is_empty() {
+            return Err("`patterns` must contain at least one pattern".to_string());
+        }
+        let mut greps = Vec::with_capacity(array.len());
+        for (index, item) in array.iter().enumerate() {
+            let pat = item
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("`patterns[{index}]` must be a non-empty string"))?;
+            greps.push(rheo_host::insight::GrepBatchItem {
+                pattern: pat.to_string(),
+                path: default_path.clone(),
+                regex: default_regex,
+                ignore_case: default_ignore_case,
+                limit: default_limit,
+                max_total_matches: default_max_total,
+                context_lines: default_context,
+            });
+        }
+        return Ok(GrepArgs {
+            pattern: String::new(),
+            path: default_path,
+            regex: default_regex,
+            ignore_case: default_ignore_case,
+            limit: default_limit,
+            max_total_matches: default_max_total,
+            context_lines: default_context,
+            greps,
+            root,
+            json,
+        });
+    }
+    let pattern = single_pattern.ok_or_else(|| "`pattern` (or `patterns`/`greps`) is required".to_string())?;
+    Ok(GrepArgs {
+        pattern,
+        path: default_path,
+        regex: default_regex,
+        ignore_case: default_ignore_case,
+        limit: default_limit,
+        max_total_matches: default_max_total,
+        context_lines: default_context,
+        greps: Vec::new(),
         root,
         json,
     })
@@ -2266,7 +2400,13 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 fn relative_edit_path(root: &Path, absolute: &Path) -> Result<String, String> {
     let relative = absolute
         .strip_prefix(root)
-        .map_err(|_| format!("`{}` is not under {}", absolute.display(), root.display()))?;
+        .map_err(|_| {
+            format!(
+                "`{}` is not under {}; pass `root: \"<target-repo>\"` for files outside this workspace",
+                absolute.display(),
+                root.display()
+            )
+        })?;
     let parts: Vec<String> = relative
         .components()
         .map(|component| component.as_os_str().to_string_lossy().to_string())
@@ -2582,20 +2722,39 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "grep",
-            description: "Search file contents with matches grouped by enclosing function or section plus insight and compact cross-file impact for up to three matched symbols. Prefer over shell grep/rg; fixed-string by default; set `regex` or `ignore_case`.",
+            description: "Search file contents with matches grouped by enclosing function or section plus insight and compact cross-file impact for up to three matched symbols. Prefer over shell grep/rg; fixed-string by default (set `regex:true` for `a|b`). Pass `patterns:[...]` for multiple patterns on one `path`, or `greps:[...]` to batch patterns/paths sharing file reads. Default cap is 32 total matches.",
             read_only: true,
             schema: || {
                 (
                     json!({
-                        "pattern": {"type": "string", "description": "Literal text, or a regular expression when `regex` is true."},
+                        "pattern": {"type": "string", "description": "Literal text, or a regular expression when `regex` is true; omit when passing `patterns` or `greps`."},
+                        "patterns": {"type": "array", "items": {"type": "string"}, "description": "Optional list of patterns to search under the same `path` in one call."},
+                        "greps": {
+                            "type": "array",
+                            "description": "Optional batch of up to 16 grep items `{pattern, path?, regex?, ignore_case?, limit?, max_total_matches?, context_lines?}` sharing cached file reads.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "pattern": {"type": "string"},
+                                    "path": {"type": "string"},
+                                    "regex": {"type": "boolean", "default": false},
+                                    "ignore_case": {"type": "boolean", "default": false},
+                                    "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                                    "max_total_matches": {"type": "integer", "minimum": 1, "maximum": 300},
+                                    "context_lines": {"type": "integer", "minimum": 0, "maximum": 3}
+                                },
+                                "required": ["pattern"]
+                            }
+                        },
                         "path": {"type": "string", "description": "Optional file or directory scope relative to `root`."},
                         "regex": {"type": "boolean", "description": "Treat `pattern` as a regular expression. Default false.", "default": false},
                         "ignore_case": {"type": "boolean", "description": "Case-insensitive match. Default false.", "default": false},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches per file. Default 50."},
+                        "max_total_matches": {"type": "integer", "minimum": 1, "maximum": 300, "description": "Maximum total matches across all files. Default 32.", "default": 32},
                         "context_lines": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Optional surrounding lines per match. Default 0."},
                         "root": root_property()
                     }),
-                    &["pattern"],
+                    &[],
                 )
             },
         },
@@ -3959,5 +4118,49 @@ mod tests {
         assert!(error.contains("edits[0]"), "{error}");
         assert!(error.contains("edits[1]"), "{error}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_operation_parses_patterns_greps_and_max_total_default() {
+        let single = parse("grep", &json!({"pattern": "foo"})).expect("single");
+        let Operation::Grep(args) = single else {
+            panic!("grep");
+        };
+        assert_eq!(args.max_total_matches, 32);
+        assert!(args.greps.is_empty());
+
+        let patterns = parse(
+            "grep",
+            &json!({"path": "src/lib.rs", "patterns": ["foo", "bar"], "max_total_matches": 10}),
+        )
+        .expect("patterns");
+        assert!(patterns.cli_args().contains(&"--batch-json".to_string()));
+        let Operation::Grep(args) = patterns else {
+            panic!("grep");
+        };
+        assert_eq!(args.greps.len(), 2);
+        assert_eq!(args.greps[0].path.as_deref(), Some("src/lib.rs"));
+        assert_eq!(args.greps[0].max_total_matches, 10);
+
+        let batch = parse(
+            "grep",
+            &json!({
+                "greps": [
+                    {"pattern": "a|b", "regex": true, "path": "a.rs"},
+                    {"pattern": "c", "path": "b.rs"}
+                ]
+            }),
+        )
+        .expect("greps");
+        let Operation::Grep(args) = batch else {
+            panic!("grep");
+        };
+        assert_eq!(args.greps.len(), 2);
+        assert!(args.greps[0].regex);
+        assert_eq!(args.greps[1].path.as_deref(), Some("b.rs"));
+
+        assert!(parse("grep", &json!({"pattern": "a", "patterns": ["b"]})).is_err());
+        assert!(parse("grep", &json!({"patterns": ["a"], "greps": [{"pattern": "b"}]})).is_err());
+        assert!(parse("grep", &json!({})).is_err());
     }
 }

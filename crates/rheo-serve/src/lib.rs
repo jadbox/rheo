@@ -304,7 +304,6 @@ Prose: without --reader, a normal question goes to every text resource in the
        global library; --reader NAME narrows the scope to one entry or file.
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
 Tools: rheo_query, rheo_check, rheo_contract_check, rheo_add_function, rheo_modify_function,
-MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
        rheo_plan (returns commands only; the client executes them).
 Uploaded text, Markdown, and PDF files become resources; an uploaded .rhl can
 supply the program. Unknown explicitly requested facts can call a declared
@@ -1588,6 +1587,9 @@ impl Server {
         let Some(raw_messages) = body.get("messages").and_then(Value::as_array) else {
             return json_error(400, "`messages` must be an array");
         };
+        if raw_messages.is_empty() {
+            return json_error(400, "`messages` must not be empty");
+        }
         if std::env::var_os("RHEO_SERVE_DEBUG").is_some() {
             for (i, msg) in raw_messages.iter().enumerate() {
                 let role = msg.get("role").and_then(Value::as_str).unwrap_or("?");
@@ -2093,6 +2095,14 @@ impl Server {
                 &[]
             };
         if let Some(intent) = truth_query_intent(&prompt, documents, json) {
+            return Ok(intent);
+        }
+        // Self-contained deductive/ordering/riddle prompts must not fall
+        // through to the multi-book library search.
+        if documents.is_empty()
+            && rheo_reason::logic_question::parse_logic_question(&prompt).is_some()
+            && let Some(intent) = self.inquiry_answer(&prompt)
+        {
             return Ok(intent);
         }
         // A consistency question over an attached prose document is the
@@ -2759,16 +2769,37 @@ impl Server {
                         // reader's wire form: the rows' details are the answer and
                         // the library is the citation.
                         let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
-                        let (text, cites) = reader_envelope_view(&value);
-                        let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
-                            "supported"
-                        } else {
-                            "refused"
-                        };
+                        let (text, raw_cites) = reader_envelope_view(&value);
+                        let is_ok = value.get("status").and_then(Value::as_str) == Some("ok");
+                        let status = if is_ok { "supported" } else { "refused" };
+                        let cites: Vec<String> = raw_cites
+                            .into_iter()
+                            .filter(|cite| cite != "explicit list")
+                            .collect();
+                        let kind = value
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| {
+                                if !is_ok {
+                                    "unknown".to_string()
+                                } else if text.starts_with("comparison:") {
+                                    "comparison".to_string()
+                                } else {
+                                    "answer".to_string()
+                                }
+                            });
                         let source = value.get("source").cloned().unwrap_or(Value::Null);
+                        let source = if source.get("target").and_then(Value::as_str)
+                            == Some("explicit list")
+                        {
+                            json!({"kind": "library", "target": "global library"})
+                        } else {
+                            source
+                        };
                         Ok(Intent::Direct(json!({
                             "status": status,
-                            "kind": "comparison",
+                            "kind": kind,
                             "answer": text,
                             "cites": cites,
                             "source": source,
@@ -3682,6 +3713,9 @@ impl Server {
         // output are context, not documents.
         let prompt_head = if marked || !user {
             prompt_head
+        } else if let Some((prompt, doc)) = split_fenced_attachment(&prompt_head) {
+            out.push(doc);
+            prompt
         } else {
             let (prompt, body) = split_inline_document(&prompt_head);
             if let Some(body) = body {
@@ -5616,58 +5650,145 @@ impl Server {
                 serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
             }
             TOOL_FILE_READ => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
-                let options = ReadOptions {
-                    start_line: args
-                        .get("start_line")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as usize),
-                    end_line: args
-                        .get("end_line")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as usize),
-                    function: args
-                        .get("function")
+                let meta_only = args
+                    .get("meta_only")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if let Some(reads_val) = args.get("reads").filter(|v| !v.is_null()) {
+                    let items: Vec<rheo_host::insight::ReadBatchItem> =
+                        serde_json::from_value(reads_val.clone())
+                            .map_err(|error| (-32602, format!("invalid `reads`: {error}")))?;
+                    rheo_host::insight::read_batch_report(self.host.root(), &items)
+                        .map_err(|error| (-32602, error))
+                } else if let Some(sections_val) = args.get("sections").filter(|v| !v.is_null()) {
+                    let path = args
+                        .get("path")
                         .and_then(Value::as_str)
-                        .map(str::to_string),
-                    meta_only: args
-                        .get("meta_only")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                };
-                rheo_host::insight::read_report(self.host.root(), path, &options)
-                    .map_err(|error| (-32602, error))
+                        .ok_or_else(|| (-32602, "path is required with `sections`".to_string()))?;
+                    let arr = sections_val.as_array().ok_or_else(|| {
+                        (-32602, "`sections` must be an array of slice objects".to_string())
+                    })?;
+                    let mut items = Vec::with_capacity(arr.len());
+                    for row in arr {
+                        items.push(rheo_host::insight::ReadBatchItem {
+                            path: path.to_string(),
+                            start_line: row
+                                .get("start_line")
+                                .and_then(Value::as_u64)
+                                .map(|v| v as usize),
+                            end_line: row
+                                .get("end_line")
+                                .and_then(Value::as_u64)
+                                .map(|v| v as usize),
+                            function: row
+                                .get("function")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                            meta_only: row
+                                .get("meta_only")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(meta_only),
+                        });
+                    }
+                    rheo_host::insight::read_batch_report(self.host.root(), &items)
+                        .map_err(|error| (-32602, error))
+                } else {
+                    let path = args
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| (-32602, "path (or reads) is required".to_string()))?;
+                    let options = ReadOptions {
+                        start_line: args
+                            .get("start_line")
+                            .and_then(Value::as_u64)
+                            .map(|value| value as usize),
+                        end_line: args
+                            .get("end_line")
+                            .and_then(Value::as_u64)
+                            .map(|value| value as usize),
+                        function: args
+                            .get("function")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        meta_only,
+                    };
+                    rheo_host::insight::read_report(self.host.root(), path, &options)
+                        .map_err(|error| (-32602, error))
+                }
             }
             TOOL_GREP => {
-                let pattern = args
-                    .get("pattern")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "pattern is required".to_string()))?;
-                let options = GrepOptions {
-                    path: args.get("path").and_then(Value::as_str).map(str::to_string),
-                    regex: args.get("regex").and_then(Value::as_bool).unwrap_or(false),
-                    ignore_case: args
-                        .get("ignore_case")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    limit: args
-                        .get("limit")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as usize)
-                        .unwrap_or(50)
-                        .clamp(1, 200),
-                    context_lines: args
-                        .get("context_lines")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as usize)
-                        .unwrap_or(0)
-                        .min(3),
-                };
-                rheo_host::insight::grep_report(self.host.root(), pattern, &options)
-                    .map_err(|error| (-32602, error))
+                let default_path = args.get("path").and_then(Value::as_str).map(str::to_string);
+                let default_regex = args.get("regex").and_then(Value::as_bool).unwrap_or(false);
+                let default_ic = args
+                    .get("ignore_case")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let default_limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(50)
+                    .clamp(1, 200);
+                let default_max_total = args
+                    .get("max_total_matches")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(rheo_host::insight::DEFAULT_MAX_TOTAL_MATCHES)
+                    .clamp(1, 300);
+                let default_ctx = args
+                    .get("context_lines")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(0)
+                    .min(3);
+                if let Some(greps_val) = args.get("greps").filter(|v| !v.is_null()) {
+                    let items: Vec<rheo_host::insight::GrepBatchItem> =
+                        serde_json::from_value(greps_val.clone())
+                            .map_err(|error| (-32602, format!("invalid `greps`: {error}")))?;
+                    rheo_host::insight::grep_batch_report(self.host.root(), &items)
+                        .map_err(|error| (-32602, error))
+                } else if let Some(patterns_val) = args.get("patterns").filter(|v| !v.is_null()) {
+                    let arr = patterns_val.as_array().ok_or_else(|| {
+                        (-32602, "`patterns` must be an array of strings".to_string())
+                    })?;
+                    let mut items = Vec::with_capacity(arr.len());
+                    for row in arr {
+                        let pat = row
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| {
+                                (-32602, "`patterns` entries must be non-empty strings".to_string())
+                            })?;
+                        items.push(rheo_host::insight::GrepBatchItem {
+                            pattern: pat.to_string(),
+                            path: default_path.clone(),
+                            regex: default_regex,
+                            ignore_case: default_ic,
+                            limit: default_limit,
+                            max_total_matches: default_max_total,
+                            context_lines: default_ctx,
+                        });
+                    }
+                    rheo_host::insight::grep_batch_report(self.host.root(), &items)
+                        .map_err(|error| (-32602, error))
+                } else {
+                    let pattern = args
+                        .get("pattern")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            (-32602, "pattern (or patterns/greps) is required".to_string())
+                        })?;
+                    let options = GrepOptions {
+                        path: default_path,
+                        regex: default_regex,
+                        ignore_case: default_ic,
+                        limit: default_limit,
+                        max_total_matches: default_max_total,
+                        context_lines: default_ctx,
+                    };
+                    rheo_host::insight::grep_report(self.host.root(), pattern, &options)
+                        .map_err(|error| (-32602, error))
+                }
             }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
@@ -5691,6 +5812,30 @@ impl Server {
                 "structuredContent": value,
                 "isError": false,
             })),
+            Ok(value) if tool_base(name) == TOOL_FILE_READ => {
+                let text = if value.get("batch").and_then(Value::as_bool) == Some(true) {
+                    rheo_host::insight::render_read_batch(&value)
+                } else {
+                    rheo_host::insight::render_read(&value)
+                };
+                Ok(json!({
+                    "content": [{"type":"text","text": text}],
+                    "structuredContent": value,
+                    "isError": false,
+                }))
+            }
+            Ok(value) if tool_base(name) == TOOL_GREP => {
+                let text = if value.get("batch").and_then(Value::as_bool) == Some(true) {
+                    rheo_host::insight::render_grep_batch(&value)
+                } else {
+                    rheo_host::insight::render_grep(&value)
+                };
+                Ok(json!({
+                    "content": [{"type":"text","text": text}],
+                    "structuredContent": value,
+                    "isError": false,
+                }))
+            }
             Ok(value) => Ok(json!({
                 "content": [{"type":"text","text": serde_json::to_string(&value).unwrap_or_default()}],
                 "isError": false,
@@ -5746,10 +5891,21 @@ impl Server {
 /// cells carried in JSON.
 fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> Option<Intent> {
     let statement = rheo_reason::propositional::truth_query(prompt)?;
-    let document = documents
-        .iter()
-        .find(|document| !is_code_document(document))?;
-    let text = document.text.as_str();
+    let inline_premises = if documents.is_empty() {
+        let lower = prompt.to_ascii_lowercase();
+        let cue = "true, false, or uncertain:";
+        lower
+            .find(cue)
+            .map(|idx| prompt[..idx].trim())
+            .filter(|prefix| !prefix.is_empty())
+            .map(str::to_string)
+    } else {
+        None
+    };
+    let (text, source_name) = match documents.iter().find(|document| !is_code_document(document)) {
+        Some(document) => (document.text.as_str(), document.name.as_str()),
+        None => (inline_premises.as_deref()?, "prompt"),
+    };
     if rheo_reason::first_order::looks_first_order(text, &statement) {
         return Some(
             match rheo_reason::first_order::evaluate_document(text, &statement) {
@@ -5797,7 +5953,7 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
                             "status": "ok",
                             "reason_code": "answered",
                             "rows": [row],
-                            "source": {"kind": "explicit", "target": document.name},
+                            "source": {"kind": "explicit", "target": source_name},
                         }))
                     } else {
                         let mut text = format!(
@@ -5882,7 +6038,7 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
                         "status": "ok",
                         "reason_code": "answered",
                         "rows": [row],
-                        "source": {"kind": "explicit", "target": document.name},
+                        "source": {"kind": "explicit", "target": source_name},
                     }))
                 } else {
                     let mut text = format!(
@@ -5964,12 +6120,25 @@ type ModelSnapshotCache = std::collections::BTreeMap<PathBuf, (ModelStamp, Optio
 
 fn cached_model_snapshot(root: &Path) -> Option<String> {
     static CACHE: OnceLock<Mutex<ModelSnapshotCache>> = OnceLock::new();
+    static COMPUTE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     let dir = match std::env::var_os("RHEO_MODEL_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => root.join(rheo_host::model::MODEL_DIR_DEFAULT),
     };
     let stamp = model_dir_stamp(&dir);
     let cache = CACHE.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((known, digest)) = guard.get(&dir)
+        && *known == stamp
+    {
+        return digest.clone();
+    }
+    // Never pile up duplicate cold replays or stall the first turn while the
+    // background startup warmup is still running.
+    let compute = COMPUTE_LOCK.get_or_init(|| Mutex::new(()));
+    let Ok(_guard) = compute.try_lock() else {
+        return None;
+    };
     if let Ok(guard) = cache.lock()
         && let Some((known, digest)) = guard.get(&dir)
         && *known == stamp
@@ -6286,25 +6455,29 @@ fn tool_definitions() -> Value {
                     "path": {"type": "string"},
                     "start_line": {"type": "integer", "minimum": 1},
                     "end_line": {"type": "integer", "minimum": 1},
-                    "function": {"type": "string"}
-                },
-                "required": ["path"]
+                    "function": {"type": "string"},
+                    "meta_only": {"type": "boolean", "default": false},
+                    "sections": {"type": "array", "items": {"type": "object"}},
+                    "reads": {"type": "array", "items": {"type": "object"}}
+                }
             }
         },
         {
             "name": TOOL_GREP,
-            "description": "Search workspace files and group matches by enclosing function or Markdown section, with per-file insight and next read/review calls.",
+            "description": "Search workspace files and group matches by enclosing function or Markdown section, with per-file insight and next read/review calls. Supports `patterns`, `greps`, and `max_total_matches` (default 32).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "pattern": {"type": "string"},
+                    "patterns": {"type": "array", "items": {"type": "string"}},
+                    "greps": {"type": "array", "items": {"type": "object"}},
                     "path": {"type": "string"},
                     "regex": {"type": "boolean"},
                     "ignore_case": {"type": "boolean"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "max_total_matches": {"type": "integer", "minimum": 1, "maximum": 300, "default": 32},
                     "context_lines": {"type": "integer", "minimum": 0, "maximum": 3}
-                },
-                "required": ["pattern"]
+                }
             }
         },
         {
@@ -6431,6 +6604,7 @@ fn apply_soft_facts(
             None => false,
         };
         let preserve_prompt = logic_prompt
+            || rheo_reason::propositional::truth_query(&prompt_head).is_some()
             || rheo_reason::inquiry::parse_choice_question(&prompt_head).is_some()
             || !matches!(
                 plugin_linalg::answer(&prompt_head),
@@ -6822,6 +6996,62 @@ const INLINE_QUESTION_MAX_CHARS: usize = 160;
 /// A client may inline a file without the `Attached document(s):` marker. Split
 /// the prompt line (leading or trailing) from the document body so the
 /// attachment wins over the configured library reader (decision 0134).
+fn split_fenced_attachment(text: &str) -> Option<(String, Document)> {
+    let fence_start = text.find("```")?;
+    let after_open = &text[fence_start + 3..];
+    let nl = after_open.find('\n')?;
+    let info = after_open[..nl]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let (filename, mime) = match info.as_str() {
+        "markdown" | "md" => ("attached.md", "text/markdown"),
+        "text" | "txt" => ("attached.txt", "text/plain"),
+        "rust" | "rs" => ("attached.rs", "text/plain"),
+        "python" | "py" => ("attached.py", "text/plain"),
+        "typescript" | "ts" => ("attached.ts", "text/plain"),
+        "javascript" | "js" => ("attached.js", "text/plain"),
+        "wgsl" => ("attached.wgsl", "text/plain"),
+        _ => return None,
+    };
+    let body_start = fence_start + 3 + nl + 1;
+    let rest = &text[body_start..];
+    let close = rest
+        .find("\n```")
+        .or_else(|| rest.strip_prefix("```").map(|_| 0usize))?;
+    let body = rest[..close].trim_end();
+    if body.is_empty() {
+        return None;
+    }
+    let after_close_start = if rest[close..].starts_with("\n```") {
+        close + 4
+    } else {
+        close + 3
+    };
+    let after_close = rest[after_close_start..]
+        .find('\n')
+        .map(|i| &rest[after_close_start + i + 1..])
+        .unwrap_or("");
+    let before = text[..fence_start].trim();
+    let after = after_close.trim();
+    let prompt = match (before.is_empty(), after.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => before.to_string(),
+        (true, false) => after.to_string(),
+        (false, false) => format!("{before}\n{after}"),
+    };
+    Some((
+        prompt,
+        Document {
+            uri: format!("upload://{filename}"),
+            name: filename.to_string(),
+            text: body.to_string(),
+            mime,
+        },
+    ))
+}
+
 fn split_inline_document(text: &str) -> (String, Option<String>) {
     let trimmed = text.trim();
     if let Some((first, rest)) = trimmed.split_once('\n') {
@@ -6870,7 +7100,11 @@ fn fence(artifact: &rheo_build::Artifact, rendered: String) -> String {
 
 fn prompt_text(text: &str) -> String {
     let (head, _) = split_attached_documents(text);
-    split_inline_document(&head).0
+    if let Some((prompt, _)) = split_fenced_attachment(&head) {
+        prompt
+    } else {
+        split_inline_document(&head).0
+    }
 }
 
 fn content_text(message: &Value) -> Option<String> {
@@ -6879,7 +7113,11 @@ fn content_text(message: &Value) -> Option<String> {
     let prompt = |text: &str| {
         let (head, _) = split_attached_documents(text);
         if user {
-            split_inline_document(&head).0
+            if let Some((prompt, _)) = split_fenced_attachment(&head) {
+                prompt
+            } else {
+                split_inline_document(&head).0
+            }
         } else {
             head
         }

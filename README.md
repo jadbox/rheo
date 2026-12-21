@@ -898,7 +898,7 @@ nothing is written without `--write` (CLI) or `change` with `write:true` (MCP).
 | Want | Command | Exit |
 |---|---|---|
 | What is this tree? | `rheo ask "report ./"` | 0 |
-| Read/search with structural insight | `rheo read <path> [--function NAME]`; `rheo grep <pattern> [path]` | 0/1 |
+| Read/search with structural insight | `rheo read <path> [--function NAME] [--meta-only] [--batch-json JSON]`; `rheo grep <pattern> [path] [--max-total N] [--batch-json JSON]` | 0/1 |
 | What does this function do? | `rheo ask "explain src/lib.rs"` | 0 |
 | Does the body match its docs? | `rheo ask "check src/lib.rs:main"` | 0/2 |
 | Is this goal witnessed? | `rheo receipt --assess src/lib.rs:main --goal "returns the sum"` | 0/1/2 |
@@ -937,7 +937,12 @@ rheo ask "assess clip.mp4"              # 4s max; temporal telemetry + review
 
 WGSL is read-only: `audit`, `explain`, and static review `check` work; `check`
 names its non-round-trip scope and reports compile-time factors/bindings;
-rewrites still refuse with `WGSL reads`. `report` also prints `tests N public ·
+rewrites still refuse with `WGSL reads`. `read`, `audit`, `check`, and
+`optimize` also share line-cited static WGSL footgun heuristics (nested loops,
+loop-calling-loop, texture/math/dynamic-local-array inside loops, high-bound
+loops, large local arrays, late `discard`, derivatives in branches, and large
+helper fanout; scoped to the read/checked line range when provided, labelled as
+heuristics rather than a GPU benchmark). `report` also prints `tests N public ·
 M untested (lexical)` as a worklist, not the LSP law.
 
 ### The one write
@@ -1095,22 +1100,38 @@ Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**, and
 **`rheo-help`** remain callable by old clients but are not advertised.
 `read` returns the requested content plus outline/contract/coverage insights,
 hashes, next calls, and (for a focused `function` read) a cross-file `impact`
-panel with source references, test mentions, and doc mentions; Rust inline
-tests and nested module functions are named by module path (`tests::name`,
-`mod::name`) in the outline, `function_hashes`, and `grep`; `grep` uses
-ripgrep candidate-file discovery when available (bounded walker fallback), then
-groups matches by function or heading with next reads and compact `impacts`
-for up to three matched symbols. Impact locations are labelled
-`identifier-scan` (text identifier hits, not LSP-resolved references).
+panel with source references, test mentions, and doc mentions; it supports
+`sections:[...]` (multiple line ranges/functions from one `path`),
+`reads:[...]` (up to 32 multi-file/section items in one call with per-file
+dedup, inline per-item errors, and merged `expect_hashes`), and
+`meta_only:true` (hashes, line count, outline, and insights without body bytes).
+In-process `CODE_META_CACHE` reuses parsed `line_index`/`symbol_slices` only
+when `(canonical_path, content_digest)` matches fresh bytes from disk. Large
+range slices (>128 KB) skip whole-file `check_file_lines`/`duplicate_groups`
+and compact huge (>200-line) enclosing function summaries; range errors return
+swapped-line hints or the file's hash, tail lines, and `meta_only:true` tip.
+Rust inline tests and nested module functions are named by module path
+(`tests::name`, `mod::name`) in the outline, `function_hashes`, and `grep`.
+`grep` uses ripgrep candidate-file discovery when available (bounded walker
+fallback), then groups matches under one header per enclosing function or
+heading with compact `mechanism: composes` lists, match-windowed `next` reads,
+and compact `impacts` for up to three matched symbols. It supports
+`patterns:[...]` (multiple patterns under one `path`) and `greps:[...]` (up to
+16 multi-pattern/path items sharing cached file reads), and flags unflagged
+0-match regex-like patterns (`a|b`) with a `regex:true` hint. Impact locations
+are labelled `identifier-scan` (text identifier hits, not LSP-resolved
+references).
 
 ```json
-{"name":"grep","arguments":{"pattern":"accepted_from","path":"crates/rheo-host","limit":20}}
+{"name":"grep","arguments":{"pattern":"accepted_from","path":"crates/rheo-host","limit":20,"max_total_matches":32}}
 ```
 
 The CLI equivalent is `rheo grep accepted_from crates/rheo-host`; on the
 service `/mcp` the same tool is `rheo_grep`. `grep` accepts `path`, `regex`,
-`ignore_case`, `limit` (1–200), `context_lines` (0–3), and `root`; it returns
-per-file matches, symbols or headings, insights, and `next` reads.
+`ignore_case`, `limit` (1–200 per file, default 50), `max_total_matches`
+(1–300 across all files, default **32**), `context_lines` (0–3), `patterns`,
+`greps`, and `root`; it returns grouped matches, symbols or headings,
+insights, and `next` reads.
 
 Write responses include one canonical `report` (`receipt` for writes,
 `oracle`, `diff_summary`, `accepted`, `impact`, structured `warnings`, `tips`,
@@ -1140,7 +1161,10 @@ working files explicitly; unrelated dirty files are never pulled in silently.
 `change` with `write: false` previews by default: a whole file shows
 full-function diffs (visibility, docs, attributes, and tests) and planned
 red-before; a patch or `edits` transaction runs the read-only gate check;
-`write: true` applies through the plan. Writes accept
+`write: true` applies through the plan. `edits[]` validates all independent
+files (and subsequent misses in the same unmodified file) in one round-trip,
+dirty-tree refusals print ready-to-paste `snapshot_files: [...]` JSON, and
+cross-repo path refusals suggest passing `root`. Writes accept
 optional `intent` metadata (echoed in output and stored in the receipt; omitted
 writes record `intent: unset`) and `suggest` (default true) to append
 change-anchored read-only hints after a successful code write (rewrites,
@@ -1153,10 +1177,10 @@ the actual undo backup directory, `restore: rheo undo --root <root>`, and the
 plan receipt; `optimize` previews/applies a code fold, dead cut, or prose
 condensation (`write`); `generate_code` exposes `document` or `prompt`, `root`,
 and `write` for cited additive codegen; `inspect_image` assesses one image,
-2-4 independent `paths`, or a labelled tile grid (explicit `panels` + optional
-`roles`, at most 4 panels per call; each image/panel is assessed independently
-and the caller compares the returned descriptions), `inspect_video` assesses
-one short clip;
+2-3 independent `paths`, or a single-strip grid (`panels` `1`, `2x1`, `1x2`,
+`3x1`, or `1x3` + optional `roles`; max 3 panels per call, never mixed grids
+like `2x2`; each image/panel is assessed independently and the caller compares
+the returned descriptions), `inspect_video` assesses one short clip;
 `undo` restores the latest session plan; `gate` witnesses a
 working diff/patch or applied `plan`, and verifies a persisted `receipt` or
 plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
@@ -1190,10 +1214,11 @@ immediately; they are not advertised.
   also works in `edits[]` items.
 - **Incremental**: pass `path`, `old_string`, and `new_string` (or aliases
   `old`/`new`); `replace_all: true` replaces every occurrence, otherwise an
-  ambiguous match refuses with the matching line numbers. Misses report the
-  nearest line/snippet (including whitespace-only near matches) before the
-  exact-current-text hint. The resulting file byte-exact content goes through
-  the same gate.
+  ambiguous match refuses with the matching line numbers. Misses return a
+  compact LCS line diff against the nearest matching block (`M of N lines
+  match`, `-` old / `+ line:` file), and double-escaped literal `\n`/`\"`
+  misses point directly to the offending `old_string` line(s). The resulting
+  file byte-exact content goes through the same gate.
 - **Dirty tree snapshot**: on a dirty tree pass `snapshot_files` (paths
   relative to root) to overlay those working files into the detached gate
   worktree; the response/receipt carries `tree: {state: "dirty-snapshot",
@@ -1309,10 +1334,11 @@ llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
 call waits in FIFO order.
 
 A question with an image is the focus (`assess <path> for clipping`). Pass one
-image path, 2-4 independent image paths (`paths` in MCP, optional `roles`), or
-one explicit tile grid (`--panels 2`/`2x1`, `1x2`, or `2x2`, with optional
-`--roles` up to four names and MCP `panels`/`roles`). **At most 4 images/panels
-are accepted per call**; 5+ refuses. Multiple images are each assessed with
+image path, 2-3 independent image paths (`paths` in MCP, optional `roles`), or
+one explicit single-strip grid (`--panels 2`/`2x1`, `1x2`, `3`/`3x1`, or
+`1x3`, with optional `--roles` up to three names and MCP `panels`/`roles`).
+**At most 3 images/panels are accepted per call, in a single horizontal or
+vertical strip only (never mixed grids like `2x2`)**; 4+ or mixed grids refuse. Multiple images are each assessed with
 their own call(s) (`mode: per_image`), and tiles are cropped and assessed one
 panel at a time (`mode: per_panel`); each returns a labelled description, and
 the caller compares the descriptions as text, never a model comparison.

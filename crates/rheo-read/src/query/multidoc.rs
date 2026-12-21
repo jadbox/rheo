@@ -840,10 +840,18 @@ impl fmt::Display for ScopeReply {
                     "comparison: {documents} (coverage {indexed}/{total})"
                 )?;
                 writeln!(formatter, "shared: {shared}")?;
+                const MAX_DISPLAY_COMPARED_DOCS: usize = 4;
+                let mut shown_docs = 0usize;
+                let mut omitted_docs = 0usize;
                 for member in &self.members {
                     if member.witnesses.is_empty() {
                         continue;
                     }
+                    if shown_docs >= MAX_DISPLAY_COMPARED_DOCS {
+                        omitted_docs += 1;
+                        continue;
+                    }
+                    shown_docs += 1;
                     writeln!(
                         formatter,
                         "only in {}: {}",
@@ -866,6 +874,9 @@ impl fmt::Display for ScopeReply {
                             member.witnesses.len() - MAX_DISPLAY_WITNESSES
                         )?;
                     }
+                }
+                if omitted_docs > 0 {
+                    writeln!(formatter, "... {omitted_docs} more document(s) omitted")?;
                 }
                 write!(
                     formatter,

@@ -101,12 +101,17 @@ fn cached_code_meta(
     (line_index, slice_ranges)
 }
 
+pub const DEFAULT_MAX_TOTAL_MATCHES: usize = 32;
+const MAX_TOTAL_MATCHES_CAP: usize = 300;
+const MAX_BATCH_GREPS: usize = 16;
+
 #[derive(Clone, Debug)]
 pub struct GrepOptions {
     pub path: Option<String>,
     pub regex: bool,
     pub ignore_case: bool,
     pub limit: usize,
+    pub max_total_matches: usize,
     pub context_lines: usize,
 }
 
@@ -117,9 +122,46 @@ impl Default for GrepOptions {
             regex: false,
             ignore_case: false,
             limit: 50,
+            max_total_matches: DEFAULT_MAX_TOTAL_MATCHES,
             context_lines: 0,
         }
     }
+}
+
+fn default_grep_limit() -> usize {
+    50
+}
+
+fn default_grep_max_total() -> usize {
+    DEFAULT_MAX_TOTAL_MATCHES
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct GrepBatchItem {
+    pub pattern: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub regex: bool,
+    #[serde(default)]
+    pub ignore_case: bool,
+    #[serde(default = "default_grep_limit")]
+    pub limit: usize,
+    #[serde(default = "default_grep_max_total")]
+    pub max_total_matches: usize,
+    #[serde(default)]
+    pub context_lines: usize,
+}
+
+fn looks_like_regex(pattern: &str) -> bool {
+    pattern.contains('|')
+        || pattern.contains(".*")
+        || pattern.contains("\\(")
+        || pattern.contains("\\)")
+        || pattern.contains("\\b")
+        || pattern.contains("\\s")
+        || pattern.contains("\\d")
+        || pattern.contains("\\w")
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, String> {
@@ -1515,6 +1557,7 @@ fn identifier_candidates(root: &Path, token: &str) -> Result<(Vec<PathBuf>, &'st
         regex: false,
         ignore_case: false,
         limit: 200,
+        max_total_matches: MAX_TOTAL_MATCHES_CAP,
         context_lines: 0,
     };
     if let Some(mut files) = rg_matching_files(root, root, token, &options, true)? {
@@ -1621,38 +1664,130 @@ fn function_ranges(language: Language, text: &str) -> Vec<(String, usize, usize,
 /// the fallback; both paths produce the same report shape.
 pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
+    let mut file_cache = std::collections::BTreeMap::new();
+    grep_report_with_cache(&root, pattern, options, &mut file_cache)
+}
+
+/// Run multiple grep patterns/scopes in one call, sharing cached file bytes per
+/// canonical path and isolating individual query errors.
+pub fn grep_batch_report(root: &Path, items: &[GrepBatchItem]) -> Result<Value, String> {
+    if items.is_empty() {
+        return Err("`greps` (or `patterns`) must contain at least one item".to_string());
+    }
+    if items.len() > MAX_BATCH_GREPS {
+        return Err(format!(
+            "batch grep accepts at most {MAX_BATCH_GREPS} items per call (got {})",
+            items.len()
+        ));
+    }
+    let root = canonical_root(root)?;
+    let mut file_cache: std::collections::BTreeMap<PathBuf, String> =
+        std::collections::BTreeMap::new();
+    let mut results = Vec::with_capacity(items.len());
+    let mut ok_count = 0usize;
+    let mut error_count = 0usize;
+    let mut total_matches = 0usize;
+    for item in items {
+        let options = GrepOptions {
+            path: item.path.clone(),
+            regex: item.regex,
+            ignore_case: item.ignore_case,
+            limit: item.limit,
+            max_total_matches: item.max_total_matches,
+            context_lines: item.context_lines,
+        };
+        match grep_report_with_cache(&root, &item.pattern, &options, &mut file_cache) {
+            Ok(report) => {
+                total_matches += report["total_matches"].as_u64().unwrap_or(0) as usize;
+                ok_count += 1;
+                results.push(report);
+            }
+            Err(error) => {
+                error_count += 1;
+                results.push(json!({
+                    "status": "error",
+                    "pattern": item.pattern,
+                    "path": item.path,
+                    "error": error,
+                }));
+            }
+        }
+    }
+    let status = if error_count == 0 {
+        "ok"
+    } else if ok_count == 0 {
+        "error"
+    } else {
+        "partial"
+    };
+    Ok(json!({
+        "status": status,
+        "batch": true,
+        "root": root.display().to_string(),
+        "count": items.len(),
+        "ok": ok_count,
+        "errors": error_count,
+        "total_matches": total_matches,
+        "results": results,
+    }))
+}
+
+fn grep_report_with_cache(
+    root: &Path,
+    pattern: &str,
+    options: &GrepOptions,
+    file_cache: &mut std::collections::BTreeMap<PathBuf, String>,
+) -> Result<Value, String> {
     let matcher = LineMatcher::compile(pattern, options.regex, options.ignore_case)?;
     let limit = options.limit.clamp(1, 200);
+    let max_total = options.max_total_matches.clamp(1, MAX_TOTAL_MATCHES_CAP);
     let scope = match options.path.as_deref() {
-        Some(path) => resolve_path(&root, path)?,
-        None => root.clone(),
+        Some(path) => resolve_path(root, path)?,
+        None => root.to_path_buf(),
     };
-    let scope_label = relative(&root, &scope);
-    let (candidates, engine) = candidate_files(&root, &scope, pattern, options)?;
+    let scope_label = relative(root, &scope);
+    let (candidates, engine) = candidate_files(root, &scope, pattern, options)?;
     let mut total = 0usize;
     let mut truncated = candidates.len() >= MAX_GREP_FILES;
+    let mut capped_total = false;
     let mut files = Vec::new();
     let mut impacts = Vec::new();
     for path in candidates {
-        let Ok(metadata) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if metadata.len() > MAX_GREP_FILE_BYTES {
-            continue;
+        if total >= max_total {
+            truncated = true;
+            capped_total = true;
+            break;
         }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
+        let text = if let Some(cached) = file_cache.get(&path) {
+            cached.clone()
+        } else {
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if metadata.len() > MAX_GREP_FILE_BYTES {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if bytes.contains(&0) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            file_cache.insert(path.clone(), text.clone());
+            text
         };
-        if bytes.contains(&0) {
-            continue;
-        }
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
-        };
+        let remaining = max_total.saturating_sub(total);
+        let file_limit = limit.min(remaining);
         let lines: Vec<&str> = text.lines().collect();
-        let (matched_indices, file_truncated) = collect_matches(&matcher, &lines, limit);
+        let (matched_indices, file_truncated) = collect_matches(&matcher, &lines, file_limit);
         if matched_indices.is_empty() {
             continue;
+        }
+        if file_truncated && remaining <= limit {
+            capped_total = true;
         }
         truncated |= file_truncated;
         let adapter = code_reader::adapter_for(&path);
@@ -1754,7 +1889,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
             }
             matches.push(entry);
         }
-        let relative_path = relative(&root, &path);
+        let relative_path = relative(root, &path);
         let mut insights = vec![json!({
             "kind": "summary",
             "text": if symbols.is_empty() {
@@ -1794,7 +1929,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
             };
             let start = symbol["start_line"].as_u64().unwrap_or(0) as usize;
             let end = symbol["end_line"].as_u64().unwrap_or(0) as usize;
-            let impact = impact_for_symbol(&root, &relative_path, &name, Some((start, end)));
+            let impact = impact_for_symbol(root, &relative_path, &name, Some((start, end)));
             if let Some(object) = symbol.as_object_mut() {
                 object.insert("impact".to_string(), impact.clone());
             }
@@ -1896,7 +2031,15 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
     let mut top_insights = vec![json!({
         "kind": "summary",
         "text": if total == 0 {
-            format!("no matches for `{pattern}` under {scope_label}; try ignore_case, regex, or a broader path")
+            if !options.regex && looks_like_regex(pattern) {
+                format!(
+                    "no literal matches for `{pattern}` under {scope_label}; pattern looks like a regex (contains '|' or regex syntax) — retry with regex:true or pass `patterns:[...]`"
+                )
+            } else {
+                format!("no matches for `{pattern}` under {scope_label}; try ignore_case, regex, or a broader path")
+            }
+        } else if capped_total {
+            format!("{total} match(es) in {files_count} file(s); capped at max_total_matches={max_total} — narrow path/pattern or raise max_total_matches (max {MAX_TOTAL_MATCHES_CAP})")
         } else if truncated {
             format!("{total} match(es) in {files_count} file(s); response capped, narrow the pattern or path")
         } else {
@@ -1906,7 +2049,11 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
     if truncated {
         top_insights.push(json!({
             "kind": "consideration",
-            "text": "results truncated; increase `limit` up to 200 or narrow the scope"
+            "text": if capped_total {
+                format!("results capped at {max_total} total match(es); narrow the scope or raise `max_total_matches` up to {MAX_TOTAL_MATCHES_CAP}")
+            } else {
+                "results truncated; increase `limit` up to 200 or narrow the scope".to_string()
+            }
         }));
     }
     Ok(json!({
@@ -2226,6 +2373,46 @@ pub fn render_grep(report: &Value) -> String {
         out.push_str(&format!(
             "next: {tool} {} — {why}\n",
             serde_json::to_string(&args).unwrap_or_default()
+        ));
+    }
+    out
+}
+
+/// Human-readable rendering of a batched grep report for CLI and MCP text output.
+pub fn render_grep_batch(report: &Value) -> String {
+    let mut out = String::new();
+    let results = report
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    for (index, item) in results.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if item.get("status").and_then(Value::as_str) == Some("error") {
+            let pattern = item.get("pattern").and_then(Value::as_str).unwrap_or("?");
+            let error = item
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown grep error");
+            out.push_str(&format!(
+                "--- rheo grep error: `{pattern}` ---\nerror: {error}\n"
+            ));
+        } else {
+            out.push_str(&render_grep(item));
+        }
+    }
+    if results.len() > 1 {
+        let ok = report.get("ok").and_then(Value::as_u64).unwrap_or(0);
+        let errors = report.get("errors").and_then(Value::as_u64).unwrap_or(0);
+        let total = report
+            .get("total_matches")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        out.push_str(&format!(
+            "\n--- rheo batch grep: {ok} ok, {errors} error(s) of {} ({total} total matches) ---\n",
+            results.len()
         ));
     }
     out
@@ -2866,6 +3053,67 @@ mod tests {
         assert!(rendered.contains("… (+2 more)"), "{rendered}");
         assert!(rendered.contains("  2: let x = 1;"), "{rendered}");
         assert!(rendered.contains("  3: let y = 2;"), "{rendered}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_batch_total_cap_and_regex_hint() {
+        let dir = scratch("grep-batch-cap");
+        let many: String = (1..=45).map(|i| format!("hit_{i}\n")).collect();
+        std::fs::write(dir.join("many.txt"), many).expect("many");
+        std::fs::write(dir.join("other.txt"), "alpha\nbeta\n").expect("other");
+
+        let capped = grep_report(&dir, "hit_", &GrepOptions::default()).expect("capped");
+        assert_eq!(capped["total_matches"], DEFAULT_MAX_TOTAL_MATCHES);
+        assert_eq!(capped["truncated"], true);
+        let summary = capped["insights"][0]["text"].as_str().unwrap_or("");
+        assert!(summary.contains("max_total_matches=32"), "{summary}");
+
+        let missed = grep_report(&dir, "alpha|beta", &GrepOptions::default()).expect("missed");
+        assert_eq!(missed["status"], "empty");
+        let miss_text = missed["insights"][0]["text"].as_str().unwrap_or("");
+        assert!(miss_text.contains("regex:true"), "{miss_text}");
+
+        let batch = grep_batch_report(
+            &dir,
+            &[
+                GrepBatchItem {
+                    pattern: "alpha".to_string(),
+                    path: Some("other.txt".to_string()),
+                    regex: false,
+                    ignore_case: false,
+                    limit: 50,
+                    max_total_matches: DEFAULT_MAX_TOTAL_MATCHES,
+                    context_lines: 0,
+                },
+                GrepBatchItem {
+                    pattern: "beta".to_string(),
+                    path: Some("other.txt".to_string()),
+                    regex: false,
+                    ignore_case: false,
+                    limit: 50,
+                    max_total_matches: DEFAULT_MAX_TOTAL_MATCHES,
+                    context_lines: 0,
+                },
+                GrepBatchItem {
+                    pattern: "[unclosed".to_string(),
+                    path: Some("other.txt".to_string()),
+                    regex: true,
+                    ignore_case: false,
+                    limit: 50,
+                    max_total_matches: DEFAULT_MAX_TOTAL_MATCHES,
+                    context_lines: 0,
+                },
+            ],
+        )
+        .expect("batch");
+        assert_eq!(batch["status"], "partial");
+        assert_eq!(batch["ok"], 2);
+        assert_eq!(batch["errors"], 1);
+        assert_eq!(batch["total_matches"], 2);
+        let rendered = render_grep_batch(&batch);
+        assert!(rendered.contains("2 ok, 1 error(s) of 3"), "{rendered}");
+        assert!(rendered.contains("rheo grep error"), "{rendered}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
