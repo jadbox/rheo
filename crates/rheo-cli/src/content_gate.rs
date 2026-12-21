@@ -2250,7 +2250,17 @@ fn rust_content(
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     let base_test = suite.command_for(&root, Path::new(file))?;
     let test = if suite.test_source() == "derived" && !changed.is_empty() {
-        let commands = rust_targeted_test_commands(&root, file, content, &changed, &base_test);
+        let mut commands = rust_targeted_test_commands(&root, file, content, &changed, &base_test);
+        for name in rheo_code::code_reader::changed_tests(
+            rheo_code::code_reader::Language::Rust,
+            &before,
+            content,
+        ) {
+            let command = format!("{base_test} {name}");
+            if !commands.contains(&command) {
+                commands.push(command);
+            }
+        }
         combined_command(&commands)
     } else {
         base_test
@@ -4681,6 +4691,31 @@ mod tests {
         let before = "pub fn f() -> i64 { 1 }\n";
         let after = "pub fn f() -> i64 { 2 }\n";
         assert_eq!(changed_functions(before, after), vec!["f"]);
+    }
+
+    #[test]
+    fn nested_helpers_and_visibility_changes_are_recognized() {
+        let before = "fn main() {\n    fn carrier_world_ok() -> bool { true }\n    let _ = carrier_world_ok();\n}\n";
+        let after = before.replace("true", "false");
+        let changed = changed_functions(before, &after);
+        assert!(
+            changed.iter().any(|name| name == "carrier_world_ok"),
+            "{changed:?}"
+        );
+        assert!(revert_production(before, &after).is_some());
+        let hidden = "fn helper() -> i64 { 1 }\n";
+        let exposed = "pub(crate) fn helper() -> i64 { 1 }\n";
+        assert!(changed_functions(hidden, exposed).is_empty());
+        assert_ne!(
+            rheo_code::code_reader::production_source(
+                rheo_code::code_reader::Language::Rust,
+                hidden
+            ),
+            rheo_code::code_reader::production_source(
+                rheo_code::code_reader::Language::Rust,
+                exposed
+            )
+        );
     }
 
     #[test]

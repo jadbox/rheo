@@ -1627,6 +1627,7 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     let mut order: Vec<String> = Vec::new();
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut current: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut untracked: Vec<String> = Vec::new();
     for (index, edit) in args.edits.iter().enumerate() {
         let label = format!("edits[{index}]");
         let raw = edit.path.trim();
@@ -1641,16 +1642,12 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             .map_err(|reason| format!("{label}: {reason}"))?;
         if !before.contains_key(&relative) {
             let existing = if absolute.exists() {
+                let text = std::fs::read_to_string(&absolute)
+                    .map_err(|error| format!("{label}: {}: {error}", absolute.display()))?;
                 if !crate::worktree::tracked_at_head(&git_root, Path::new(&relative))? {
-                    return Err(format!(
-                        "{label}: {} is not tracked in HEAD; commit it first (new files are created from an absent path with `content`)",
-                        edit.path
-                    ));
+                    untracked.push(relative.clone());
                 }
-                Some(
-                    std::fs::read_to_string(&absolute)
-                        .map_err(|error| format!("{label}: {}: {error}", absolute.display()))?,
-                )
+                Some(text)
             } else {
                 None
             };
@@ -1734,6 +1731,11 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             {
                 snapshots.push(relative.clone());
             }
+        }
+    }
+    for relative in &untracked {
+        if !snapshots.contains(relative) {
+            snapshots.push(relative.clone());
         }
     }
     snapshots.sort();
@@ -2952,6 +2954,25 @@ mod tests {
         assert!(
             !cli.iter().any(|arg| arg == "--snapshot-file"),
             "clean target with base needs no snapshot: {cli:?}"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        std::fs::write(dir.join("src/new.rs"), "fn a() -> i64 { 1 }\n").expect("untracked");
+        let untracked = parse(
+            "change",
+            &json!({
+                "root": dir.display().to_string(),
+                "edits": [{"path": "src/new.rs", "old_string": "1", "new_string": "2"}],
+                "base": "HEAD"
+            }),
+        )
+        .expect("untracked edits");
+        let (cli, cleanup) = untracked.prepare_cli().expect("untracked edits cli");
+        assert!(
+            cli.windows(2)
+                .any(|pair| pair[0] == "--snapshot-file" && pair[1] == "src/new.rs"),
+            "{cli:?}"
         );
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);

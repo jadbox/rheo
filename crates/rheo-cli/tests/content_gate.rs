@@ -872,6 +872,22 @@ fn a_rust_change_targets_the_covering_test_function() {
 }
 
 #[test]
+fn a_changed_test_is_always_in_the_narrowed_suite() {
+    let before = "/// Returns 1.\npub fn total() -> i64 { 1 }\n\nfn helper() -> i64 { 2 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn totals() { assert_eq!(super::total(), 1); }\n\n    #[test]\n    fn extra() { assert_eq!(super::helper(), 2); }\n}\n";
+    let after = "/// Returns 2.\npub fn total() -> i64 { 2 }\n\nfn helper() -> i64 { 2 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn totals() { assert_eq!(super::total(), 2); }\n\n    #[test]\n    fn extra() { assert_eq!(super::helper(), 2); assert!(false); }\n}\n";
+    let dir = repo("changed-narrow-suite", before);
+    let (code, output) = heal(&dir, after, "returns 2", false);
+    assert_eq!(code, Some(0), "{output}");
+    let test_line = output
+        .lines()
+        .find(|line| line.starts_with("test:"))
+        .expect("test line");
+    assert!(test_line.contains("totals"), "{test_line}");
+    assert!(test_line.contains("extra"), "{test_line}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_python_function_change_is_written_after_green_and_red() {
     let before = "def total(values):\n    return len(values)\n";
     let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
