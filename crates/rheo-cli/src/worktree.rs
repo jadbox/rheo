@@ -108,7 +108,13 @@ impl Worktree {
         let reusable = git(&dir, &["rev-parse", "--is-inside-work-tree"])
             .is_ok_and(|output| output.status.success());
         if reusable {
-            let reset = git(&dir, &["reset", "--hard", rev])
+            let base = git(root, &["rev-parse", "--verify", rev])
+                .ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+                .map(|text| text.trim().to_string())
+                .filter(|text| !text.is_empty());
+            let reset = git(&dir, &["reset", "--hard", base.as_deref().unwrap_or(rev)])
                 .is_ok_and(|output| output.status.success());
             let clean = git(&dir, &["clean", "-fdq"])
                 .is_ok_and(|output| output.status.success());
@@ -321,5 +327,64 @@ pub(crate) fn path_dirty(root: &Path, relative: &Path) -> Result<bool, String> {
             relative.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git_ok(root: &Path, args: &[&str]) {
+        let output = git(root, args).expect("git");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn commit(root: &Path, message: &str) {
+        git_ok(root, &["add", "."]);
+        git_ok(
+            root,
+            &[
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "user.name=fixture",
+                "commit",
+                "-q",
+                "-m",
+                message,
+            ],
+        );
+    }
+
+    #[test]
+    fn warm_worktree_resets_to_the_repository_head() {
+        let root =
+            std::env::temp_dir().join(format!("rheo-worktree-head-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src")).expect("src");
+        fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 1 }\n").expect("one");
+        git_ok(&root, &["init", "-q"]);
+        commit(&root, "one");
+        let first = Worktree::new(&root, "HEAD", "proposal", "warm-head").expect("first");
+        let first_dir = first.dir().to_path_buf();
+        drop(first);
+
+        fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 2 }\n").expect("two");
+        commit(&root, "two");
+        let second = Worktree::new(&root, "HEAD", "proposal", "warm-head").expect("second");
+        assert_eq!(second.dir(), first_dir, "one shared warm path");
+        assert_eq!(
+            fs::read_to_string(second.dir().join("src/lib.rs")).expect("warm file"),
+            "pub fn v() -> i64 { 2 }\n"
+        );
+        let root_head = git(&root, &["rev-parse", "HEAD"]).expect("root head");
+        let warm_head = git(second.dir(), &["rev-parse", "HEAD"]).expect("warm head");
+        assert_eq!(warm_head.stdout, root_head.stdout);
+        drop(second);
+        let _ = fs::remove_dir_all(&root);
     }
 }
