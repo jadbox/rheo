@@ -237,7 +237,14 @@ fn is_negated(text: &str) -> bool {
 }
 
 fn is_question(text: &str) -> bool {
-    let word = first_word(text);
+    let mut words = text.split_whitespace().map(|w| {
+        w.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '\'')
+            .to_ascii_lowercase()
+    });
+    let mut word = words.next().unwrap_or_default();
+    if matches!(word.as_str(), "and" | "or" | "but") {
+        word = words.next().unwrap_or_default();
+    }
     QUESTION_WORDS.contains(&word.as_str()) || AUXILIARIES.contains(&word.as_str())
 }
 
@@ -310,6 +317,8 @@ mod tests {
             "Who saw Alia?",
             "Could Z see A?",
             "What if it rains? Who goes outside?",
+            "What does Rheo predict, and what does it NOT predict?",
+            "Does it run locally, or does it not require a GPU?",
         ] {
             assert!(split_counterfactual(prompt).is_none(), "{prompt}");
         }

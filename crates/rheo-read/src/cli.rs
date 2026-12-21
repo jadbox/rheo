@@ -1336,7 +1336,61 @@ fn load_ask_document(
     })
 }
 
-/// Split a prompt into its interrogative sentences (each ending at `?`).
+/// Strip a leading list marker (`1. `, `2) `, `- `, `* `) from a sub-question.
+fn strip_list_marker(text: &str) -> &str {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .or_else(|| trimmed.strip_prefix("• "))
+    {
+        return rest.trim();
+    }
+    let bytes = trimmed.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i > 0 && matches!(bytes.get(i), Some(b'.' | b')')) && bytes.get(i + 1) == Some(&b' ') {
+        return trimmed[i + 2..].trim();
+    }
+    trimmed
+}
+
+/// Split a coordinated compound question (`What does X do, and what does it
+/// NOT do?`, `How is X built; why is Y refused?`) when the second clause is
+/// itself a full interrogative (>= 3 words starting with a WH word or auxiliary).
+fn split_coordinated_question(question: &str) -> Vec<String> {
+    const STARTERS: &[&str] = &[
+        "who", "whom", "whose", "what", "which", "how", "when", "where", "why", "is", "are",
+        "was", "were", "do", "does", "did", "can", "could", "will", "would", "shall", "should",
+        "may", "might", "must", "has", "have", "had",
+    ];
+    let lower = question.to_ascii_lowercase();
+    for sep in [", and ", ", or ", "; "] {
+        if let Some(at) = lower.find(sep) {
+            let left = question[..at].trim().trim_end_matches('?').trim();
+            let right = question[at + sep.len()..].trim();
+            let first = right
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_ascii_lowercase();
+            let left_words = left.split_whitespace().count();
+            let right_words = right.split_whitespace().count();
+            if left_words >= 3 && right_words >= 3 && STARTERS.contains(&first.as_str()) {
+                let mut out = vec![format!("{left}?")];
+                out.extend(split_coordinated_question(right));
+                return out;
+            }
+        }
+    }
+    vec![question.to_string()]
+}
+
+/// Split a prompt into its interrogative sentences (each ending at `?`),
+/// stripping leading list markers and splitting coordinated compound questions.
 /// Fragments without a question mark are context, not questions.
 fn split_interrogatives(question: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1344,9 +1398,9 @@ fn split_interrogatives(question: &str) -> Vec<String> {
     for ch in question.chars() {
         current.push(ch);
         if ch == '?' {
-            let trimmed = current.trim().to_string();
-            if !trimmed.is_empty() {
-                out.push(trimmed);
+            let trimmed = strip_list_marker(&current).to_string();
+            if !trimmed.is_empty() && trimmed != "?" {
+                out.extend(split_coordinated_question(&trimmed));
             }
             current.clear();
         }
@@ -1629,6 +1683,7 @@ fn run_ask(args: Box<AskArgs>) -> Result<ExitCode, String> {
                     reply.retry_support();
                     if reply.verdict.status() != "answer" {
                         code = ExitCode::from(1);
+                        println!("question: {sub}");
                     }
                     println!("{}", reply);
                 }

@@ -968,7 +968,44 @@ fn parse_formula_depth(
     if let Some(formula) = parse_disjunction(&text, depth, context)? {
         return Ok(formula);
     }
+    if let Some(positive) = strip_inline_negation(&text) {
+        return Ok(Formula::Not(Box::new(Formula::Atom(canonical_atom(
+            &positive,
+        )?))));
+    }
     Ok(Formula::Atom(canonical_atom(&text)?))
+}
+
+/// Lower ordinary English inline negation on an atomic clause (after
+/// conditionals and disjunctions have been parsed):
+/// - `the token is not valid` -> `the token is valid`
+/// - `tests do not pass` -> `tests pass`
+///
+/// Only applies when the positive form is exact without morphological guessing.
+fn strip_inline_negation(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    for (neg, pos) in [
+        (" is not ", " is "),
+        (" are not ", " are "),
+        (" was not ", " was "),
+        (" were not ", " were "),
+        (" will not ", " will "),
+        (" shall not ", " shall "),
+        (" must not ", " must "),
+        (" may not ", " may "),
+        (" cannot ", " can "),
+        (" can not ", " can "),
+        (" do not ", " "),
+    ] {
+        if let Some(at) = lower.find(neg) {
+            let left = text[..at].trim_end();
+            let right = text[at + neg.len()..].trim_start();
+            if !left.is_empty() && !right.is_empty() {
+                return Some(format!("{left}{pos}{right}"));
+            }
+        }
+    }
+    None
 }
 
 fn starts_consequent_frame(text: &str) -> bool {
@@ -1034,7 +1071,61 @@ fn parse_conditional(
         if let Some(formula) = unique(valid)? {
             return Ok(Some(formula));
         }
+        // Fallback for ordinary English comma-conditional without `then`:
+        // `If the cache is stale, reads hit the primary database.`
+        // Keeps the same uniqueness/ambiguity discipline as `so long as`.
+        let mut comma_valid = Vec::new();
+        for at in positions_outside_quotes(rest, ", ") {
+            let condition = rest[..at].trim();
+            let consequent = rest[at + 2..].trim();
+            if !condition.is_empty()
+                && !consequent.is_empty()
+                && let Ok(formula) = frame(condition, consequent)
+            {
+                comma_valid.push(formula);
+            }
+        }
+        if let Some(formula) = unique(comma_valid)? {
+            return Ok(Some(formula));
+        }
         return Err(fallback.unwrap_or_else(|| "conditional `if` has no `then` boundary".to_string()));
+    }
+    // `Unless B, A` -> `¬B → A`
+    if let Some(rest) = strip_prefix_ci(text, "unless ") {
+        let mut valid = Vec::new();
+        for at in positions_outside_quotes(rest, ", ") {
+            let exception = rest[..at].trim();
+            let consequent = rest[at + 2..].trim();
+            if !exception.is_empty()
+                && !consequent.is_empty()
+                && let Ok(exc) = parse_formula_depth(exception, depth + 1, context)
+                && let Ok(cons) = parse_formula_depth(consequent, depth + 1, context)
+            {
+                valid.push(Formula::Implies(Box::new(Formula::Not(Box::new(exc))), Box::new(cons)));
+            }
+        }
+        if let Some(formula) = unique(valid)? {
+            return Ok(Some(formula));
+        }
+    }
+    // `A only if B` -> `A → B`
+    if let Some((consequent, condition)) = split_ci_once(text, " only if ")
+        && !consequent.is_empty()
+        && !condition.is_empty()
+    {
+        return frame(consequent, condition).map(Some);
+    }
+    // `A unless B` -> `¬B → A`
+    if let Some((main, exception)) = split_ci_once(text, " unless ")
+        && !main.is_empty()
+        && !exception.is_empty()
+    {
+        let main_formula = parse_formula_depth(main, depth + 1, context)?;
+        let exc_formula = parse_formula_depth(exception, depth + 1, context)?;
+        return Ok(Some(Formula::Implies(
+            Box::new(Formula::Not(Box::new(exc_formula))),
+            Box::new(main_formula),
+        )));
     }
     let fixed: &[(&str, &str)] = &[
         ("provided that ", ", we know that "),
@@ -1471,5 +1562,31 @@ mod tests {
     fn outside_the_fragment_is_a_named_error() {
         let error = evaluate_document("If it is raining.", "It is raining.").unwrap_err();
         assert!(error.to_string().contains("then"), "{error}");
+    }
+
+    #[test]
+    fn multihop_comma_conditional_chain_entails_conclusion() {
+        let doc = "If the cache is stale, reads hit the primary database. \
+                   If reads hit the primary database, latency rises. \
+                   If latency rises, the alert fires. \
+                   The cache is stale.";
+        let outcome = evaluate_document(doc, "The alert fires.").expect("entailed");
+        assert_eq!(outcome.truth, Truth::True);
+    }
+
+    #[test]
+    fn only_if_and_unless_evaluate_exactly() {
+        let doc = "Deploy proceeds only if tests pass. Tests do not pass.";
+        let outcome = evaluate_document(doc, "Deploy proceeds.").expect("only if");
+        assert_eq!(outcome.truth, Truth::False);
+
+        let doc = "Access is denied unless the token is valid. The token is not valid.";
+        let outcome = evaluate_document(doc, "Access is denied.").expect("unless");
+        assert_eq!(outcome.truth, Truth::True);
+
+        let doc = "Unless approval is revoked, the rule remains active. Approval is not revoked.";
+        let outcome =
+            evaluate_document(doc, "The rule remains active.").expect("leading unless");
+        assert_eq!(outcome.truth, Truth::True);
     }
 }

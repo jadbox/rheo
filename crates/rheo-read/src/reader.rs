@@ -457,7 +457,7 @@ pub fn pages(text: &str) -> Vec<Page> {
     pages
 }
 
-pub(crate) fn sentences(text: &str) -> Vec<String> {
+pub fn sentences(text: &str) -> Vec<String> {
     sentence_spans(text)
         .into_iter()
         .map(|(start, end)| strip_furniture_lines(&text[start..end]))

@@ -278,6 +278,27 @@ pub fn reply_with_plugins(
         // A named term the document asserts is admitted as a **mention** with
         // its cited span; an absent name is an explicit refusal. The mention is
         // not a biography or a definition, and it says so.
+        //
+        // When the question carries other content words besides the capitalized
+        // term (for example `Which governing law applies under the Agreement?`
+        // or `What is excluded from X under this Policy?`), jumping directly to
+        // `named_mention` discards the predicate and returns unrelated lines
+        // that merely repeat the title/defined noun. In that case prefer
+        // document-IDF `passage_fallback` first so rare predicate words win.
+        let entity_lower = entity.to_lowercase();
+        let has_other_content_words = tokenize(&check_lower).into_iter().any(|word| {
+            word.len() >= 3
+                && word != entity_lower
+                && !crate::reader::stopword(&word)
+                && !clause::is_question_word(&word)
+        });
+        if !author_relation
+            && has_other_content_words
+            && let Some(document) = document
+            && let Some(reply) = passage_fallback(question, document)
+        {
+            return Ok(reply.at(answer_scope));
+        }
         if !author_relation
             && let Some(document) = document
             && let Some(reply) = named_mention(question, &entity, document)
@@ -328,7 +349,39 @@ pub fn reply_with_plugins(
             .last()
             .is_some_and(|word| matches!(word, "this" | "that" | "it"));
     let reply_result = if let Some(reply) = frame_reply {
-        Ok(reply)
+        // If `frames::reply` refused with `no attested property \`<attr>\``
+        // ONLY because the property wasn't extracted as a rigid frame, check
+        // whether `<attr>` actually occurs in the document. If absent (e.g.
+        // `What shape is the liver?` where `shape` is missing), keep the exact
+        // `unknown` refusal. If attested (e.g. `role` in `whitepaper.md`),
+        // fall back to document-IDF passages.
+        if let Verdict::Unknown(ref reason) = reply.verdict
+            && let Some(attr) = reason
+                .strip_prefix("no attested property `")
+                .and_then(|rest| rest.split('`').next())
+            && let Some(doc) = document
+            && doc.to_lowercase().contains(&attr.to_lowercase())
+            && let Some(mut fallback) = passage_fallback(question, doc)
+        {
+            fallback
+                .notes
+                .push("passages, not a formal property frame".to_string());
+            Ok(fallback)
+        } else if let Verdict::Unknown(ref reason) = reply.verdict
+            && let Some(pred) = reason
+                .split_once(" with predicate `")
+                .and_then(|(_, rest)| rest.split('`').next())
+            && let Some(doc) = document
+            && doc.to_lowercase().contains(&pred.to_lowercase())
+            && let Some(mut fallback) = passage_fallback(question, doc)
+        {
+            fallback
+                .notes
+                .push("passages, not a formal clause frame".to_string());
+            Ok(fallback)
+        } else {
+            Ok(reply)
+        }
     } else {
         match shape {
             Shape::YesNo => {
@@ -403,6 +456,26 @@ pub fn reply_with_plugins(
                     && let Some(reply) = definition_passages(&text, document, Some(wordnet))
                 {
                     return Ok(reply.at(answer_scope));
+                }
+                // A clausal `what is/are ...` question (with a preposition or
+                // possessive like `what are Party B's obligations under the
+                // Agreement?` or `what is excluded from X under this Policy?`)
+                // asks for a clause, not a dictionary noun term. Fall back to
+                // document-IDF passage ranking while keeping bare missing noun
+                // terms (`liquidated damages cap`) cleanly `unknown`.
+                if matches!(verdict, Verdict::Unknown(_))
+                    && let Some(document) = document
+                {
+                    let def_term = definition_term(&text).to_lowercase();
+                    let clausal = [
+                        " under ", " from ", " by ", " upon ", " within ", " of ", "'s ", "’s ",
+                    ]
+                    .iter()
+                    .any(|cue| def_term.contains(cue))
+                        || def_term.starts_with("excluded ");
+                    if clausal && let Some(reply) = passage_fallback(question, document) {
+                        return Ok(reply.at(answer_scope));
+                    }
                 }
                 // A mention is not a definition: a document that never
                 // states one answers `unknown` with its reason and frontier,
@@ -1578,6 +1651,32 @@ fn consistency_question(lower: &str) -> Option<ConsistencyKind> {
         .split(|ch: char| !ch.is_alphabetic())
         .any(|word| matches!(word, "logical" | "consistent"));
     if (text.starts_with("is this ") || text.starts_with("is the ")) && states_logic {
+        return Some(ConsistencyKind::Logical);
+    }
+    // Numeric consistency phrasings (`are the numbers consistent`, `do the
+    // totals match`, `does the budget add up`) are the same judgment over the
+    // document's numeric claims.
+    let numeric_consistency = (text.starts_with("are the ") || text.starts_with("are these ") || text.starts_with("are all "))
+        && states_logic
+        && ["number", "numbers", "figure", "figures", "total", "totals", "sum", "sums", "amount", "amounts", "budget", "math", "arithmetic"]
+            .iter()
+            .any(|word| text.contains(word));
+    if numeric_consistency
+        || [
+            "do the numbers add up",
+            "does the budget add up",
+            "do the figures add up",
+            "does the math add up",
+            "does this add up",
+            "do the totals match",
+            "does the total match",
+            "check the totals",
+            "check the numbers",
+            "check the arithmetic",
+        ]
+        .iter()
+        .any(|phrase| text.contains(phrase))
+    {
         return Some(ConsistencyKind::Logical);
     }
     None
@@ -4525,6 +4624,27 @@ mod passage_fallback_tests {
             _other => panic!("expected measurement, got a non-measurement verdict"),
         }
     }
+
+    #[test]
+    fn numeric_consistency_question_shapes_are_recognized() {
+        assert!(is_consistency_question("Are the numbers in this document consistent?"));
+        assert!(is_consistency_question("Do the totals match?"));
+        assert!(is_consistency_question("Does the budget add up?"));
+        assert!(is_consistency_question("Check the arithmetic."));
+    }
+
+    #[test]
+    fn same_doc_contradictions_warns_on_negated_duration_claim() {
+        let doc = "Confidentiality obligations last for 3 years from the Effective Date.\n\
+                   Notwithstanding Section 2, confidentiality obligations do not last for 3 years.";
+        let reply = passage_fallback("How long does the confidentiality obligation last?", doc)
+            .expect("fallback");
+        assert!(
+            reply.notes.iter().any(|note| note.contains("contradicted in this document")),
+            "{:?}",
+            reply.notes
+        );
+    }
 }
 
 /// A fallback passage for a missing named entity is only evidence when the
@@ -4566,7 +4686,11 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
     let stems: Vec<String> = words
         .iter()
         .map(|word| {
-            if word.len() > 4 && word.ends_with('s') {
+            if word.len() > 6 && word.ends_with("ing") {
+                word[..word.len() - 3].to_string()
+            } else if word.len() > 5 && word.ends_with("ed") {
+                word[..word.len() - 2].to_string()
+            } else if word.len() > 4 && word.ends_with('s') {
                 word[..word.len() - 1].to_string()
             } else {
                 word.clone()
@@ -4604,6 +4728,16 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 .then_some(pair[1].to_string())
         })
     };
+    let asks_exclusion = ["exclud", "not include", "except", "unless", "exempt"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let asks_obligation = ["obligat", "must", "shall", "requir", "duty", "duties"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let asks_termination = ["terminat", "cancel", "end the", "revoke"]
+        .iter()
+        .any(|cue| lower.contains(cue));
+    let sentence_count = sentences.len().max(1);
     let mut scored: Vec<(i64, usize, usize, String, String)> = Vec::new();
     for (page, sentence, _folded, folded_lower) in sentences.iter() {
         let mut distinct = 0usize;
@@ -4612,7 +4746,15 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         for (index, stem) in stems.iter().enumerate() {
             if stem_matches(folded_lower, stem) {
                 distinct += 1;
-                weighted += 1000 / (document_frequency[index] as i64 + 1);
+                let df = document_frequency[index];
+                // Terms appearing in more than half the sentences carry almost
+                // no discriminating signal (e.g. a document's repeated title noun).
+                let idf_weight = if sentence_count >= 4 && df * 2 > sentence_count {
+                    100 / (df as i64 + 1)
+                } else {
+                    1000 / (df as i64 + 1)
+                };
+                weighted += idf_weight;
                 // An agentive match (the stem as the sentence's subject)
                 // outranks a passing mention for who/what-does questions.
                 if subject_clause(folded_lower, stem) {
@@ -4623,18 +4765,39 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 // `obligation`): the support check is word-boundary exact.
                 let surface = folded_lower
                     .split_whitespace()
-                    .find(|token| token.contains(stem.as_str()))
+                    .find(|token| {
+                        token
+                            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric())
+                            .starts_with(stem.as_str())
+                    })
                     .unwrap_or(stem.as_str())
                     .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
                 let replace = match &rarest {
                     None => true,
-                    Some((df, _)) => document_frequency[index] < *df,
+                    Some((best_df, _)) => df < *best_df,
                 };
                 if replace {
-                    rarest = Some((document_frequency[index], surface.to_string()));
+                    rarest = Some((df, surface.to_string()));
                 }
             }
         }
+        // Structural predicate alignment (domain-neutral): boost clauses that
+        // carry the exclusion, deontic, or termination form the question asks for.
+        let exclusion_hit = asks_exclusion
+            && distinct >= 1
+            && ["does not include", "do not include", "exclud", "except", "shall not include", "not apply"]
+                .iter()
+                .any(|cue| folded_lower.contains(cue));
+        let obligation_hit = asks_obligation
+            && distinct >= 1
+            && ["shall ", "must ", "required to", "agrees to", "is required", "are required"]
+                .iter()
+                .any(|cue| folded_lower.contains(cue));
+        let termination_hit = asks_termination
+            && distinct >= 1
+            && ["terminat", "cancel", "notice", "days written", "days prior"]
+                .iter()
+                .any(|cue| folded_lower.contains(cue));
         // A quoted defined term (`("Purpose")`) locates its definition
         // sentence; a numbered section reference locates its heading's.
         let quoted_term = stems
@@ -4658,6 +4821,9 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             || (defined_term && distinct >= 1)
             || signature
             || section_hit
+            || exclusion_hit
+            || obligation_hit
+            || termination_hit
         {
             if signature {
                 weighted += 2000;
@@ -4670,6 +4836,15 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             }
             if duration {
                 weighted += 2000;
+            }
+            if exclusion_hit {
+                weighted += 900;
+            }
+            if obligation_hit {
+                weighted += 700;
+            }
+            if termination_hit {
+                weighted += 700;
             }
             if let Some((_, label)) = rarest {
                 scored.push((weighted, *page, distinct, sentence.clone(), label));
@@ -4722,8 +4897,8 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                     question,
                     Verdict::Measurement {
                         subject: label.clone(),
-                        value,
-                        unit,
+                        value: value.clone(),
+                        unit: unit.clone(),
                         page: *page,
                         sentence: sentence.clone(),
                     },
@@ -4731,6 +4906,17 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 reply
                     .notes
                     .push("measurement is span-attested, not converted".to_string());
+                // Conflict-aware fact projection: warn if another sentence in
+                // the same document explicitly negates or contradicts this claim.
+                for (other_page, other_sentence) in same_doc_contradictions(document, sentence, &value, &unit) {
+                    let compact = other_sentence
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    reply.notes.push(format!(
+                        "warning: contradicted in this document (p{other_page}): \"{compact}\""
+                    ));
+                }
                 return Some(reply);
             }
         }
@@ -4746,6 +4932,91 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         })
         .collect();
     Some(Reply::new(question, Verdict::Passages { term, rows }))
+}
+
+/// Fast same-document contradiction scan for conflict-aware fact projection:
+/// given a returned measurement sentence and its extracted `(value, unit)`,
+/// return other sentences in the same document that explicitly negate the same
+/// predicate/value (e.g. `last for 3 years` vs `do not last for 3 years`) or
+/// state a different value with the same unit over overlapping content words.
+fn same_doc_contradictions(
+    document: &str,
+    source_sentence: &str,
+    value: &str,
+    unit: &str,
+) -> Vec<(usize, String)> {
+    const NEGATION_CUES: &[&str] = &[
+        " do not ",
+        " does not ",
+        " did not ",
+        " shall not ",
+        " must not ",
+        " may not ",
+        " will not ",
+        " cannot ",
+        " is not ",
+        " are not ",
+        " not ",
+        " never ",
+    ];
+    let norm = |s: &str| {
+        s.to_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let strip_neg = |s: &str| {
+        let mut padded = format!(" {s} ");
+        for cue in NEGATION_CUES {
+            padded = padded.replace(cue, " ");
+        }
+        padded
+    };
+    let source_norm = norm(source_sentence);
+    let source_lower = format!(" {source_norm} ");
+    let source_neg = NEGATION_CUES.iter().any(|cue| source_lower.contains(cue));
+    let content_words = |s: &str| -> BTreeSet<String> {
+        strip_neg(s)
+            .split_whitespace()
+            .filter(|w| w.len() >= 4 && !crate::reader::stopword(w) && *w != "year" && *w != "years")
+            .map(str::to_string)
+            .collect()
+    };
+    let src_words = content_words(&source_norm);
+    let value_lower = value.to_lowercase();
+    let unit_lower = unit.to_lowercase();
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for page in crate::reader::pages(document) {
+        for sentence in crate::reader::sentences(&page.text) {
+            let other_norm = norm(&sentence);
+            if other_norm == source_norm || other_norm.len() < 10 {
+                continue;
+            }
+            let other_lower = format!(" {other_norm} ");
+            let other_neg = NEGATION_CUES.iter().any(|cue| other_lower.contains(cue));
+            let other_words = content_words(&other_norm);
+            let shared = src_words.intersection(&other_words).count();
+            if shared < 2 {
+                continue;
+            }
+            let mentions_same_value = !value_lower.is_empty() && other_lower.contains(&value_lower);
+            let mentions_same_unit = !unit_lower.is_empty() && other_lower.contains(&unit_lower);
+            let polarity_flip = other_neg != source_neg && (mentions_same_value || mentions_same_unit);
+            let value_conflict = !other_neg
+                && !source_neg
+                && mentions_same_unit
+                && sentence_duration(&sentence)
+                    .is_some_and(|(ov, ou)| ou.to_lowercase() == unit_lower && ov.to_lowercase() != value_lower)
+                && shared >= 3;
+            if (polarity_flip || value_conflict) && seen.insert(other_norm) {
+                out.push((page.number, sentence));
+            }
+        }
+    }
+    out.truncate(2);
+    out
 }
 
 fn passages(document: &str, term: &str) -> Vec<Row> {

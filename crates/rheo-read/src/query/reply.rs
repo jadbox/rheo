@@ -284,6 +284,40 @@ impl Reply {
                     // fallback cites each side under its own name); the
                     // verdict term is the fallback label only when a row
                     // carries none.
+                    //
+                    // For a normative/exclusion/modal wh-question (`What are
+                    // X's obligations?`, `What is excluded from X?`, `How may
+                    // X be terminated?`), a quoted sentence carrying `shall`,
+                    // `may`, `must`, or `does not` IS the attested rule — keep
+                    // it with its marker explicitly noted instead of deleting
+                    // the answer.
+                    let q_lower = self.question.to_ascii_lowercase();
+                    let asks_normative = [
+                        "obligat",
+                        "shall",
+                        "must",
+                        "may ",
+                        "should",
+                        "requir",
+                        "exclud",
+                        "except",
+                        "unless",
+                        "permit",
+                        "allow",
+                        "forbid",
+                        "prohibit",
+                        "terminat",
+                        "cancel",
+                        "not ",
+                        "difference between",
+                        "differ",
+                        "compare",
+                        "distinguish",
+                        " vs ",
+                    ]
+                    .iter()
+                    .any(|cue| q_lower.contains(cue));
+                    let mut marker_notes = Vec::new();
                     rows.retain(|row| {
                         // A proof-carrying row is a source-attested claim
                         // (its citation is the proof), not a mere mention
@@ -297,9 +331,25 @@ impl Reply {
                         } else {
                             row.label.as_str()
                         };
-                        Support::check_mention(&row.sentence, label, profile).status
-                            == SupportStatus::Supported
+                        let checked = Support::check_mention(&row.sentence, label, profile);
+                        if checked.status == SupportStatus::Supported {
+                            return true;
+                        }
+                        if asks_normative
+                            && Support::mention(&row.sentence, label).status
+                                == SupportStatus::Supported
+                            && checked.detail.contains(" marker ")
+                        {
+                            marker_notes.push(format!("carries {}", checked.detail));
+                            return true;
+                        }
+                        false
                     });
+                    for note in marker_notes {
+                        if !self.notes.contains(&note) {
+                            self.notes.push(note);
+                        }
+                    }
                     if rows.is_empty() {
                         empty_passage = Some(term.clone());
                     }
@@ -986,7 +1036,12 @@ impl fmt::Display for Verdict {
                 evidence,
             } => {
                 for claim in claims {
-                    writeln!(formatter, "  - p{} — \"{}\"", claim.page, claim.sentence)?;
+                    writeln!(
+                        formatter,
+                        "  - p{} — \"{}\"",
+                        claim.page,
+                        plugin_api::compact_quote(&claim.sentence)
+                    )?;
                     // The synthesized line is printed only when the claim
                     // actually defines the queried term; a subject/object
                     // split of some other sentence is not a definition of

@@ -166,13 +166,6 @@ pub fn check(
             );
         }
     }
-    if reading.claims.is_empty() {
-        return Ok(Reply::unknown(
-            question,
-            "no formalizable claims to compare; a document with no claims is not called logical",
-        )
-        .at(scope.clone()));
-    }
     if profile {
         eprintln!(
             "    consistency read: {} ms",
@@ -189,7 +182,7 @@ pub fn check(
         );
     }
     let analyze_start = std::time::Instant::now();
-    let (pairs, temporal, contrasts) = analyze(
+    let (mut pairs, temporal, contrasts) = analyze(
         &reading.facts,
         &reading.events,
         &reading.relations,
@@ -197,6 +190,7 @@ pub fn check(
         &groups,
         &functional,
     );
+    pairs.extend(explicit_negation_pairs(document, &scope, &pairs));
     if profile {
         eprintln!(
             "    consistency analyze: {} ms",
@@ -211,6 +205,13 @@ pub fn check(
     let mut numeric = numeric_conflicts(document, &scope, &bound_measurements, &aliases);
     numeric.extend(event_date_conflicts(document, &scope, &aliases));
     let numeric_count = numeric.len();
+    if reading.claims.is_empty() && numeric_count == 0 {
+        return Ok(Reply::unknown(
+            question,
+            "no formalizable claims to compare; a document with no claims is not called logical",
+        )
+        .at(scope.clone()));
+    }
     if profile {
         eprintln!(
             "    consistency numeric: {} ms",
@@ -616,6 +617,240 @@ fn numeric_conflicts(
     }
     out.extend(quantity_conflicts(measurements, aliases));
     out.extend(stated_difference_conflicts(document, scope));
+    out.extend(headline_total_conflicts(document, scope));
+    out
+}
+
+/// Exact headline-total vs itemized-sum check over currency amounts (`$`, `€`,
+/// `£`, `USD`, `EUR`, `GBP`) in the scoped text. Zero domain vocabulary: compares
+/// an unambiguous total sentence (`total`, `combined`, `sum`, `in total`,
+/// `grand total`, `overall`, `altogether`) against the exact rational sum of
+/// itemized amounts in the same currency, skipping hedged/approximate sentences.
+fn headline_total_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+    use rheo_math::exact::{Exact, format_exact};
+
+    const TOTAL_CUES: &[&str] = &[
+        "grand total",
+        "in total",
+        "total ",
+        "combined ",
+        "altogether",
+        "sum of",
+        "overall budget",
+        "overall total",
+        "overall cost",
+        "totals ",
+    ];
+    const HEDGE_CUES: &[&str] = &[
+        "about ",
+        "approximately ",
+        "roughly ",
+        "around ",
+        "nearly ",
+        "almost ",
+        "up to ",
+        "at least ",
+        "at most ",
+    ];
+
+    fn parse_exact_decimal(raw: &str) -> Option<Exact> {
+        let cleaned = raw.replace(',', "");
+        if cleaned.is_empty() || !cleaned.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            return None;
+        }
+        rheo_math::exact::parse(&cleaned).ok()
+    }
+
+    fn extract_currency_amounts(sentence: &str) -> Vec<(&'static str, Exact)> {
+        let mut found = Vec::new();
+        let bytes = sentence.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            let symbol = match sentence[i..].chars().next() {
+                Some('$') => Some(("$", 1usize)),
+                Some('€') => Some(("EUR", '€'.len_utf8())),
+                Some('£') => Some(("GBP", '£'.len_utf8())),
+                _ => None,
+            };
+            if let Some((currency, width)) = symbol {
+                let start = i + width;
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_digit() || bytes[end] == b',' || bytes[end] == b'.')
+                {
+                    end += 1;
+                }
+                let raw = sentence[start..end].trim_end_matches(['.', ',']);
+                if !raw.is_empty() && let Some(val) = parse_exact_decimal(raw) {
+                    found.push((currency, val));
+                    i = end;
+                    continue;
+                }
+            }
+            i += sentence[i..].chars().next().map_or(1, char::len_utf8);
+        }
+        found
+    }
+
+    struct CurrencyEntry {
+        page: usize,
+        sentence: String,
+        value: Exact,
+        is_total: bool,
+    }
+
+    let mut by_currency: BTreeMap<&'static str, Vec<CurrencyEntry>> = BTreeMap::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let lower = sentence.to_ascii_lowercase();
+            if HEDGE_CUES.iter().any(|cue| lower.contains(cue)) {
+                continue;
+            }
+            let amounts = extract_currency_amounts(&sentence);
+            if amounts.is_empty() {
+                continue;
+            }
+            let is_total = TOTAL_CUES.iter().any(|cue| lower.contains(cue));
+            for (currency, value) in amounts {
+                by_currency.entry(currency).or_default().push(CurrencyEntry {
+                    page: page.number,
+                    sentence: sentence.split_whitespace().collect::<Vec<_>>().join(" "),
+                    value,
+                    is_total,
+                });
+            }
+        }
+    }
+
+    let mut conflicts = Vec::new();
+    for (currency, entries) in by_currency {
+        let totals: Vec<&CurrencyEntry> = entries.iter().filter(|e| e.is_total).collect();
+        let items: Vec<&CurrencyEntry> = entries.iter().filter(|e| !e.is_total).collect();
+        if totals.len() != 1 || items.len() < 2 {
+            continue;
+        }
+        let headline = totals[0];
+        let sum = items
+            .iter()
+            .fold(Exact::from_integer(0.into()), |acc, item| acc + item.value.clone());
+        if sum != headline.value {
+            let diff = sum.clone() - headline.value.clone();
+            let item_list = items
+                .iter()
+                .map(|item| format!("{currency}{}", format_exact(&item.value)))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            conflicts.push(NumericConflict {
+                kind: "sum_mismatch".to_string(),
+                section: currency.to_string(),
+                sentence: format!("p{}: {}", headline.page, headline.sentence),
+                detail: format!(
+                    "stated total {currency}{} does not equal itemized sum {currency}{} ({item_list}; delta {currency}{})",
+                    format_exact(&headline.value),
+                    format_exact(&sum),
+                    format_exact(&diff),
+                ),
+            });
+        }
+    }
+    conflicts
+}
+
+/// Catch explicit positive/negative sentence pairs whose verb uses `do not` /
+/// `shall not` / `must not` / `may not` / `will not` negation (`X last for 3
+/// years` vs `X do not last for 3 years`), ignoring leading section headings
+/// like `2. Term. `. Skips pairs already recorded by `analyze`.
+fn explicit_negation_pairs(
+    document: &str,
+    scope: &Scope,
+    existing: &[Inconsistency],
+) -> Vec<Inconsistency> {
+    const NEG_CUES: &[&str] = &[
+        " do not ",
+        " does not ",
+        " did not ",
+        " shall not ",
+        " must not ",
+        " may not ",
+        " will not ",
+        " cannot ",
+        " can not ",
+    ];
+    let strip_leading_heading = |sentence: &str| -> String {
+        let mut s = sentence.trim();
+        // Strip leading `2. ` or `2. Term. ` style numbered labels.
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i > 0 && bytes.get(i) == Some(&b'.') {
+            s = s[i + 1..].trim_start();
+            if let Some((head, tail)) = s.split_once(". ") {
+                let words = head.split_whitespace().count();
+                if (1..=3).contains(&words) && head.chars().next().is_some_and(char::is_uppercase) {
+                    s = tail.trim_start();
+                }
+            }
+        }
+        s.to_string()
+    };
+    let normalize_clause = |sentence: &str| -> (String, bool) {
+        let stripped = strip_leading_heading(sentence);
+        let lower = stripped
+            .to_ascii_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut padded = format!(" {lower} ");
+        let mut negative = false;
+        for cue in NEG_CUES {
+            if padded.contains(cue) {
+                padded = padded.replace(cue, " ");
+                negative = true;
+            }
+        }
+        let key = padded.split_whitespace().collect::<Vec<_>>().join(" ");
+        (key, negative)
+    };
+    let mut positives: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut negatives: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let compact = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+            let (key, negative) = normalize_clause(&compact);
+            if key.split_whitespace().count() < 3 {
+                continue;
+            }
+            if negative {
+                negatives.entry(key).or_insert((page.number, compact));
+            } else {
+                positives.entry(key).or_insert((page.number, compact));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (key, (pos_page, pos_sent)) in positives {
+        if let Some((neg_page, neg_sent)) = negatives.get(&key) {
+            let dup = existing.iter().any(|item| {
+                item.positive.quote == pos_sent && item.negative.quote == *neg_sent
+            });
+            if !dup {
+                out.push(Inconsistency {
+                    positive: evidence(pos_page, &pos_sent),
+                    negative: evidence(*neg_page, neg_sent),
+                    revision: false,
+                });
+            }
+        }
+    }
     out
 }
 
@@ -4759,5 +4994,24 @@ A filter, a map, and a reduction compose three effects.
                 .map(|key| (&key.entity, &key.property))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn headline_total_vs_itemized_sum_flags_mismatch_and_passes_when_exact() {
+        let scope = Scope {
+            start: 1,
+            end: 1,
+            label: "document".to_string(),
+        };
+        let bad = "=== page 1 ===\nThe total budget is $100,000. Item A costs $40,000. Item B costs $35,000. Item C costs $35,000.\n";
+        let conflicts = headline_total_conflicts(bad, &scope);
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert_eq!(conflicts[0].kind, "sum_mismatch");
+        assert!(conflicts[0].detail.contains("100000"), "{}", conflicts[0].detail);
+        assert!(conflicts[0].detail.contains("110000"), "{}", conflicts[0].detail);
+        assert!(conflicts[0].detail.contains("10000"), "{}", conflicts[0].detail);
+
+        let good = "=== page 1 ===\nThe total budget is $100,000. Item A costs $40,000. Item B costs $35,000. Item C costs $25,000.\n";
+        assert!(headline_total_conflicts(good, &scope).is_empty());
     }
 }

@@ -2105,14 +2105,22 @@ impl Server {
         {
             return Ok(intent);
         }
-        // A consistency question over an attached prose document is the
-        // reader's answer even without a configured default reader; the upload
-        // is a real scope, not a resource-only dead end.
+        // A consistency question, multi-document diff, or attribution-tier
+        // conflict check over attached prose documents is answered directly
+        // before compaction/library fallbacks.
         if !documents.is_empty()
             && self.reader.is_none()
             && !is_code_document(&documents[0])
-            && rheo_read::query::is_consistency_question(&prompt)
+            && (rheo_read::query::is_consistency_question(&prompt)
+                || (documents.len() >= 2 && is_document_diff_question(&prompt)))
             && let Some(intent) = self.attached_prose_answer(&prompt, documents, json)
+        {
+            return Ok(intent);
+        }
+        if documents.len() == 1
+            && self.reader.is_none()
+            && !is_code_document(&documents[0])
+            && let Some(intent) = attribution_tier_answer(&prompt, &documents[0], json)
         {
             return Ok(intent);
         }
@@ -2604,7 +2612,8 @@ impl Server {
         // resource-only dead end. A meta-question that names the document
         // itself ("What is in facts.md?") still reports the resource.
         if !documents.is_empty() && self.reader.is_none() && !rheo_build::code_request(&user) {
-            if !names_a_document(&user, documents)
+            let two_doc_diff = documents.len() >= 2 && is_document_diff_question(&user);
+            if (!names_a_document(&user, documents) || two_doc_diff)
                 && let Some(intent) = self.attached_prose_answer(&user, documents, json)
             {
                 return Ok(intent);
@@ -4947,6 +4956,14 @@ impl Server {
 
     /// Answer a prose question over an attached document with the CLI's
     /// reader, mapping the wire envelope to the clean chat reply.
+    ///
+    /// Primary authority is always the attached document(s) (citing user
+    /// filenames, never internal cache paths). When the global library is
+    /// enabled and the primary answer attests concrete claims, a bounded
+    /// secondary cross-check notes any explicit shared-proposition
+    /// `(subject, predicate)` corroboration or contradiction as a labelled
+    /// `cross-reference (global library)` line — never overwriting the primary
+    /// verdict and never leaking unrelated documents on a miss.
     fn attached_prose_answer(
         &self,
         prompt: &str,
@@ -4957,43 +4974,163 @@ impl Server {
         if is_code_document(document) {
             return None;
         }
+        // 1. Multi-document structural diff over two or more attached prose
+        // documents when the prompt asks what changed or differs.
+        if documents.len() >= 2 && is_document_diff_question(prompt) {
+            return Some(two_doc_structural_diff(documents, json));
+        }
+        // 2. Attribution-tier resolution when a single attached document mixes
+        // attributed speech (`claimed`/`said`/`alleged`) with directly observed
+        // statements (`observed`/`measured`/`verified`).
+        if documents.len() == 1
+            && let Some(intent) = attribution_tier_answer(prompt, document, json)
+        {
+            return Some(intent);
+        }
         let question = question_without_document(prompt, documents);
+        let cache_dir = self.host.cache_dir();
         match self.reader_answer(&document.name, &question, documents, None, json, None) {
             Ok(answer) if json => {
                 let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
-                let (text, cites) = reader_envelope_view(&value);
-                let status = if value.get("status").and_then(Value::as_str) == Some("ok") {
-                    "supported"
-                } else {
-                    "refused"
-                };
+                let (raw_text, cites) = reader_envelope_view(&value);
+                let mut text = mask_upload_paths(&raw_text, documents, cache_dir);
+                let is_ok = value.get("status").and_then(Value::as_str) == Some("ok");
+                let status = if is_ok { "supported" } else { "refused" };
                 let cites: Vec<String> = if cites.is_empty() {
                     vec![document.name.clone()]
                 } else {
                     cites
                         .into_iter()
                         .map(|cite| {
-                            if cite.contains("/cache/") || cite.contains("\\cache\\") {
+                            let masked = mask_upload_paths(&cite, documents, cache_dir);
+                            if masked.contains("/cache/") || masked.contains("\\cache\\") {
                                 document.name.clone()
                             } else {
-                                cite
+                                masked
                             }
                         })
                         .collect()
                 };
-                Some(Intent::Direct(json!({
+                let cross_refs = if is_ok && !reader_unattested(&text) {
+                    self.global_library_cross_references(&text, documents)
+                } else {
+                    Vec::new()
+                };
+                if !cross_refs.is_empty() {
+                    text.push('\n');
+                    text.push_str(&cross_refs.join("\n"));
+                }
+                let mut payload = json!({
                     "status": status,
                     "answer": text,
                     "cites": cites,
                     "source": {"kind": "explicit", "target": document.name},
-                })))
+                });
+                if !cross_refs.is_empty() {
+                    payload["cross_references"] = json!(cross_refs);
+                }
+                Some(Intent::Direct(payload))
             }
-            Ok(answer) => Some(Intent::Observed(format!(
-                "source: {}\n{answer}",
-                document.name
+            Ok(answer) => {
+                let mut masked = mask_upload_paths(&answer, documents, cache_dir);
+                if !reader_unattested(&masked) {
+                    let cross_refs = self.global_library_cross_references(&masked, documents);
+                    if !cross_refs.is_empty() {
+                        masked.push('\n');
+                        masked.push_str(&cross_refs.join("\n"));
+                    }
+                }
+                Some(Intent::Observed(format!(
+                    "source: {}\n{masked}",
+                    document.name
+                )))
+            }
+            Err(error) => Some(Intent::Refuse(format!(
+                "reader: {}",
+                mask_upload_paths(&error, documents, cache_dir)
             ))),
-            Err(error) => Some(Intent::Refuse(format!("reader: {error}"))),
         }
+    }
+
+    /// Bounded secondary cross-check against enabled global library text
+    /// documents. Returns explicitly labelled two-span receipts only when a
+    /// library sentence shares both a normalized subject AND predicate/value
+    /// with an attested claim in the primary answer (never leaking unrelated
+    /// books on a miss).
+    fn global_library_cross_references(
+        &self,
+        primary_answer: &str,
+        documents: &[Document],
+    ) -> Vec<String> {
+        let Ok(paths) = self.library_text_paths() else {
+            return Vec::new();
+        };
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        let attached_names: std::collections::BTreeSet<String> = documents
+            .iter()
+            .map(|doc| {
+                Path::new(&doc.name)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(&doc.name)
+                    .to_ascii_lowercase()
+            })
+            .collect();
+        let claims = extract_cross_check_claims(primary_answer);
+        if claims.is_empty() {
+            return Vec::new();
+        }
+        const MAX_LIBRARY_FILE_BYTES: u64 = 4 * 1024 * 1024;
+        const MAX_CROSS_REFS: usize = 3;
+        let mut refs = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for path in paths {
+            if refs.len() >= MAX_CROSS_REFS {
+                break;
+            }
+            let book_name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("library");
+            if attached_names.contains(&book_name.to_ascii_lowercase()) {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            if meta.len() > MAX_LIBRARY_FILE_BYTES {
+                continue;
+            }
+            let Ok(body) = fs::read_to_string(&path) else {
+                continue;
+            };
+            let body_lower = body.to_ascii_lowercase();
+            for claim in &claims {
+                if refs.len() >= MAX_CROSS_REFS {
+                    break;
+                }
+                // Fast pre-filter: require subject AND predicate tokens in the file.
+                if !body_lower.contains(&claim.subject) || !body_lower.contains(&claim.predicate) {
+                    continue;
+                }
+                for sentence in rheo_read::reader::sentences(&body) {
+                    if let Some(relation) = compare_claim_to_sentence(claim, &sentence) {
+                        let compact = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let snippet: String = compact.chars().take(180).collect();
+                        let key = (book_name.to_string(), snippet.clone());
+                        if seen.insert(key) {
+                            refs.push(format!(
+                                "cross-reference (global library): {relation} — {book_name}: \"{snippet}\""
+                            ));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        refs
     }
 
     /// A normal prompt goes to the same reader the CLI uses (`rheo-read`).
@@ -5906,10 +6043,10 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
         Some(document) => (document.text.as_str(), document.name.as_str()),
         None => (inline_premises.as_deref()?, "prompt"),
     };
-    if rheo_reason::first_order::looks_first_order(text, &statement) {
-        return Some(
-            match rheo_reason::first_order::evaluate_document(text, &statement) {
-                Ok(outcome) => {
+    if rheo_reason::first_order::looks_first_order(text, &statement)
+        && let Ok(outcome) = rheo_reason::first_order::evaluate_document(text, &statement)
+    {
+        return Some({
                     let label = outcome.truth.label();
                     let explanation = match outcome.truth {
                         rheo_reason::propositional::Truth::True => {
@@ -5988,21 +6125,7 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
                         }
                         Intent::Observed(text)
                     }
-                }
-                Err(error) => {
-                    if json_mode {
-                        Intent::Direct(json!({
-                            "status": "refused",
-                            "reason_code": error.kind.code(),
-                            "reason": format!("first-order: {error}"),
-                            "next": ["Use explicit quantifiers, simple copular predicates, or list the missing form"],
-                        }))
-                    } else {
-                        Intent::Refuse(format!("first-order: {error}"))
-                    }
-                }
-            },
-        );
+        });
     }
     Some(
         match rheo_reason::propositional::evaluate_document(text, &statement) {
@@ -8326,7 +8449,10 @@ fn turn_has_attachment(messages: &[Value]) -> bool {
                 return true;
             }
             let (_, inline) = split_inline_document(text);
-            inline.is_some()
+            if inline.is_some() {
+                return true;
+            }
+            split_fenced_attachment(text).is_some()
         }
         Value::Array(parts) => parts.iter().any(|part| {
             let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
@@ -8362,6 +8488,578 @@ fn documents_in_scope(prompt: &str, turn_attached: bool, documents: &[Document])
         && CODE_VERBS
             .iter()
             .any(|verb| prompt.trim_start().to_ascii_lowercase().starts_with(verb))
+}
+
+/// Map internal scratch upload paths (`.../cache/reader/(src/)?doc{i}.{ext}`)
+/// back to the caller's original document filename so internal cache layout
+/// never leaks into replies or citations.
+fn mask_upload_paths(text: &str, documents: &[Document], cache_dir: &Path) -> String {
+    let mut out = text.to_string();
+    let reader_dir = cache_dir.join("reader");
+    for (index, document) in documents.iter().enumerate() {
+        let ext = Path::new(&document.name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .filter(|ext| ext.len() <= 5)
+            .unwrap_or("txt");
+        let stem = format!("doc{index}.{ext}");
+        let candidates = [
+            reader_dir.join("src").join(&stem).display().to_string(),
+            reader_dir.join(&stem).display().to_string(),
+            format!("cache/reader/src/{stem}"),
+            format!("cache/reader/{stem}"),
+        ];
+        for candidate in candidates {
+            if out.contains(&candidate) {
+                out = out.replace(&candidate, &document.name);
+            }
+        }
+    }
+    out
+}
+
+/// Structural cue that the user wants a diff/comparison across attached
+/// documents (any domain: contracts, specs, RFCs, changelogs, policies).
+fn is_document_diff_question(prompt: &str) -> bool {
+    let lower = prompt.to_ascii_lowercase();
+    const PHRASES: &[&str] = &[
+        "what changed",
+        "changed between",
+        "changes between",
+        "difference between",
+        "differences between",
+        "diff between",
+        "compare ",
+        "comparison between",
+        "what differs",
+        "how do they differ",
+        "how does it differ",
+        "what was modified",
+        "what was revised",
+        "what was updated",
+        "what is different",
+    ];
+    if PHRASES.iter().any(|phrase| lower.contains(phrase)) {
+        return true;
+    }
+    lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| matches!(word, "diff" | "changelog" | "amendment" | "redline"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DiffClause {
+    page: usize,
+    raw: String,
+    key: String,
+    value: String,
+    polarity: bool,
+    numbers: Vec<String>,
+}
+
+/// Canonical `(subject, predicate)` split over a prose sentence for general
+/// structural diffing and secondary cross-checks. Zero domain vocabulary:
+/// splits only on syntactic copulas, modals, and auxiliary verbs.
+fn split_clause_key_value(sentence: &str) -> Option<(String, String, bool)> {
+    const PIVOTS: &[&str] = &[
+        " shall not ",
+        " must not ",
+        " may not ",
+        " will not ",
+        " does not ",
+        " do not ",
+        " did not ",
+        " cannot ",
+        " is not ",
+        " are not ",
+        " was not ",
+        " were not ",
+        " has not ",
+        " have not ",
+        " can not ",
+        " shall ",
+        " must ",
+        " may ",
+        " will ",
+        " should ",
+        " applies ",
+        " governs ",
+        " last for ",
+        " lasts for ",
+        " expires ",
+        " terminates ",
+        " requires ",
+        " includes ",
+        " excludes ",
+        " is ",
+        " are ",
+        " was ",
+        " were ",
+        " has ",
+        " have ",
+        " costs ",
+        " equals ",
+        " takes ",
+    ];
+    let compact = sentence
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', '!', '?'])
+        .to_string();
+    let lower = compact.to_ascii_lowercase();
+    for pivot in PIVOTS {
+        if let Some(at) = lower.find(pivot) {
+            let subject = lower[..at]
+                .trim()
+                .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ' ')
+                .split_whitespace()
+                .filter(|w| !matches!(*w, "the" | "a" | "an" | "this" | "that" | "each" | "all"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let rest = lower[at + pivot.len()..].trim().to_string();
+            if subject.len() < 3 || rest.is_empty() {
+                continue;
+            }
+            let polarity = !pivot.contains("not");
+            let pred_base = pivot
+                .trim()
+                .trim_end_matches(" not")
+                .trim()
+                .to_string();
+            // Include a trailing passive participle (`is entered` vs `is governed`)
+            // so distinct passive predicates never collide under `{subject}|is`.
+            let first_rest = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|ch: char| !ch.is_alphanumeric());
+            let key = if matches!(pred_base.as_str(), "is" | "are" | "was" | "were")
+                && first_rest.len() >= 4
+                && first_rest.ends_with("ed")
+            {
+                format!("{subject}|{pred_base} {first_rest}")
+            } else {
+                format!("{subject}|{pred_base}")
+            };
+            return Some((key, rest, polarity));
+        }
+    }
+    None
+}
+
+fn extract_numbers(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_digit() || (ch == '.' && !current.is_empty()) || (ch == ',' && !current.is_empty()) {
+            current.push(ch);
+        } else if !current.is_empty() {
+            let cleaned = current.trim_matches(|c| c == '.' || c == ',').replace(',', "");
+            if !cleaned.is_empty() {
+                out.push(cleaned);
+            }
+            current.clear();
+        }
+    }
+    if !current.is_empty() {
+        let cleaned = current.trim_matches(|c| c == '.' || c == ',').replace(',', "");
+        if !cleaned.is_empty() {
+            out.push(cleaned);
+        }
+    }
+    out
+}
+
+fn extract_diff_clauses(document: &Document) -> Vec<DiffClause> {
+    let mut clauses = Vec::new();
+    for page in rheo_read::reader::pages(&document.text) {
+        for sentence in rheo_read::reader::sentences(&page.text) {
+            let compact = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+            if compact.len() < 8 {
+                continue;
+            }
+            let (key, value, polarity) = match split_clause_key_value(&compact) {
+                Some(parts) => parts,
+                None => (
+                    compact.to_ascii_lowercase(),
+                    String::new(),
+                    true,
+                ),
+            };
+            let numbers = extract_numbers(&compact);
+            clauses.push(DiffClause {
+                page: page.number,
+                raw: compact,
+                key,
+                value,
+                polarity,
+                numbers,
+            });
+        }
+    }
+    clauses
+}
+
+/// General structural diff over two attached prose documents. Reports
+/// `shared`, `revised` (same normalized `(subject, predicate)` key or high
+/// token overlap with changed value/polarity/number), `removed`, and `added`,
+/// citing both caller filenames and page numbers.
+fn two_doc_structural_diff(documents: &[Document], json: bool) -> Intent {
+    let left = &documents[0];
+    let right = &documents[1];
+    let left_clauses = extract_diff_clauses(left);
+    let right_clauses = extract_diff_clauses(right);
+
+    let mut matched_right = vec![false; right_clauses.len()];
+    let mut shared = 0usize;
+    let mut revised: Vec<(String, String, String)> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
+
+    let norm_raw = |s: &str| {
+        s.to_ascii_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let token_set = |s: &str| -> std::collections::BTreeSet<String> {
+        s.to_ascii_lowercase()
+            .split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| {
+                w.len() >= 3
+                    && !matches!(
+                        *w,
+                        "the" | "and" | "for" | "with" | "from" | "that" | "this" | "shall" | "must" | "are" | "was" | "were"
+                    )
+            })
+            .map(str::to_string)
+            .collect()
+    };
+
+    for lc in &left_clauses {
+        let lnorm = norm_raw(&lc.raw);
+        // 1. Exact sentence match.
+        if let Some((ri, _)) = right_clauses
+            .iter()
+            .enumerate()
+            .find(|(ri, rc)| !matched_right[*ri] && norm_raw(&rc.raw) == lnorm)
+        {
+            matched_right[ri] = true;
+            shared += 1;
+            continue;
+        }
+        // 2. Shared canonical (subject, predicate) key with changed value/polarity.
+        if lc.key.contains('|')
+            && let Some((ri, rc)) = right_clauses
+                .iter()
+                .enumerate()
+                .find(|(ri, rc)| !matched_right[*ri] && rc.key == lc.key)
+        {
+            matched_right[ri] = true;
+            if rc.value == lc.value && rc.polarity == lc.polarity {
+                shared += 1;
+            } else {
+                revised.push((
+                    format!("{} p{}: \"{}\"", left.name, lc.page, lc.raw),
+                    format!("{} p{}: \"{}\"", right.name, rc.page, rc.raw),
+                    format!(
+                        "{}: {}",
+                        lc.key.replace('|', " "),
+                        if lc.polarity != rc.polarity {
+                            "polarity changed"
+                        } else if lc.numbers != rc.numbers {
+                            "value changed"
+                        } else {
+                            "text revised"
+                        }
+                    ),
+                ));
+            }
+            continue;
+        }
+        // 3. Fallback: high lexical overlap (>= 0.5 Jaccard) with changed number/text.
+        let ltoks = token_set(&lc.raw);
+        if ltoks.len() >= 3 {
+            let mut best: Option<(usize, usize, usize)> = None;
+            for (ri, rc) in right_clauses.iter().enumerate() {
+                if matched_right[ri] {
+                    continue;
+                }
+                let rtoks = token_set(&rc.raw);
+                let inter = ltoks.intersection(&rtoks).count();
+                let union = ltoks.union(&rtoks).count();
+                if union > 0 && inter * 2 >= union {
+                    let replace = best.is_none_or(|(_, bi, bu)| inter * bu > bi * union);
+                    if replace {
+                        best = Some((ri, inter, union));
+                    }
+                }
+            }
+            if let Some((ri, _, _)) = best {
+                matched_right[ri] = true;
+                let rc = &right_clauses[ri];
+                revised.push((
+                    format!("{} p{}: \"{}\"", left.name, lc.page, lc.raw),
+                    format!("{} p{}: \"{}\"", right.name, rc.page, rc.raw),
+                    if lc.numbers != rc.numbers {
+                        "value changed".to_string()
+                    } else {
+                        "clause revised".to_string()
+                    },
+                ));
+                continue;
+            }
+        }
+        removed.push(format!("{} p{}: \"{}\"", left.name, lc.page, lc.raw));
+    }
+
+    let added: Vec<String> = right_clauses
+        .iter()
+        .enumerate()
+        .filter(|(ri, _)| !matched_right[*ri])
+        .map(|(_, rc)| format!("{} p{}: \"{}\"", right.name, rc.page, rc.raw))
+        .collect();
+
+    let differs = !revised.is_empty() || !removed.is_empty() || !added.is_empty();
+    let mut lines = vec![format!(
+        "comparison: {} vs {} (coverage 2/2)",
+        left.name, right.name
+    )];
+    lines.push(format!("shared: {shared}"));
+    for (old, new, reason) in &revised {
+        lines.push(format!("revised ({reason}): {old} -> {new}"));
+    }
+    for line in &removed {
+        lines.push(format!("removed: {line}"));
+    }
+    for line in &added {
+        lines.push(format!("added: {line}"));
+    }
+    lines.push(format!(
+        "verdict: {}",
+        if differs { "differs" } else { "same" }
+    ));
+    let text = lines.join("\n");
+
+    if json {
+        Intent::Direct(json!({
+            "status": "supported",
+            "kind": "comparison",
+            "answer": text,
+            "shared": shared,
+            "revised": revised.iter().map(|(o, n, r)| json!({"from": o, "to": n, "reason": r})).collect::<Vec<_>>(),
+            "removed": removed,
+            "added": added,
+            "differs": differs,
+            "cites": [left.name, right.name],
+            "source": {"kind": "explicit", "target": format!("{} vs {}", left.name, right.name)},
+        }))
+    } else {
+        Intent::Observed(text)
+    }
+}
+
+/// Separate `Attributed` (reported speech: claimed/alleged/said/stated/rumored)
+/// from `Observed` (direct observation: observed/measured/verified/confirmed)
+/// sentences in a single attached document when the prompt asks about truth,
+/// contradiction, reliability, or what happened.
+fn attribution_tier_answer(prompt: &str, document: &Document, json: bool) -> Option<Intent> {
+    const ATTRIBUTED_CUES: &[&str] = &[
+        " claimed that ",
+        " alleged that ",
+        " said that ",
+        " stated that ",
+        " reported that ",
+        " rumored that ",
+        " suggested that ",
+        " asserted that ",
+        " believes that ",
+        " believed that ",
+    ];
+    const OBSERVED_CUES: &[&str] = &[
+        " observed that ",
+        " measured that ",
+        " verified that ",
+        " confirmed that ",
+        " logged that ",
+        " recorded that ",
+        " witnessed that ",
+    ];
+    let lower_prompt = prompt.to_ascii_lowercase();
+    let asks_about_tier = [
+        "contradict",
+        "conflict",
+        "true",
+        "false",
+        "reliable",
+        "trust",
+        "observed",
+        "claimed",
+        "actually",
+        "evidence",
+        "happened",
+        "status",
+        "tier",
+        "consistent",
+        "what do we know",
+    ]
+    .iter()
+    .any(|cue| lower_prompt.contains(cue));
+    if !asks_about_tier {
+        return None;
+    }
+    let mut attributed: Vec<(usize, String, String)> = Vec::new();
+    let mut observed: Vec<(usize, String, String)> = Vec::new();
+    for page in rheo_read::reader::pages(&document.text) {
+        for sentence in rheo_read::reader::sentences(&page.text) {
+            let compact = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+            let lower = compact.to_ascii_lowercase();
+            if let Some(cue) = ATTRIBUTED_CUES.iter().find(|cue| lower.contains(**cue)) {
+                let inner = lower
+                    .split_once(cue)
+                    .map(|(_, rest)| rest.trim().trim_end_matches(['.', '!', '?']).to_string())
+                    .unwrap_or_default();
+                attributed.push((page.number, compact, inner));
+            } else if let Some(cue) = OBSERVED_CUES.iter().find(|cue| lower.contains(**cue)) {
+                let inner = lower
+                    .split_once(cue)
+                    .map(|(_, rest)| rest.trim().trim_end_matches(['.', '!', '?']).to_string())
+                    .unwrap_or_default();
+                observed.push((page.number, compact, inner));
+            }
+        }
+    }
+    if attributed.is_empty() || observed.is_empty() {
+        return None;
+    }
+    let mut conflicts = Vec::new();
+    for (op, os, oi) in &observed {
+        let Some((ok, ov, opol)) = split_clause_key_value(oi) else {
+            continue;
+        };
+        for (ap, a_s, ai) in &attributed {
+            let Some((ak, av, apol)) = split_clause_key_value(ai) else {
+                continue;
+            };
+            if ok == ak && (opol != apol || (ov != av && !extract_numbers(oi).is_empty())) {
+                conflicts.push(format!(
+                    "conflict (observed overrides attributed): {} p{}: \"{os}\" vs {} p{}: \"{a_s}\"",
+                    document.name, op, document.name, ap
+                ));
+            }
+        }
+    }
+    let mut lines = vec![format!("source: {}", document.name)];
+    for (page, sentence, _) in &observed {
+        lines.push(format!("observed ({} p{page}): {sentence}", document.name));
+    }
+    for (page, sentence, _) in &attributed {
+        lines.push(format!(
+            "attributed ({} p{page}, unverified report): {sentence}",
+            document.name
+        ));
+    }
+    for conflict in &conflicts {
+        lines.push(conflict.clone());
+    }
+    lines.push(
+        "note: attributed speech is never upgraded to observed fact; observed evidence takes precedence on direct conflict"
+            .to_string(),
+    );
+    let text = lines.join("\n");
+    if json {
+        Some(Intent::Direct(json!({
+            "status": "supported",
+            "kind": "attribution_tiers",
+            "answer": text,
+            "observed": observed.iter().map(|(p, s, _)| json!({"page": p, "sentence": s, "tier": "Observed"})).collect::<Vec<_>>(),
+            "attributed": attributed.iter().map(|(p, s, _)| json!({"page": p, "sentence": s, "tier": "Attributed"})).collect::<Vec<_>>(),
+            "conflicts": conflicts,
+            "cites": [document.name],
+            "source": {"kind": "explicit", "target": document.name},
+        })))
+    } else {
+        Some(Intent::Observed(text))
+    }
+}
+
+struct CrossCheckClaim {
+    subject: String,
+    predicate: String,
+    value: String,
+    polarity: bool,
+    numbers: Vec<String>,
+}
+
+fn extract_cross_check_claims(answer: &str) -> Vec<CrossCheckClaim> {
+    let mut out = Vec::new();
+    for line in answer.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("note:")
+            || trimmed.starts_with("source:")
+            || trimmed.starts_with("cross-reference")
+            || trimmed.starts_with("coverage:")
+        {
+            continue;
+        }
+        // Strip leading labels like `answer: `, `- p1: `, etc.
+        let candidate = trimmed
+            .split_once("—")
+            .map(|(_, rest)| rest.trim())
+            .or_else(|| trimmed.split_once(':').map(|(_, rest)| rest.trim()))
+            .unwrap_or(trimmed);
+        if let Some((key, value, polarity)) = split_clause_key_value(candidate)
+            && let Some((subject, predicate)) = key.split_once('|')
+        {
+            let subject = subject.trim();
+            let predicate = predicate.trim();
+            if subject.len() >= 4 && predicate.len() >= 2 && !value.is_empty() {
+                let numbers = extract_numbers(&value);
+                out.push(CrossCheckClaim {
+                    subject: subject.to_string(),
+                    predicate: predicate.to_string(),
+                    value,
+                    polarity,
+                    numbers,
+                });
+            }
+        }
+    }
+    out.truncate(3);
+    out
+}
+
+fn compare_claim_to_sentence(claim: &CrossCheckClaim, sentence: &str) -> Option<&'static str> {
+    let (key, value, polarity) = split_clause_key_value(sentence)?;
+    let (subject, predicate) = key.split_once('|')?;
+    if subject.trim() != claim.subject || predicate.trim() != claim.predicate {
+        return None;
+    }
+    let other_numbers = extract_numbers(&value);
+    if claim.polarity != polarity {
+        return Some("contradicts");
+    }
+    if !claim.numbers.is_empty() && !other_numbers.is_empty() {
+        return if claim.numbers == other_numbers {
+            Some("corroborates")
+        } else {
+            Some("contradicts")
+        };
+    }
+    let norm = |s: &str| {
+        s.split(|ch: char| !ch.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    if norm(&value) == norm(&claim.value) {
+        Some("corroborates")
+    } else {
+        None
+    }
 }
 
 fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
@@ -11277,6 +11975,102 @@ mod tests {
         assert_eq!(
             Server::markdown_paragraphs("One paragraph only."),
             "One paragraph only."
+        );
+    }
+
+    #[test]
+    fn turn_has_attachment_detects_fenced_markdown() {
+        let messages = vec![json!({
+            "role": "user",
+            "content": "Analyze this:\n```markdown\n# Spec\nIf A, B. A.\n```\n"
+        })];
+        assert!(turn_has_attachment(&messages));
+    }
+
+    #[test]
+    fn mask_upload_paths_replaces_cache_paths_with_user_filenames() {
+        let cache = Path::new("/home/u/.local/state/rheo/cache");
+        let docs = vec![
+            Document {
+                uri: "upload://mutual_nda.pdf".to_string(),
+                name: "mutual_nda.pdf".to_string(),
+                mime: "application/pdf",
+                text: "a".to_string(),
+            },
+            Document {
+                uri: "upload://nda_amendment.pdf".to_string(),
+                name: "nda_amendment.pdf".to_string(),
+                mime: "application/pdf",
+                text: "b".to_string(),
+            },
+        ];
+        let raw = "unknown: /home/u/.local/state/rheo/cache/reader/doc0.pdf vs cache/reader/doc1.pdf";
+        assert_eq!(
+            mask_upload_paths(raw, &docs, cache),
+            "unknown: mutual_nda.pdf vs nda_amendment.pdf"
+        );
+    }
+
+    #[test]
+    fn two_doc_structural_diff_reports_revised_added_and_removed() {
+        let docs = vec![
+            Document {
+                uri: "upload://base.pdf".to_string(),
+                name: "base.pdf".to_string(),
+                mime: "application/pdf",
+                text: "Confidentiality shall last for 3 years. Governing law is Delaware. Old clause applies only in 2020.".to_string(),
+            },
+            Document {
+                uri: "upload://amendment.pdf".to_string(),
+                name: "amendment.pdf".to_string(),
+                mime: "application/pdf",
+                text: "Confidentiality shall last for 5 years. Governing law is Delaware. New notice requirement is 30 days.".to_string(),
+            },
+        ];
+        let Intent::Observed(text) = two_doc_structural_diff(&docs, false) else {
+            panic!("expected observed text diff");
+        };
+        assert!(text.contains("base.pdf vs amendment.pdf"), "{text}");
+        assert!(text.contains("shared: 1"), "{text}");
+        assert!(text.contains("revised"), "{text}");
+        assert!(text.contains("3 years") && text.contains("5 years"), "{text}");
+        assert!(text.contains("removed:") && text.contains("added:"), "{text}");
+        assert!(!text.contains("/cache/"), "{text}");
+    }
+
+    #[test]
+    fn attribution_tier_answer_separates_observed_and_attributed() {
+        let doc = Document {
+            uri: "upload://notes.md".to_string(),
+            name: "notes.md".to_string(),
+            mime: "text/markdown",
+            text: "Bob claimed that the service is down. Alice observed that the service is not down.".to_string(),
+        };
+        let Some(Intent::Observed(text)) =
+            attribution_tier_answer("Is there a contradiction in what happened?", &doc, false)
+        else {
+            panic!("expected attribution tier answer");
+        };
+        assert!(text.contains("observed (notes.md p1)"), "{text}");
+        assert!(text.contains("attributed (notes.md p1, unverified report)"), "{text}");
+        assert!(text.contains("observed overrides attributed"), "{text}");
+    }
+
+    #[test]
+    fn cross_check_claims_match_shared_subject_and_predicate_only() {
+        let claims = extract_cross_check_claims("answer: Water boils is 100 C.");
+        assert_eq!(claims.len(), 1);
+        assert_eq!(
+            compare_claim_to_sentence(&claims[0], "Water boils is 100 C at sea level."),
+            Some("corroborates")
+        );
+        assert_eq!(
+            compare_claim_to_sentence(&claims[0], "Water boils is 80 C at altitude."),
+            Some("contradicts")
+        );
+        assert_eq!(
+            compare_claim_to_sentence(&claims[0], "Geometric algebra has blades."),
+            None
         );
     }
 }
