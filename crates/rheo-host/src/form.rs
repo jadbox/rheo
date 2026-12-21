@@ -209,8 +209,7 @@ pub fn select(text: &str, subject: &[String]) -> Option<(String, String)> {
     // Heading positions computed once: a per-title `position` scan makes
     // selection quadratic in lines x titles (a Title-Case scan of a long
     // book yields thousands of candidate titles).
-    let wanted: std::collections::BTreeSet<&str> =
-        titles.iter().map(String::as_str).collect();
+    let wanted: std::collections::BTreeSet<&str> = titles.iter().map(String::as_str).collect();
     let mut starts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for (index, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
@@ -493,7 +492,10 @@ fn reflow(body: &str) -> String {
             continue;
         }
         if paragraph.ends_with('-')
-            && trimmed.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+            && trimmed
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_lowercase())
         {
             paragraph.pop();
             paragraph.push_str(trimmed);
@@ -528,7 +530,6 @@ fn reflow(body: &str) -> String {
     flush(&mut out, &mut paragraph);
     out
 }
-
 
 /// Surface cues attested by supported shapes for a requested form scheme.
 /// Only cues from multi-source supported shapes are returned, ranked in the
@@ -721,7 +722,9 @@ merchant owned a parrot.
             "The Precious Treasury of the Basic Space\nThe Precious Treasury of Pith Instructions"
         ));
         // Dialogue-final prose: the terminator sits inside the closing quote.
-        assert!(prose("One must never compare oneself to others, even on the surface; truly nothing is as it seems!\u{201D}"));
+        assert!(prose(
+            "One must never compare oneself to others, even on the surface; truly nothing is as it seems!\u{201D}"
+        ));
     }
 
     #[test]
@@ -829,5 +832,4 @@ merchant owned a parrot.
         ));
         assert!(!shape_cue_attested(&model, "conditional", "It rains"));
     }
-
 }

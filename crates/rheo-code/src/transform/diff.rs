@@ -55,7 +55,10 @@ mod tests {
         let before = "intro\nstay\ndogs dogs\ntail\n";
         let after = "intro\nstay\ncats cats\ntail\n";
         let diff = unified(Path::new("notes.md"), before, after);
-        assert!(diff.starts_with("--- a/notes.md\n+++ b/notes.md\n@@"), "{diff}");
+        assert!(
+            diff.starts_with("--- a/notes.md\n+++ b/notes.md\n@@"),
+            "{diff}"
+        );
         assert!(diff.contains("-dogs dogs"), "{diff}");
         assert!(diff.contains("+cats cats"), "{diff}");
         assert!(!diff.contains("-intro"), "{diff}");

@@ -26,7 +26,10 @@ fn intake_presents_prompts_and_retains_answers() {
     let (again, retained) = rheo_host::clarify::intake(
         &root,
         &cache,
-        &[(key.clone(), "when the prompt contains a save phrase".to_string())],
+        &[(
+            key.clone(),
+            "when the prompt contains a save phrase".to_string(),
+        )],
     )
     .expect("intake with answer");
     assert_eq!(again.len(), 1);

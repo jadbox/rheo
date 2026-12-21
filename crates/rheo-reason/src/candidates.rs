@@ -130,7 +130,10 @@ pub fn normalize(text: &str) -> String {
 mod tests {
     #[test]
     fn a_wrapped_hyphen_is_one_word() {
-        assert_eq!(super::normalize("inner auto- morphism"), "inner automorphism");
+        assert_eq!(
+            super::normalize("inner auto- morphism"),
+            "inner automorphism"
+        );
         assert_eq!(super::normalize("auto-\nmorphism"), "automorphism");
         assert_eq!(
             super::normalize("high- and low-level"),

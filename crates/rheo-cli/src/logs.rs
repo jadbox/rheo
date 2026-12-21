@@ -149,5 +149,4 @@ mod tests {
         assert!(matches(line, Some("tools/call")));
         assert!(!matches(line, Some("missing")));
     }
-
 }

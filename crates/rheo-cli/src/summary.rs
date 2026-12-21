@@ -34,9 +34,7 @@ pub(crate) fn maybe_summary(args: &[String]) -> Result<Option<ExitCode>, String>
         .targets
         .first()
         .map(|target| target.path().to_path_buf())
-        .or_else(|| {
-            rheo_simplify::target_in_question(&common.prompt).map(|(path, _)| path)
-        })
+        .or_else(|| rheo_simplify::target_in_question(&common.prompt).map(|(path, _)| path))
         .or_else(|| crate::ask::document_in_question(&common.prompt).map(|(path, _)| path));
     let missing = || {
         rheo_code::code_reader::path_like_token(&common.prompt)
@@ -83,8 +81,7 @@ pub(crate) fn summary_path(path: &Path, json: bool) -> Result<ExitCode, String> 
 
 fn prose_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
     let rest = vec!["--lossy".to_string()];
-    let (code, json_out, _text_out) =
-        crate::ask::condense_prose(&path.to_string_lossy(), &rest)?;
+    let (code, json_out, _text_out) = crate::ask::condense_prose(&path.to_string_lossy(), &rest)?;
     let parsed: Value =
         serde_json::from_str(&json_out).map_err(|error| format!("reader json: {error}"))?;
     let condensation = parsed
@@ -118,9 +115,7 @@ fn prose_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
             path,
         )?;
     } else {
-        println!(
-            "--- condensed prose (labelled lossy, not sound; {reduction:.1}% shorter) ---"
-        );
+        println!("--- condensed prose (labelled lossy, not sound; {reduction:.1}% shorter) ---");
         println!("{}", text.trim());
     }
     Ok(ExitCode::from(code))

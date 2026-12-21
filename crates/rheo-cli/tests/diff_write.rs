@@ -208,7 +208,8 @@ fn a_changed_integration_test_skips_an_unrelated_failing_lib_test() {
 
 #[test]
 fn deleting_an_unused_top_level_function_writes_with_a_weak_oracle() {
-    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\npub fn unused() -> i64 {\n    2\n}\n";
+    let before =
+        "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n\npub fn unused() -> i64 {\n    2\n}\n";
     let after = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
     let dir = repo("delete-unused", &[("src/lib.rs", before)]);
     let patch = patch_after(&dir, || {
@@ -528,7 +529,10 @@ fn a_typescript_patch_is_written_after_green_and_red() {
     });
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("node --test --test-reporter=tap"), "{output}");
+    assert!(
+        output.contains("node --test --test-reporter=tap"),
+        "{output}"
+    );
     assert!(output.contains("red: assert"), "{output}");
     assert_eq!(fs::read_to_string(dir.join("lib.ts")).expect("read"), after);
     assert_eq!(
@@ -797,10 +801,16 @@ fn a_python_top_level_list_change_is_a_content_witness_without_an_inline_shim() 
     let (code, output) = heal(&dir, &patch, None, true);
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("red: none (content witness)"), "{output}");
-    assert!(output.contains("test: python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(
+        output.contains("test: python3 -B -m py_compile 'script.py'"),
+        "{output}"
+    );
     assert!(!output.contains("PY_FUNCTION_HARNESS"), "{output}");
     assert!(!output.contains("importlib.util"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("script.py")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -814,7 +824,10 @@ fn a_python_top_level_change_with_goal_still_uses_the_content_witness() {
     });
     let (code, output) = heal(&dir, &patch, Some("update examples"), true);
     assert_eq!(code, Some(0), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("script.py")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -877,7 +890,9 @@ fn a_prose_patch_is_written() {
         serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
     let units = receipt["changed_units"].as_array().expect("changed units");
     assert!(
-        units.iter().any(|unit| unit["kind"] == "section" && unit["key"] == "doc.md#preamble"),
+        units
+            .iter()
+            .any(|unit| unit["kind"] == "section" && unit["key"] == "doc.md#preamble"),
         "{receipt}"
     );
     let _ = fs::remove_dir_all(&dir);

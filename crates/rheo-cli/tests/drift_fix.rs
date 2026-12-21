@@ -338,7 +338,13 @@ fn a_comment_fix_is_a_verified_plan_that_undo_restores() {
         String::from_utf8_lossy(&verify.stderr)
     );
     let undo = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["undo", "--root", dir.to_str().unwrap(), "--session", "default"])
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().unwrap(),
+            "--session",
+            "default",
+        ])
         .output()
         .expect("undo");
     assert!(
@@ -396,7 +402,13 @@ fn a_code_fix_is_a_verified_plan_that_undo_restores() {
         String::from_utf8_lossy(&verify.stderr)
     );
     let undo = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["undo", "--root", dir.to_str().unwrap(), "--session", "default"])
+        .args([
+            "undo",
+            "--root",
+            dir.to_str().unwrap(),
+            "--session",
+            "default",
+        ])
         .output()
         .expect("undo");
     assert!(

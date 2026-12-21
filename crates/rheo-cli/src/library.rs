@@ -977,20 +977,12 @@ pub(crate) fn passages_for_many(
     }
     let records: Vec<&lib::ledger::LedgerRecord> = ledger.records.values().collect();
     let terms_by_query: Vec<Vec<String>> = queries.iter().map(|q| query_terms(q)).collect();
-    let query_strings: Vec<String> = terms_by_query
-        .iter()
-        .map(|terms| terms.join(" "))
-        .collect();
+    let query_strings: Vec<String> = terms_by_query.iter().map(|terms| terms.join(" ")).collect();
     let candidate_count = (limit * 3).clamp(5, 10);
     let ranked_batches = if limit == 0 {
         vec![Vec::new(); queries.len()]
     } else {
-        lib::bm25::query_ranked_many_refs(
-            &records,
-            &query_strings,
-            &ledger.config,
-            candidate_count,
-        )
+        lib::bm25::query_ranked_many_refs(&records, &query_strings, &ledger.config, candidate_count)
     };
     let mut sentence_cache: BTreeMap<PathBuf, Vec<(usize, String)>> = BTreeMap::new();
     for (index, terms) in terms_by_query.iter().enumerate() {
@@ -1015,8 +1007,7 @@ pub(crate) fn passages_for_many(
             let sentences = sentence_cache
                 .entry(path.clone())
                 .or_insert_with(|| passage_sentences(text));
-            let Some((page, quote, matched)) = best_passage_sentences(sentences, terms, &[])
-            else {
+            let Some((page, quote, matched)) = best_passage_sentences(sentences, terms, &[]) else {
                 continue;
             };
             if passages

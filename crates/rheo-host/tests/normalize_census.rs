@@ -84,8 +84,7 @@ fn normalization_census() {
                 format!("{}::{}", item.path.display(), item.name),
                 before_stmts,
                 after_stmts,
-                test_text.contains(&format!("{}(", item.name))
-                    || test_text.contains(&item.name),
+                test_text.contains(&format!("{}(", item.name)) || test_text.contains(&item.name),
             ));
         } else if after_stmts > before_stmts {
             stmt_more += 1;
@@ -97,7 +96,10 @@ fn normalization_census() {
             if samples.len() < 10 {
                 samples.push(format!(
                     "SIMPLER {} {}:{} {} -> {} lines: {}",
-                    item.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(),
+                    item.path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or_default(),
                     item.fn_cite,
                     item.name,
                     before,
@@ -117,7 +119,10 @@ fn normalization_census() {
     for (name, before, after, covered) in candidates.iter().take(20) {
         eprintln!("CANDIDATE {name} stmts {before}->{after} covered={covered}");
     }
-    let covered = candidates.iter().filter(|(_, _, _, covered)| *covered).count();
+    let covered = candidates
+        .iter()
+        .filter(|(_, _, _, covered)| *covered)
+        .count();
     eprintln!(
         "CANDIDATES total={} covered={covered} uncovered={}",
         candidates.len(),

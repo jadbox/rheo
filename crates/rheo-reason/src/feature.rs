@@ -220,7 +220,10 @@ impl FilterCount {
 /// `sum = sum + …`, has the same Spec and therefore the same alternative. Any
 /// other shape is `None`.
 pub fn histogram_body_from_spec(spec: &crate::spec::Spec) -> Option<String> {
-    let start = spec.effects.iter().position(|effect| effect.kind == "loop")?;
+    let start = spec
+        .effects
+        .iter()
+        .position(|effect| effect.kind == "loop")?;
     let loop_effect = &spec.effects[start];
     let (lower, classes) = loop_effect.relation.split_once("..")?;
     if lower.trim() != "0" || classes.trim().is_empty() {
@@ -466,7 +469,10 @@ mod tests {
             witness: Witness::Passed { cases: 1 },
         }]);
         unposed.witnesses.clear();
-        assert_eq!(choose(&unposed), Choice::Unknown("no witness names the contract"));
+        assert_eq!(
+            choose(&unposed),
+            Choice::Unknown("no witness names the contract")
+        );
         assert_eq!(
             choose(&feature(Vec::new())),
             Choice::Unknown("no realization claims the feature")

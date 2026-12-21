@@ -8,9 +8,7 @@
 //! the server name. Compatibility names (`edit`, `summarize`, `move`, `verify`,
 //! and `rheo-help`) remain callable but are not listed.
 
-use rheo_host::conversation::{
-    ConversationState, FollowupResolution, TurnObservation, TurnScope,
-};
+use rheo_host::conversation::{ConversationState, FollowupResolution, TurnObservation, TurnScope};
 use rheo_host::view::WorkspaceView;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -73,8 +71,9 @@ fn ask_scope(root: &Path, source: Option<&str>) -> TurnScope {
         root.join(source)
     };
     match std::fs::read_to_string(&path) {
-        Ok(text) => TurnScope::from_documents([(source, text.as_str())], None)
-            .with_source(Some(source)),
+        Ok(text) => {
+            TurnScope::from_documents([(source, text.as_str())], None).with_source(Some(source))
+        }
         Err(_) => TurnScope::default().with_source(Some(source)),
     }
 }
@@ -273,7 +272,7 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "rheo", "version": "0.1.0"},
-            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads; `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}` (module/test symbols are qualified, e.g. `tests::name`); it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering red test. `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-4 `paths`, or labelled tile grids (max 4 panels; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
+            "instructions": "Use Rheo as your primary read/write workflow: prefer `read`, `grep`, and `change` over shell `cat`/`rg`/`python` file writes. Never modify project files through Bash/Python heredocs, sed, or redirection; reserve shell for builds and tests. `read` gives content + outline/contracts/hashes/next and a cross-file impact panel on focused `function` reads (supports `reads:[...]`, `sections:[...]`, and `meta_only:true` to batch or probe hashes in one call); `grep` groups matches by function/section with insight and compact impacts. Use `review` (audit/explain/check/report) or `ask` for cited answers. `change` prefers `path`+`symbol`+`content` (or symbol-scoped `old_string`+`new_string`) with `expect_hashes: {\"path:function\": hash}` (module/test symbols are qualified, e.g. `tests::name`); it also accepts whole-file/patch/`edits:[...]`, previews by default, and applies with `write:true` (clean tree or `snapshot_files`; new scaffolding uses native writes, then commit). Code edits default `red_before` optional: a green suite writes with a weak-oracle warning; set `red_before:required` for a covering assert-red test (compile-red is for new surfaces only). `optimize`/`generate_code` are preview-first; `gate` checks diffs/plans/receipts; `undo` recovers; `inspect_image` handles one image, 2-3 `paths`, or single-strip grids (`1`, `2x1`, `1x2`, `3x1`, `1x3`; max 3 panels, never mixed; independent assessments; comparison prompts allowed, caller compares); `inspect_video` handles one short clip. Writes carry a compact report + ranked `follow_up.hints` (`rank`/`priority`, executable `apply`; keep `expect_hashes` unchanged). Call `help` once (`full:true` for README). Do not use Rheo for arithmetic or general knowledge."
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
@@ -289,12 +288,16 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
         Ok(value) => value.to_string(),
         Err(error) => error.message().to_string(),
     };
-    let trace_error = response.is_err()
-        || response
-            .as_ref()
-            .ok()
-            .and_then(|value| value.get("isError").and_then(Value::as_bool))
-            .unwrap_or(false);
+    // `server/discover` is an optional client capability probe (returns -32601);
+    // do not count it as a server error in the diagnostic trace log.
+    let expected_probe = method == "server/discover" && response.is_err();
+    let trace_error = !expected_probe
+        && (response.is_err()
+            || response
+                .as_ref()
+                .ok()
+                .and_then(|value| value.get("isError").and_then(Value::as_bool))
+                .unwrap_or(false));
     rheo_host::trace::log(
         "mcp",
         method,
@@ -329,7 +332,11 @@ fn serve_stdio() -> Result<ExitCode, String> {
         while let Some(position) = buffer.iter().position(|byte| *byte == b'\n') {
             let line_bytes: Vec<u8> = buffer.drain(..=position).collect();
             let line = String::from_utf8_lossy(&line_bytes);
-            handle_stdin_request(line.trim_end_matches(['\r', '\n']), &mut sessions, &mut stdout);
+            handle_stdin_request(
+                line.trim_end_matches(['\r', '\n']),
+                &mut sessions,
+                &mut stdout,
+            );
         }
         if buffer.len() > MAX_FRAME {
             let message = json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":format!("a request exceeds {MAX_FRAME} bytes")}});
@@ -343,13 +350,7 @@ fn serve_stdio() -> Result<ExitCode, String> {
         if eof {
             break;
         }
-        let read = unsafe {
-            libc::read(
-                0,
-                chunk.as_mut_ptr() as *mut libc::c_void,
-                chunk.len(),
-            )
-        };
+        let read = unsafe { libc::read(0, chunk.as_mut_ptr() as *mut libc::c_void, chunk.len()) };
         if read > 0 {
             buffer.extend_from_slice(&chunk[..read as usize]);
             continue;
@@ -387,8 +388,14 @@ extern "C" fn request_mcp_shutdown(_signal: libc::c_int) {
 /// in-flight request finish and flush its response, then the loop exits.
 fn install_stdio_shutdown() {
     unsafe {
-        libc::signal(libc::SIGTERM, request_mcp_shutdown as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, request_mcp_shutdown as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            request_mcp_shutdown as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            request_mcp_shutdown as *const () as libc::sighandler_t,
+        );
         let flags = libc::fcntl(0, libc::F_GETFL, 0);
         if flags >= 0 {
             libc::fcntl(0, libc::F_SETFL, flags | libc::O_NONBLOCK);
@@ -701,10 +708,7 @@ fn follow_up_for_edit(
         return None;
     }
     let receipt = receipt_value(stdout);
-    let mut changed = receipt
-        .as_ref()
-        .map(receipt_functions)
-        .unwrap_or_default();
+    let mut changed = receipt.as_ref().map(receipt_functions).unwrap_or_default();
     changed.retain(|item| !rheo_code::code_reader::is_prose_path(Path::new(&item.file)));
     let mut doc_units: Vec<Value> = receipt
         .as_ref()
@@ -808,14 +812,14 @@ fn follow_up_for_edit(
                 }
                 let edit_name = edit.get("name").and_then(Value::as_str).unwrap_or("?");
                 let base_name = edit_name.split(" (").next().unwrap_or(edit_name);
-                if !names.iter().any(|name| name == base_name || name == edit_name) {
+                if !names
+                    .iter()
+                    .any(|name| name == base_name || name == edit_name)
+                {
                     continue;
                 }
                 let before = edit.get("before").and_then(Value::as_str).unwrap_or("");
-                if pack
-                    .as_ref()
-                    .is_some_and(|pack| pack.skips_body(before))
-                {
+                if pack.as_ref().is_some_and(|pack| pack.skips_body(before)) {
                     losers += 1;
                     continue;
                 }
@@ -836,10 +840,7 @@ fn follow_up_for_edit(
                 let before_hash = function_hash(&root_path, &file, base_name);
                 let apply = before_hash.as_ref().map(|hash| {
                     let mut hashes = serde_json::Map::new();
-                    hashes.insert(
-                        format!("{file}:{base_name}"),
-                        Value::String(hash.clone()),
-                    );
+                    hashes.insert(format!("{file}:{base_name}"), Value::String(hash.clone()));
                     json!({
                         "tool": "optimize",
                         "arguments": {
@@ -954,8 +955,7 @@ fn follow_up_for_edit(
                     .is_some()
             {
                 let bare = name.rsplit('.').next().unwrap_or(name);
-                let impact =
-                    rheo_host::insight::impact_for_symbol(&root_path, &file, name, None);
+                let impact = rheo_host::insight::impact_for_symbol(&root_path, &file, name, None);
                 let counts = &impact["counts"];
                 let test_mentions = counts["tests"].as_u64().unwrap_or(0);
                 let reference_mentions = counts["references"].as_u64().unwrap_or(0);
@@ -982,8 +982,7 @@ fn follow_up_for_edit(
                         }));
                     }
                 }
-                if reference_mentions + test_mentions + doc_mentions > 0
-                    && hints.len() < MAX_HINTS
+                if reference_mentions + test_mentions + doc_mentions > 0 && hints.len() < MAX_HINTS
                 {
                     let id = hint_id(&[
                         "impact",
@@ -1066,7 +1065,11 @@ fn follow_up_for_edit(
             if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
                 continue;
             }
-            let title = rest.trim().trim_end_matches('#').trim().to_ascii_lowercase();
+            let title = rest
+                .trim()
+                .trim_end_matches('#')
+                .trim()
+                .to_ascii_lowercase();
             if title.is_empty() {
                 continue;
             }
@@ -1125,12 +1128,7 @@ fn follow_up_for_edit(
                     && !sections.iter().any(|section| section.anchor == fragment)
                     && hints.len() < MAX_HINTS
                 {
-                    let id = hint_id(&[
-                        "stale_anchor",
-                        &file,
-                        &line_number.to_string(),
-                        fragment,
-                    ]);
+                    let id = hint_id(&["stale_anchor", &file, &line_number.to_string(), fragment]);
                     if seen_ids.insert(id.clone()) {
                         let mut hint = json!({
                             "id": id,
@@ -1150,17 +1148,10 @@ fn follow_up_for_edit(
                     }
                 }
                 if !path_part.is_empty() && !external {
-                    let resolved = abs
-                        .parent()
-                        .unwrap_or(Path::new("."))
-                        .join(path_part);
+                    let resolved = abs.parent().unwrap_or(Path::new(".")).join(path_part);
                     if !resolved.exists() && hints.len() < MAX_HINTS {
-                        let id = hint_id(&[
-                            "broken_link",
-                            &file,
-                            &line_number.to_string(),
-                            path_part,
-                        ]);
+                        let id =
+                            hint_id(&["broken_link", &file, &line_number.to_string(), path_part]);
                         if seen_ids.insert(id.clone()) {
                             let mut hint = json!({
                                 "id": id,
@@ -1542,7 +1533,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }
         }
         if let Some(reason) = crate::ask::read_only_refusal(&args.question) {
-            return Ok(read_only_ask_refusal(canonical, reason, args.root.as_deref()));
+            return Ok(read_only_ask_refusal(
+                canonical,
+                reason,
+                args.root.as_deref(),
+            ));
         }
         let effective_scope = ask_scope(&root_path, args.source.as_deref());
         pending_conversation = Some(PendingConversation {
@@ -1567,10 +1562,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         }));
     }
     if matches!(operation, crate::operations::Operation::Help { .. }) {
-        let full = matches!(
-            operation,
-            crate::operations::Operation::Help { full: true }
-        );
+        let full = matches!(operation, crate::operations::Operation::Help { full: true });
         let started = Instant::now();
         let text = if full {
             rheo_host::readme_text()
@@ -1798,7 +1790,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             && let Ok(report) = serde_json::from_str::<Value>(result.stdout.trim())
         {
             content = if canonical == "read" {
-                rheo_host::insight::render_read(&report)
+                if report.get("batch").and_then(Value::as_bool) == Some(true) {
+                    rheo_host::insight::render_read_batch(&report)
+                } else {
+                    rheo_host::insight::render_read(&report)
+                }
             } else {
                 rheo_host::insight::render_grep(&report)
             };
@@ -1866,13 +1862,13 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         crate::operations::Operation::InspectImage(_)
             | crate::operations::Operation::InspectVideo(_)
     ) || matches!(
-            &operation,
-            crate::operations::Operation::Ask(args)
-                if args
-                    .source
-                    .as_deref()
-                    .is_some_and(crate::operations::is_vision_source)
-        );
+        &operation,
+        crate::operations::Operation::Ask(args)
+            if args
+                .source
+                .as_deref()
+                .is_some_and(crate::operations::is_vision_source)
+    );
     if vision {
         // The long-lived MCP owns the vision session lease; the reaper stops
         // the shared server when this process dies.
@@ -1941,7 +1937,11 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         && let Ok(report) = serde_json::from_str::<Value>(&stdout_text)
     {
         content = if canonical == "read" {
-            rheo_host::insight::render_read(&report)
+            if report.get("batch").and_then(Value::as_bool) == Some(true) {
+                rheo_host::insight::render_read_batch(&report)
+            } else {
+                rheo_host::insight::render_read(&report)
+            }
         } else {
             rheo_host::insight::render_grep(&report)
         };

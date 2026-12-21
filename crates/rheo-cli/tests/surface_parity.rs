@@ -29,7 +29,8 @@ const JSON_PROMPT: &str = "What is 2 + 2? respond in json";
 const SOFT_PROMPT: &str = "Germany is a fun place. Is Germany a fun place?";
 const WRITING_PROMPT: &str = "what is Clifford math in 3 paragraphs";
 const ATTACH_PROMPT: &str = "What is zephyrion?";
-const ATTACH_DOC: &str = "# Glossary\n**zephyrion** is a wind instrument used to measure pressure.\n";
+const ATTACH_DOC: &str =
+    "# Glossary\n**zephyrion** is a wind instrument used to measure pressure.\n";
 
 fn binary() -> &'static str {
     BINARY
@@ -41,10 +42,8 @@ struct Scratch {
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-surface-parity-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-surface-parity-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("home")).expect("home");
         fs::create_dir_all(dir.join("library")).expect("library");
@@ -327,7 +326,10 @@ fn mcp_ask(scratch: &Scratch, prompts: &[(&str, Option<&str>)]) -> Vec<Value> {
             .iter()
             .find(|response| response["id"] == id)
             .unwrap_or_else(|| panic!("missing MCP response id {id}: {responses:?}"));
-        assert_eq!(response["result"]["isError"], false, "MCP error: {response}");
+        assert_eq!(
+            response["result"]["isError"], false,
+            "MCP error: {response}"
+        );
         assert!(
             response["result"]["structuredContent"].is_object(),
             "MCP ask needs a structured JSON result: {response}"
@@ -531,13 +533,17 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
         mcp_json_structured.is_object(),
         "MCP JSON directive must expose structured JSON: {mcp_json_response}"
     );
-    assert_eq!(mcp_json_structured["status"], "answer", "{mcp_json_response}");
-    assert_eq!(mcp_json_structured["kind"], "calculation", "{mcp_json_response}");
+    assert_eq!(
+        mcp_json_structured["status"], "answer",
+        "{mcp_json_response}"
+    );
+    assert_eq!(
+        mcp_json_structured["kind"], "calculation",
+        "{mcp_json_response}"
+    );
     assert_eq!(mcp_json_structured["exact"], "4", "{mcp_json_response}");
     assert!(
-        mcp_text(mcp_json_response)
-            .trim()
-            .starts_with('{'),
+        mcp_text(mcp_json_response).trim().starts_with('{'),
         "MCP JSON directive text must be JSON: {mcp_json_response}"
     );
 
@@ -563,7 +569,10 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
         "JSON directive outcomes diverged: cli={json_cli} mcp={mcp_json_response} service={service_json}"
     );
     assert!(
-        service_value.get("answer").and_then(Value::as_str).is_some_and(|answer| answer.contains("= 4")),
+        service_value
+            .get("answer")
+            .and_then(Value::as_str)
+            .is_some_and(|answer| answer.contains("= 4")),
         "service JSON answer drifted: {service_value}"
     );
 
@@ -572,8 +581,7 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
     let (soft_code, soft_cli, soft_cli_err) = cli_ask(&scratch, &[SOFT_PROMPT]);
     assert_eq!(soft_code, 0, "CLI soft assertion: {soft_cli}{soft_cli_err}");
     assert!(
-        soft_cli.contains("declared by you")
-            && soft_cli.contains("Germany is a fun place"),
+        soft_cli.contains("declared by you") && soft_cli.contains("Germany is a fun place"),
         "CLI soft-assertion answer drifted: {soft_cli:?}"
     );
     let (_, soft_cli_json, _) = run_cli_json(&scratch, SOFT_PROMPT);
@@ -599,8 +607,7 @@ fn the_same_prompts_answer_or_refuse_with_the_same_shape_on_three_surfaces() {
         "service returned JSON for a prose soft assertion: {service_soft:?}"
     );
     assert!(
-        service_soft.contains("declared by you")
-            && service_soft.contains("Germany is a fun place"),
+        service_soft.contains("declared by you") && service_soft.contains("Germany is a fun place"),
         "service soft-assertion answer drifted: {service_soft:?}"
     );
 

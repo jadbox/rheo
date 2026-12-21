@@ -4,9 +4,7 @@
 //! path.
 
 use crate::domain::{AdmissionEvidence, DomainModel, StructuredUnit};
-use crate::domain_induct::{
-    MIN_HELD_OUT_BPS, theory_block_identifier, theory_concept_kind,
-};
+use crate::domain_induct::{MIN_HELD_OUT_BPS, theory_block_identifier, theory_concept_kind};
 use crate::learn::{self, SectionRecord, TrainInput, canonical_json, short_digest};
 use crate::model::{ShapeModel, ShapeSupport};
 use serde::{Deserialize, Serialize};
@@ -367,7 +365,9 @@ pub fn curiosity_score(
         uncovered_total.min(CURIOSITY_COMPONENT_CAP) * CURIOSITY_UNCOVERED_FORM_WEIGHT,
     );
     if uncovered_total > 0 {
-        score.reasons.push(format!("uncovered_forms:{uncovered_total}"));
+        score
+            .reasons
+            .push(format!("uncovered_forms:{uncovered_total}"));
     }
     let low_support_total: u32 = low_support.values().sum();
     add(
@@ -408,17 +408,16 @@ pub fn curiosity_score(
     }
     let row = manifest.and_then(|manifest| manifest.sources.get(&input.key));
     if let Some(row) = row {
-        let unresolved = row.refused + row.quarantined
+        let unresolved = row.refused
+            + row.quarantined
             + row.refused_causes.values().sum::<usize>()
             + row.quarantine_causes.values().sum::<usize>();
         if unresolved > 0 || !matches!(row.status.as_str(), "admitted" | "covered_by") {
             let value = CURIOSITY_REFUSAL_WEIGHT + (unresolved.min(4) as u32);
             add(&mut components, "unresolved_refusal", value);
-            score.reasons.push(format!(
-                "unresolved_refusal:{}:{}",
-                row.status,
-                unresolved
-            ));
+            score
+                .reasons
+                .push(format!("unresolved_refusal:{}:{}", row.status, unresolved));
         }
     }
     if let Some(model) = domain_model {
@@ -433,7 +432,9 @@ pub fn curiosity_score(
             conflicts * CURIOSITY_CONFLICT_WEIGHT,
         );
         if conflicts > 0 {
-            score.reasons.push(format!("conflicting_claims:{conflicts}"));
+            score
+                .reasons
+                .push(format!("conflicting_claims:{conflicts}"));
         }
     }
     let seen_in_shapes = shape_model.is_some_and(|model| {
@@ -461,7 +462,9 @@ pub fn curiosity_score(
             low_shapes * CURIOSITY_LOW_SUPPORT_FORM_WEIGHT,
         );
         if low_shapes > 0 {
-            score.reasons.push(format!("low_support_shapes:{low_shapes}"));
+            score
+                .reasons
+                .push(format!("low_support_shapes:{low_shapes}"));
         }
     }
     score.components = components;
@@ -558,11 +561,7 @@ fn section_for(line: usize, headings: &[(usize, String)], fallback: &str) -> Str
         .unwrap_or_else(|| fallback.to_string())
 }
 
-pub fn propose_hypotheses(
-    source_key: &str,
-    text: &str,
-    schema: &str,
-) -> Vec<Hypothesis> {
+pub fn propose_hypotheses(source_key: &str, text: &str, schema: &str) -> Vec<Hypothesis> {
     let outline = crate::doc_outline::outline(text);
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let hash = crate::session::content_digest(text.as_bytes());
@@ -605,8 +604,16 @@ pub fn propose_hypotheses(
         let kind = block.kind.clone();
         if !matches!(
             kind.as_str(),
-            "claim" | "proposition" | "theorem" | "lemma" | "corollary" | "axiom" | "rule"
-                | "conditional" | "equation" | "law"
+            "claim"
+                | "proposition"
+                | "theorem"
+                | "lemma"
+                | "corollary"
+                | "axiom"
+                | "rule"
+                | "conditional"
+                | "equation"
+                | "law"
         ) {
             continue;
         }
@@ -622,13 +629,7 @@ pub fn propose_hypotheses(
             continue;
         }
         hypotheses.push(Hypothesis::new(
-            source_key,
-            &hash,
-            &kind,
-            &name,
-            &role,
-            &section,
-            &locator,
+            source_key, &hash, &kind, &name, &role, &section, &locator,
         ));
     }
     for (index, raw) in lines.iter().enumerate() {
@@ -652,13 +653,7 @@ pub fn propose_hypotheses(
             continue;
         }
         hypotheses.push(Hypothesis::new(
-            source_key,
-            &hash,
-            &kind,
-            &name,
-            &role,
-            &section,
-            &locator,
+            source_key, &hash, &kind, &name, &role, &section, &locator,
         ));
     }
     hypotheses.sort_by(|left, right| {
@@ -708,8 +703,7 @@ fn compatibility_counterexample(
 ) -> Option<String> {
     let model = domain_model?;
     let term = model.terms.iter().find(|term| {
-        term.name == hypothesis.name
-            || term.aliases.iter().any(|alias| alias == &hypothesis.name)
+        term.name == hypothesis.name || term.aliases.iter().any(|alias| alias == &hypothesis.name)
     })?;
     if term.kind == "conflict" {
         return Some(format!(
@@ -742,9 +736,7 @@ fn held_out_pattern(
             }
         }
     }
-    let external_has_kind = external
-        .iter()
-        .any(|(kind, _)| kind == &hypothesis.kind);
+    let external_has_kind = external.iter().any(|(kind, _)| kind == &hypothesis.kind);
     let corpus: Vec<(String, String)> = if external_has_kind {
         external
     } else {
@@ -832,13 +824,8 @@ pub fn evaluate_hypotheses(
                 });
                 continue;
             };
-            (
-                checked,
-                matched,
-                precision_bps,
-                recall_bps,
-                cause,
-            ) = held_out_pattern(hypothesis, evidence, domain_model);
+            (checked, matched, precision_bps, recall_bps, cause) =
+                held_out_pattern(hypothesis, evidence, domain_model);
             if cause.is_none() {
                 let already = evidence.units.iter().any(|unit| {
                     unit.kind == hypothesis.kind
@@ -1017,9 +1004,7 @@ pub fn ablate_proof_derivations(domain_model: &DomainModel) -> Vec<Ablation> {
         let off_text = domain
             .pack_text
             .lines()
-            .filter(|line| {
-                !line.contains("uses(?x, ?y) :- has_component(?x, ?y)")
-            })
+            .filter(|line| !line.contains("uses(?x, ?y) :- has_component(?x, ?y)"))
             .collect::<Vec<_>>()
             .join("\n");
         let Ok(off_pack) = DomainPack::parse(&off_text) else {
@@ -1107,28 +1092,29 @@ pub fn scheme_held_out(domain_model: &DomainModel) -> BTreeMap<String, SchemeHel
     }
     grouped
         .into_iter()
-        .map(|(scheme, (sources, blocks, matched, weighted_precision, weight))| {
-            let precision_bps = weighted_precision.checked_div(weight).unwrap_or(0) as u32;
-            let recall_bps = if blocks == 0 {
-                0
-            } else {
-                (matched as u64 * 10_000 / blocks as u64) as u32
-            };
-            (
-                scheme.clone(),
-                SchemeHeldOut {
-                    scheme,
-                    sources,
-                    held_out_blocks: blocks,
-                    held_out_matched: matched,
-                    precision_bps,
-                    recall_bps,
-                },
-            )
-        })
+        .map(
+            |(scheme, (sources, blocks, matched, weighted_precision, weight))| {
+                let precision_bps = weighted_precision.checked_div(weight).unwrap_or(0) as u32;
+                let recall_bps = if blocks == 0 {
+                    0
+                } else {
+                    (matched as u64 * 10_000 / blocks as u64) as u32
+                };
+                (
+                    scheme.clone(),
+                    SchemeHeldOut {
+                        scheme,
+                        sources,
+                        held_out_blocks: blocks,
+                        held_out_matched: matched,
+                        precision_bps,
+                        recall_bps,
+                    },
+                )
+            },
+        )
         .collect()
 }
-
 
 /// Route deterministic hypotheses for one extracted source through the
 /// existing gate. Novel accepted units are applied in memory; acceptance
@@ -1139,7 +1125,11 @@ pub fn route_extraction_hypotheses(
     input_key: &str,
     hash: &str,
     active_model: Option<&DomainModel>,
-) -> (crate::domain_induct::BookExtraction, Vec<HypothesisDecision>, Vec<Ablation>) {
+) -> (
+    crate::domain_induct::BookExtraction,
+    Vec<HypothesisDecision>,
+    Vec<Ablation>,
+) {
     let schema = extraction.evidence.schema.clone();
     let hypotheses = propose_hypotheses(input_key, text, &schema);
     if hypotheses.is_empty() {
@@ -1165,13 +1155,14 @@ pub fn route_extraction_hypotheses(
     let novel: Vec<Hypothesis> = hypotheses
         .iter()
         .filter(|hypothesis| {
-            decisions.iter().any(|decision| {
-                decision.id == hypothesis.id && decision.status == "accepted"
-            }) && !base_evidence.units.iter().any(|unit| {
-                unit.kind == hypothesis.kind
-                    && unit.name == hypothesis.name
-                    && unit.locator == hypothesis.locator
-            })
+            decisions
+                .iter()
+                .any(|decision| decision.id == hypothesis.id && decision.status == "accepted")
+                && !base_evidence.units.iter().any(|unit| {
+                    unit.kind == hypothesis.kind
+                        && unit.name == hypothesis.name
+                        && unit.locator == hypothesis.locator
+                })
         })
         .cloned()
         .collect();
@@ -1183,12 +1174,8 @@ pub fn route_extraction_hypotheses(
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let before_units = base_evidence.units.len();
     let before_claims = base_evidence.claims;
-    let candidate = crate::domain_induct::apply_structured_units(
-        extraction.clone(),
-        &lines,
-        hash,
-        &units,
-    );
+    let candidate =
+        crate::domain_induct::apply_structured_units(extraction.clone(), &lines, hash, &units);
     let after = &candidate.evidence;
     let preserved = after.admitted
         && after.units.len() > before_units
@@ -1322,7 +1309,7 @@ pub fn unresolved_curiosity(ledger: &crate::ledger::LearningLedger) -> Vec<Curio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{AdmissionEvidence, StructuredUnit, DOMAIN_TIER_INFERRED};
+    use crate::domain::{AdmissionEvidence, DOMAIN_TIER_INFERRED, StructuredUnit};
     use crate::learn::TrainInput;
     use std::path::PathBuf;
 
@@ -1366,8 +1353,10 @@ mod tests {
 
     #[test]
     fn curiosity_scores_order_uncovered_refused_sources_first() {
-        let covered_text = "# T\n1.1 One\nTheorem 1.1: Alpha\nBody.\n1.2 Two\nTheorem 1.2: Beta\nBody.\n";
-        let uncovered_text = "# U\n1.1 One\nRule: alpha(?x) :- beta(?x).\n1.2 Two\nRule: gamma(?x) :- delta(?x).\n";
+        let covered_text =
+            "# T\n1.1 One\nTheorem 1.1: Alpha\nBody.\n1.2 Two\nTheorem 1.2: Beta\nBody.\n";
+        let uncovered_text =
+            "# U\n1.1 One\nRule: alpha(?x) :- beta(?x).\n1.2 Two\nRule: gamma(?x) :- delta(?x).\n";
         let mut shape = ShapeModel::empty();
         let shape_record = crate::model::ShapeRecord::new(
             "theorem",
@@ -1449,7 +1438,10 @@ mod tests {
             ],
         );
         let decisions = evaluate_hypotheses(&hyps, Some(&base), None);
-        assert!(decisions.iter().any(|d| d.status == "accepted"), "{decisions:?}");
+        assert!(
+            decisions.iter().any(|d| d.status == "accepted"),
+            "{decisions:?}"
+        );
         let mut conflict_model = DomainModel::empty();
         conflict_model.terms.push(crate::domain::CanonicalTerm {
             id: "term_alpha".to_string(),
@@ -1486,7 +1478,11 @@ mod tests {
             kinds: BTreeMap::new(),
         });
         let decisions = evaluate_hypotheses(&hyps, None, Some(&model));
-        assert!(decisions.iter().all(|decision| decision.status == "rejected"));
+        assert!(
+            decisions
+                .iter()
+                .all(|decision| decision.status == "rejected")
+        );
         assert!(decisions.iter().all(|decision| decision.cause.is_some()));
     }
 
@@ -1614,20 +1610,24 @@ mod tests {
         let id = external.compute_id();
         model.evidence.insert(id, external);
         let original = book.clone();
-        let (book, decisions, ablations) = route_extraction_hypotheses(
-            book,
-            text,
-            "doc:zcalc",
-            &hash,
-            Some(&model),
+        let (book, decisions, ablations) =
+            route_extraction_hypotheses(book, text, "doc:zcalc", &hash, Some(&model));
+        assert!(
+            decisions
+                .iter()
+                .any(|decision| decision.status == "accepted"
+                    && decision.witness.starts_with("added:")),
+            "{decisions:?}"
         );
-        assert!(decisions.iter().any(|decision| decision.status == "accepted"
-            && decision.witness.starts_with("added:")), "{decisions:?}");
         assert!(!book.evidence.units.is_empty());
         assert_eq!(book.evidence.claims, 1);
-        assert!(ablations.iter().any(|ablation| ablation.kind == "hypothesis_utility"
-            && ablation.verdict == "useful"
-            && ablation.delta > 0));
+        assert!(
+            ablations
+                .iter()
+                .any(|ablation| ablation.kind == "hypothesis_utility"
+                    && ablation.verdict == "useful"
+                    && ablation.delta > 0)
+        );
         let hypothesis = propose_hypotheses("doc:zcalc", text, "mathematics")
             .into_iter()
             .next()
@@ -1650,7 +1650,11 @@ mod tests {
             &hash,
             Some(&conflicting),
         );
-        assert!(decisions.iter().all(|decision| decision.status == "rejected"));
+        assert!(
+            decisions
+                .iter()
+                .all(|decision| decision.status == "rejected")
+        );
         assert!(decisions.iter().all(|decision| {
             decision
                 .cause
@@ -1660,5 +1664,4 @@ mod tests {
         assert_eq!(rejected.evidence.units, original.evidence.units);
         assert_eq!(rejected.evidence.claims, original.evidence.claims);
     }
-
 }

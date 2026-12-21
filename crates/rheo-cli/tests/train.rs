@@ -774,7 +774,11 @@ fn train_library_also_trains_domains_from_the_blessed_catalog() {
     let text = root.join("text");
     let models = root.join("models");
     fs::create_dir_all(&library).unwrap();
-    fs::write(library.join("book.md"), "Placeholder is an unrelated thing.\n").unwrap();
+    fs::write(
+        library.join("book.md"),
+        "Placeholder is an unrelated thing.\n",
+    )
+    .unwrap();
     let envs = [
         ("RHEO_LIBRARY_DIR", library.as_path()),
         ("RHEO_LEDGER_DIR", ledger.as_path()),
@@ -806,7 +810,10 @@ fn train_library_also_trains_domains_from_the_blessed_catalog() {
         trained_json["shapes_total"].as_u64().unwrap() >= 1,
         "{trained_json}"
     );
-    assert_eq!(trained_json["domains"]["blessed_packs"], 7, "{trained_json}");
+    assert_eq!(
+        trained_json["domains"]["blessed_packs"], 7,
+        "{trained_json}"
+    );
     assert_eq!(trained_json["domains"]["promoted"], 7, "{trained_json}");
     assert!(models.join("domain-model.rheom").is_file());
     assert!(models.join("domain-model.manifest.json").is_file());

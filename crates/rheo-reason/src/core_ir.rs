@@ -521,8 +521,10 @@ pub fn compare_laws(
     if doc_guarded != body_guarded {
         return ClaimComparison::Unknown(ClaimUnknown::IncomparableShapes);
     }
-    let body_keys: std::collections::BTreeSet<&str> =
-        body_rows.iter().map(|(_, key, _, _)| key.as_str()).collect();
+    let body_keys: std::collections::BTreeSet<&str> = body_rows
+        .iter()
+        .map(|(_, key, _, _)| key.as_str())
+        .collect();
     // Quad fallback: a doc law whose full identity differs only in guard
     // spelling still matches when the raw guards decompose to the same
     // quad and the bodies agree.
@@ -553,14 +555,16 @@ pub fn compare_laws(
         parts.iter().all(|part| {
             let key = crate::spec::condition_key(part);
             let quad = crate::spec::condition_quad(part, is_verb);
-            body_rows.iter().any(|(body_guard, _, body_body, body_raw)| {
-                body_body == doc_body
-                    && (*body_guard == key
-                        || quad.as_ref().is_some_and(|dq| {
-                            crate::spec::condition_quad(body_raw, is_verb)
-                                .is_some_and(|bq| bq == *dq)
-                        }))
-            })
+            body_rows
+                .iter()
+                .any(|(body_guard, _, body_body, body_raw)| {
+                    body_body == doc_body
+                        && (*body_guard == key
+                            || quad.as_ref().is_some_and(|dq| {
+                                crate::spec::condition_quad(body_raw, is_verb)
+                                    .is_some_and(|bq| bq == *dq)
+                            }))
+                })
         })
     };
     let missing: Vec<&(String, String, String, String)> = doc_rows
@@ -1827,12 +1831,7 @@ mod tests {
                 },
             ],
         };
-        let laws = |specs: &[Spec]| {
-            specs
-                .iter()
-                .flat_map(laws_from_spec)
-                .collect::<Vec<_>>()
-        };
+        let laws = |specs: &[Spec]| specs.iter().flat_map(laws_from_spec).collect::<Vec<_>>();
         let is_verb = |word: &str| word == "is";
         // Fenced and bare spellings of one condition quad-align.
         assert_eq!(
@@ -1854,13 +1853,19 @@ mod tests {
         );
         // One unstated disjunct leaves the law unstated.
         let short = laws(&[guarded("split_definition is None", "None")]);
-        assert_ne!(compare_laws(&doc, &short, &is_verb), ClaimComparison::Supported);
+        assert_ne!(
+            compare_laws(&doc, &short, &is_verb),
+            ClaimComparison::Supported
+        );
         // A disjunct stated under a different value does not compose.
         let wrong = laws(&[
             guarded("split_definition is None", "None"),
             guarded("propose_constant is None", "Some(1)"),
         ]);
-        assert_ne!(compare_laws(&doc, &wrong, &is_verb), ClaimComparison::Supported);
+        assert_ne!(
+            compare_laws(&doc, &wrong, &is_verb),
+            ClaimComparison::Supported
+        );
     }
 
     #[test]

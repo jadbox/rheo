@@ -186,7 +186,7 @@ impl Knowledge {
         &self.seeds
     }
 
-        /// Canonical rule schemas used by the closure, in proof-index order.
+    /// Canonical rule schemas used by the closure, in proof-index order.
     pub fn canonical_rules(&self) -> &[CanonicalRule] {
         &self.rules
     }

@@ -368,7 +368,10 @@ fn single_frame_and_tile_grid_panels_are_accepted() {
     let text = String::from_utf8_lossy(&env_output.stdout).into_owned()
         + &String::from_utf8_lossy(&env_output.stderr);
     assert!(env_output.status.success(), "{text}");
-    assert!(env_capture.exists(), "vision should run from RHEO_VISION_PANELS");
+    assert!(
+        env_capture.exists(),
+        "vision should run from RHEO_VISION_PANELS"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -593,9 +596,9 @@ fn a_text_only_shared_server_is_refused_by_name() {
 }
 
 #[test]
-fn more_than_four_panels_are_refused() {
+fn more_than_three_or_mixed_panels_are_refused() {
     let (dir, image, model, mmproj) = fixture("too-many-panels");
-    for panels in ["3", "4x4", "5", "5x1", "3x2"] {
+    for panels in ["2x2", "4", "4x4", "5", "5x1", "3x2"] {
         let output = Command::new(binary())
             .args([
                 "ask",
@@ -612,12 +615,18 @@ fn more_than_four_panels_are_refused() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{panels}: {text}");
-        assert!(text.contains("at most 4 panels per call"), "{panels}: {text}");
         assert!(
-            text.contains("labelled tile grid up to 2x2"),
+            text.contains("at most 3 panels per call"),
             "{panels}: {text}"
         );
-        assert!(text.contains("max 4 panels"), "{panels}: {text}");
+        assert!(
+            text.contains("single horizontal or vertical strip"),
+            "{panels}: {text}"
+        );
+        assert!(
+            text.contains("max 3 panels, single strip only"),
+            "{panels}: {text}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -654,29 +663,45 @@ fn a_composite_sheet_asks_for_an_explicit_tile_grid_and_then_runs() {
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{text}");
     assert!(text.contains("composite"), "{text}");
-    assert!(text.contains("panels:\"2x2\""), "{text}");
-    let capture = dir.join("tiled-args.txt");
-    let output = Command::new(binary())
-        .args([
-            "ask",
-            &format!("assess {}", grid.display()),
-            "--panels",
-            "2x2",
-            "--roles",
-            "tl,tr,bl,br",
-        ])
-        .env("RHEO_VISION_SERVER", "0")
-        .env("RHEO_VISION_BIN", dir.join("vision.sh"))
-        .env("RHEO_VISION_MODEL", &model)
-        .env("RHEO_VISION_MMPROJ", &mmproj)
-        .env("RHEO_TEST_ARGS", &capture)
-        .output()
-        .expect("assess tiled");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned()
-        + &String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{text}");
-    assert!(text.contains("panels: 4"), "{text}");
-    assert!(capture.exists(), "vision should run on the labelled grid");
+    assert!(text.contains("`2x2` is unsupported"), "{text}");
+    assert!(!text.contains("panels:\"2x2\""), "{text}");
+    let strip = dir.join("strip3.png");
+    let tiled3 = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&panels)
+        .args(["-i"])
+        .arg(&panels)
+        .args(["-i"])
+        .arg(&panels)
+        .args(["-filter_complex", "[0:v][1:v][2:v]hstack=inputs=3"])
+        .arg(&strip)
+        .output();
+    if let Ok(output) = tiled3
+        && output.status.success()
+    {
+        let capture = dir.join("tiled-args.txt");
+        let output = Command::new(binary())
+            .args([
+                "ask",
+                &format!("assess {}", strip.display()),
+                "--panels",
+                "3x1",
+                "--roles",
+                "left,mid,right",
+            ])
+            .env("RHEO_VISION_SERVER", "0")
+            .env("RHEO_VISION_BIN", dir.join("vision.sh"))
+            .env("RHEO_VISION_MODEL", &model)
+            .env("RHEO_VISION_MMPROJ", &mmproj)
+            .env("RHEO_TEST_ARGS", &capture)
+            .output()
+            .expect("assess strip");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{text}");
+        assert!(text.contains("panels: 3"), "{text}");
+        assert!(capture.exists(), "vision should run on the labelled strip");
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 

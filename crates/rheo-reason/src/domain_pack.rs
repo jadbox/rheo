@@ -188,7 +188,10 @@ impl DomainPack {
                 return Err("an alias needs two terms".to_string());
             }
             if alias.span.trim().is_empty() {
-                return Err(format!("alias `{} is {}` has no span", alias.from, alias.to));
+                return Err(format!(
+                    "alias `{} is {}` has no span",
+                    alias.from, alias.to
+                ));
             }
         }
         for law in laws {
@@ -256,7 +259,10 @@ impl DomainPack {
                 || fact.args.iter().any(|arg| arg.trim().is_empty())
                 || fact.span.trim().is_empty()
             {
-                return Err(format!("fact `{}` has the wrong arity or no span", fact.pred));
+                return Err(format!(
+                    "fact `{}` has the wrong arity or no span",
+                    fact.pred
+                ));
             }
         }
         // A functional key holds one value for one subject. The last argument
@@ -320,10 +326,7 @@ impl DomainPack {
             if let Some(other) = prose_symbol.insert(binding.prose.trim(), &binding.symbol)
                 && other != binding.symbol
             {
-                return Err(format!(
-                    "prose term `{}` names two symbols",
-                    binding.prose
-                ));
+                return Err(format!("prose term `{}` names two symbols", binding.prose));
             }
         }
         let mut rules = parts.rules.to_vec();
@@ -334,9 +337,7 @@ impl DomainPack {
             }
         }
         let mut aliases = aliases.to_vec();
-        aliases.sort_by(|a, b| {
-            (&a.from, &a.to, &a.span).cmp(&(&b.from, &b.to, &b.span))
-        });
+        aliases.sort_by(|a, b| (&a.from, &a.to, &a.span).cmp(&(&b.from, &b.to, &b.span)));
         let mut terms = parts.terms.to_vec();
         terms.sort_by(|a, b| (&a.kind, &a.name, &a.span).cmp(&(&b.kind, &b.name, &b.span)));
         let mut keys = parts.keys.to_vec();
@@ -594,14 +595,8 @@ impl DomainPack {
         let Ok(knowledge) = crate::evaluate(&program) else {
             return false;
         };
-        let query = crate::GroundAtom::new(
-            pred,
-            args.iter().map(|arg| arg.to_string()).collect(),
-        );
-        matches!(
-            knowledge.answer(&query),
-            crate::Answer::Proven { .. }
-        )
+        let query = crate::GroundAtom::new(pred, args.iter().map(|arg| arg.to_string()).collect());
+        matches!(knowledge.answer(&query), crate::Answer::Proven { .. })
     }
 
     /// Every ground fact in the packed body as `(predicate, args)`.
@@ -652,10 +647,7 @@ impl DomainPack {
                 continue;
             };
             let span = rest[..close].to_string();
-            let formula = rest[close + 3..]
-                .trim()
-                .trim_end_matches('.')
-                .to_string();
+            let formula = rest[close + 3..].trim().trim_end_matches('.').to_string();
             if !formula.is_empty() {
                 out.push((span, formula));
             }
@@ -669,9 +661,7 @@ impl DomainPack {
         self.facts("expects")
             .into_iter()
             .filter_map(|args| match args.as_slice() {
-                [host, role, expected] => {
-                    Some((host.clone(), role.clone(), expected.clone()))
-                }
+                [host, role, expected] => Some((host.clone(), role.clone(), expected.clone())),
                 _ => None,
             })
             .collect()
@@ -810,7 +800,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn terms_keys_and_partitions_are_declared_and_resolved() {
         let pack = DomainPack::compile_parts(
@@ -845,21 +834,20 @@ mod tests {
         assert_eq!(pack.resolve("`Sized`"), Some("sized".to_string()));
         assert_eq!(pack.resolve("Unknown"), None);
         assert_eq!(pack.keys(), vec!["type_of".to_string()]);
-        assert!(pack
-            .partitions()
-            .contains(&("scalar".to_string(), "int".to_string())));
+        assert!(
+            pack.partitions()
+                .contains(&("scalar".to_string(), "int".to_string()))
+        );
         let parsed = DomainPack::parse(&pack.to_text()).expect("round trip");
         assert_eq!(parsed.terms(), pack.terms());
         assert_eq!(parsed.keys(), pack.keys());
         let knowledge = crate::evaluate(&pack.program().expect("program")).expect("evaluate");
-        let query =
-            crate::GroundAtom::new("kind", vec!["copy".to_string(), "trait".to_string()]);
+        let query = crate::GroundAtom::new("kind", vec!["copy".to_string(), "trait".to_string()]);
         assert!(matches!(
             knowledge.answer(&query),
             crate::Answer::Proven { .. }
         ));
     }
-
 
     #[test]
     fn the_pack_rules_derive_from_the_type_model() {
@@ -952,7 +940,6 @@ mod tests {
         assert!(!parsed.derives("movable", &["handle"]));
     }
 
-
     #[test]
     fn a_key_with_two_values_refuses_the_pack() {
         let result = DomainPack::compile_parts(
@@ -1007,7 +994,6 @@ mod tests {
         );
         assert!(result.is_err(), "a member was in two partitions");
     }
-
 
     #[test]
     fn a_prose_term_resolves_to_its_code_symbol() {
@@ -1077,8 +1063,7 @@ mod tests {
 
     #[test]
     fn a_tampered_body_or_header_refuses() {
-        let pack = DomainPack::compile("arith", &[alias("whole", "number")], &[])
-            .expect("a pack");
+        let pack = DomainPack::compile("arith", &[alias("whole", "number")], &[]).expect("a pack");
         let text = pack.to_text();
         let tampered = text.replace("whole", "part");
         assert!(DomainPack::parse(&tampered).is_err());

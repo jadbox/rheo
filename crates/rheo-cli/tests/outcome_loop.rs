@@ -395,7 +395,7 @@ fn a_fix_records_compiler_red_green_outcomes_in_the_same_ledger() {
             .as_array()
             .is_some_and(|steps| steps.iter().any(|step| step
                 .as_str()
-                .is_some_and(|step| step.starts_with("source:compiler")))) ,
+                .is_some_and(|step| step.starts_with("source:compiler")))),
         "{ledger}"
     );
     assert!(fix["plan_digest"].as_str().is_some(), "{ledger}");

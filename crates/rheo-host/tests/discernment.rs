@@ -6,7 +6,7 @@
 //! of the gate, not a lower score.
 
 use rheo_host::docdrift::{ImpactCitation, OperationContract, OperationGraph, OperationNode};
-use rheo_host::telos::{classify, Verdict};
+use rheo_host::telos::{Verdict, classify};
 
 fn cite(kind: &'static str, cite: &str, detail: &str) -> ImpactCitation {
     ImpactCitation {
@@ -47,11 +47,7 @@ fn row(fields: &[&str]) -> (OperationNode, Option<String>, String) {
     // The reference is a private helper; every other row is API.
     node.public = fields[0] != "oracle";
     let chosen = (fields[8] != "-").then(|| fields[8].to_string());
-    (
-        node,
-        chosen,
-        fields[9].to_string(),
-    )
+    (node, chosen, fields[9].to_string())
 }
 
 #[test]
@@ -106,6 +102,10 @@ fn the_discernment_corpus_is_labelled_at_precision_one() {
         }
     }
     let precision = right as f64 / rows.len() as f64;
-    assert_eq!(rows.len(), 22, "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions");
+    assert_eq!(
+        rows.len(),
+        22,
+        "four kinds, the real oracle, production and live rows, safety findings, suboptimal run_bot, and canonical transitions"
+    );
     assert_eq!(precision, 1.0, "{wrong:?}");
 }

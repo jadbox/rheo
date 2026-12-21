@@ -48,12 +48,7 @@ pub fn rule_mutants(source: &str) -> Vec<(String, String)> {
             "if lose_life(game) {",
             "if false {",
         ),
-        (
-            "portal_wrap",
-            "move_actor",
-            "x = game.width - 1;",
-            "x = 0;",
-        ),
+        ("portal_wrap", "move_actor", "x = game.width - 1;", "x = 0;"),
         (
             "exhaustion_goal",
             "goal_met",
@@ -118,7 +113,10 @@ pub fn run_rule_mutants(
                         killed: false,
                         expected: None,
                         observed: "all plan cases matched".to_string(),
-                        source_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(mutated.as_bytes())),
+                        source_digest: format!(
+                            "{:016x}",
+                            rheo_reason::canonical::fnv1a64(mutated.as_bytes())
+                        ),
                     }
                 } else {
                     let (expected, observed) = first_mismatch(&report)
@@ -128,7 +126,10 @@ pub fn run_rule_mutants(
                         killed: true,
                         expected,
                         observed,
-                        source_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(mutated.as_bytes())),
+                        source_digest: format!(
+                            "{:016x}",
+                            rheo_reason::canonical::fnv1a64(mutated.as_bytes())
+                        ),
                     }
                 }
             }
@@ -137,7 +138,10 @@ pub fn run_rule_mutants(
                 killed: true,
                 expected: None,
                 observed: reason,
-                source_digest: format!("{:016x}", rheo_reason::canonical::fnv1a64(mutated.as_bytes())),
+                source_digest: format!(
+                    "{:016x}",
+                    rheo_reason::canonical::fnv1a64(mutated.as_bytes())
+                ),
             },
         };
         results.push(result);
@@ -158,7 +162,10 @@ fn first_mismatch(report: &rheo_code::test_plan::TestReport) -> Option<(Option<S
                         ));
                     }
                     MatchOutcome::Refused(reason) => {
-                        return Some((Some(assertion.expected.clone()), format!("refused: {reason}")));
+                        return Some((
+                            Some(assertion.expected.clone()),
+                            format!("refused: {reason}"),
+                        ));
                     }
                     MatchOutcome::Matched => {}
                 }
@@ -211,7 +218,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("missing rule mutant {rule}: {results:?}"));
             assert!(result.killed, "mutant survived: {result:?}");
             assert!(
-                result.observed.contains("mismatch") || result.observed.contains("refused") || !result.observed.is_empty(),
+                result.observed.contains("mismatch")
+                    || result.observed.contains("refused")
+                    || !result.observed.is_empty(),
                 "missing observed detail: {result:?}"
             );
         }

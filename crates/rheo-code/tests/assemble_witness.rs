@@ -5,9 +5,7 @@
 //! fails when the predicate's condition is reverted (the mutant check is in the
 //! commit receipt).
 
-use rheo_code::assemble::{
-    is_connect, is_counting, is_marks_ts, is_task_list, is_word_count,
-};
+use rheo_code::assemble::{is_connect, is_counting, is_marks_ts, is_task_list, is_word_count};
 
 #[test]
 fn the_assemble_predicates_keep_their_documented_conditions() {

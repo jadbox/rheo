@@ -525,8 +525,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rheo-member-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("member/src")).expect("member");
-        std::fs::write(dir.join("Cargo.toml"), "[workspace]\nmembers = [\"member\"]\n")
-            .expect("root manifest");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"member\"]\n",
+        )
+        .expect("root manifest");
         std::fs::write(
             dir.join("member/Cargo.toml"),
             "[package]\nname = \"member\"\nversion = \"0.1.0\"\n",

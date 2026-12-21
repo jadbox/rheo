@@ -85,9 +85,7 @@ pub fn induce_transitions(examples: &[TransitionExample]) -> Result<TransitionFo
         obligations.push(format!("role `{role}` states: {states}"));
     }
     for ((role, state, event), next) in &transitions {
-        obligations.push(format!(
-            "`{role}.{state}` on `{event}` -> `{next}`"
-        ));
+        obligations.push(format!("`{role}.{state}` on `{event}` -> `{next}`"));
     }
     let form = TransitionForm {
         roles,
@@ -192,8 +190,7 @@ impl TransitionForm {
 
     pub fn validate_negatives(&self, negatives: &[TransitionExample]) -> Result<(), String> {
         for (index, negative) in negatives.iter().enumerate() {
-            if self.step(&negative.role, &negative.state, &negative.event) == Some(&negative.next)
-            {
+            if self.step(&negative.role, &negative.state, &negative.event) == Some(&negative.next) {
                 return Err(format!(
                     "transition induction: negative example {index} still matches the learned transition"
                 ));
@@ -223,9 +220,7 @@ pub fn induce_order(examples: &[Vec<String>]) -> Result<OrderForm, String> {
     let mut traces: Vec<Vec<String>> = Vec::new();
     for (index, trace) in examples.iter().enumerate() {
         if trace.is_empty() {
-            return Err(format!(
-                "order induction: example {index} has no phases"
-            ));
+            return Err(format!("order induction: example {index} has no phases"));
         }
         for phase in trace {
             if phase.trim().is_empty() {
@@ -370,15 +365,16 @@ pub fn induce_order_with_negatives(
             .windows(2)
             .map(|pair| (pair[0].clone(), pair[1].clone()))
             .filter(|pair| {
-                !positive_pairs.contains(pair)
-                    && !form.forbidden_adjacencies.contains(pair)
+                !positive_pairs.contains(pair) && !form.forbidden_adjacencies.contains(pair)
             })
             .collect();
         let mut separated = false;
         for pair in candidates {
             form.forbidden_adjacencies.push(pair.clone());
             if form.validate(negative).is_err()
-                && positives.iter().all(|positive| form.validate(positive).is_ok())
+                && positives
+                    .iter()
+                    .all(|positive| form.validate(positive).is_ok())
             {
                 form.obligations
                     .push(format!("forbidden adjacency `{}` -> `{}`", pair.0, pair.1));
@@ -507,18 +503,19 @@ pub fn induce_guarded_transitions(
         let candidate_features: Vec<String> = examples[0]
             .features
             .keys()
-            .filter(|feature| examples.iter().all(|example| example.features.contains_key(*feature)))
+            .filter(|feature| {
+                examples
+                    .iter()
+                    .all(|example| example.features.contains_key(*feature))
+            })
             .cloned()
             .collect();
-        let chosen = find_guard_subset(
-            examples,
-            negatives_for_key,
-            &candidate_features,
-        )
-        .and_then(|subset| {
-            guarded_clauses(examples, negatives_for_key, &subset)
-                .map(|clauses| (subset, clauses))
-        });
+        let chosen = find_guard_subset(examples, negatives_for_key, &candidate_features).and_then(
+            |subset| {
+                guarded_clauses(examples, negatives_for_key, &subset)
+                    .map(|clauses| (subset, clauses))
+            },
+        );
         let Some((features, clauses)) = chosen else {
             return Err(format!(
                 "guarded induction: no guard separates `{}` state `{}` event `{}`",
@@ -534,7 +531,9 @@ pub fn induce_guarded_transitions(
         } else {
             group.features.join(", ")
         };
-        obligations.push(format!("`{role}.{state}` on `{event}` guarded by [{features}]"));
+        obligations.push(format!(
+            "`{role}.{state}` on `{event}` guarded by [{features}]"
+        ));
         for clause in &group.clauses {
             let when = if clause.when.is_empty() {
                 "otherwise".to_string()
@@ -546,10 +545,7 @@ pub fn induce_guarded_transitions(
                     .collect::<Vec<_>>()
                     .join(" && ")
             };
-            obligations.push(format!(
-                "  when {when} -> `{}`",
-                clause.next
-            ));
+            obligations.push(format!("  when {when} -> `{}`", clause.next));
         }
     }
     let mut exclusions = Vec::new();
@@ -572,8 +568,12 @@ pub fn induce_guarded_transitions(
         obligations,
     };
     for (index, positive) in positives.iter().enumerate() {
-        if form.step(&positive.role, &positive.state, &positive.event, &positive.features)
-            != Some(positive.next.as_str())
+        if form.step(
+            &positive.role,
+            &positive.state,
+            &positive.event,
+            &positive.features,
+        ) != Some(positive.next.as_str())
         {
             return Err(format!(
                 "guarded induction: learned form fails positive example {index}"
@@ -581,8 +581,12 @@ pub fn induce_guarded_transitions(
         }
     }
     for (index, negative) in negatives.iter().enumerate() {
-        if form.step(&negative.role, &negative.state, &negative.event, &negative.features)
-            == Some(negative.next.as_str())
+        if form.step(
+            &negative.role,
+            &negative.state,
+            &negative.event,
+            &negative.features,
+        ) == Some(negative.next.as_str())
         {
             return Err(format!(
                 "guarded induction: negative example {index} still matches"
@@ -630,7 +634,10 @@ fn find_guard_subset(
         negatives: &[&GuardedExample],
         best: &mut Option<Vec<String>>,
     ) {
-        if best.as_ref().is_some_and(|found| current.len() >= found.len()) {
+        if best
+            .as_ref()
+            .is_some_and(|found| current.len() >= found.len())
+        {
             return;
         }
         if guarded_clauses(positives, negatives, current).is_some() {
@@ -693,7 +700,8 @@ fn guarded_clauses(
             .iter()
             .find(|example| {
                 subset.iter().all(|feature| {
-                    example.features.get(feature).map(String::as_str) == negative.features.get(feature).map(String::as_str)
+                    example.features.get(feature).map(String::as_str)
+                        == negative.features.get(feature).map(String::as_str)
                 })
             })
             .map(|example| example.next.as_str())
@@ -798,9 +806,8 @@ mod tests {
             "special".into(),
             "over".into()
         )));
-        let contradiction =
-            induce_transitions_with_negatives(&positives, &[positives[0].clone()])
-                .expect_err("contradiction");
+        let contradiction = induce_transitions_with_negatives(&positives, &[positives[0].clone()])
+            .expect_err("contradiction");
         assert!(contradiction.contains("contradicts"), "{contradiction}");
 
         let order_pos = vec![vec!["a".into(), "b".into()]];
@@ -819,24 +826,43 @@ mod tests {
         ]];
         let generalized =
             induce_order_with_negatives(&generalized_pos, &generalized_neg).expect("generalized");
-        assert!(generalized
-            .forbidden_adjacencies
-            .contains(&("c".to_string(), "d".to_string())));
+        assert!(
+            generalized
+                .forbidden_adjacencies
+                .contains(&("c".to_string(), "d".to_string()))
+        );
         assert!(generalized.validate(&generalized_neg[0]).is_err());
-        assert!(generalized
-            .validate(&["c".to_string(), "d".to_string()])
-            .is_err());
+        assert!(
+            generalized
+                .validate(&["c".to_string(), "d".to_string()])
+                .is_err()
+        );
         assert!(generalized.validate(&generalized_pos[1]).is_ok());
-        let bad_negative = induce_order_with_negatives(&order_pos, &order_pos)
-            .expect_err("positive as negative");
-        assert!(bad_negative.contains("negative example 0"), "{bad_negative}");
+        let bad_negative =
+            induce_order_with_negatives(&order_pos, &order_pos).expect_err("positive as negative");
+        assert!(
+            bad_negative.contains("negative example 0"),
+            "{bad_negative}"
+        );
     }
 
     #[test]
     fn guarded_transitions_learn_guards_and_use_negative_evidence() {
         let positives = vec![
-            GuardedExample::new("gate", "closed", "request", &[("auth", "yes"), ("kind", "a")], "open"),
-            GuardedExample::new("gate", "closed", "request", &[("auth", "yes"), ("kind", "b")], "open"),
+            GuardedExample::new(
+                "gate",
+                "closed",
+                "request",
+                &[("auth", "yes"), ("kind", "a")],
+                "open",
+            ),
+            GuardedExample::new(
+                "gate",
+                "closed",
+                "request",
+                &[("auth", "yes"), ("kind", "b")],
+                "open",
+            ),
         ];
         let negatives = vec![GuardedExample::new(
             "gate",
@@ -876,18 +902,31 @@ mod tests {
         ];
         let form = induce_guarded_transitions(&conditional, &[]).expect("branches");
         assert_eq!(
-            form.step(
-                "gate",
-                "closed",
-                "request",
-                &features(&[("auth", "no")])
-            ),
+            form.step("gate", "closed", "request", &features(&[("auth", "no")])),
             Some("closed")
         );
         let three_positives = vec![
-            GuardedExample::new("gate", "closed", "request", &[("a", "1"), ("b", "1"), ("c", "1")], "open"),
-            GuardedExample::new("gate", "closed", "request", &[("a", "1"), ("b", "0"), ("c", "0")], "open"),
-            GuardedExample::new("gate", "closed", "request", &[("a", "0"), ("b", "1"), ("c", "0")], "open"),
+            GuardedExample::new(
+                "gate",
+                "closed",
+                "request",
+                &[("a", "1"), ("b", "1"), ("c", "1")],
+                "open",
+            ),
+            GuardedExample::new(
+                "gate",
+                "closed",
+                "request",
+                &[("a", "1"), ("b", "0"), ("c", "0")],
+                "open",
+            ),
+            GuardedExample::new(
+                "gate",
+                "closed",
+                "request",
+                &[("a", "0"), ("b", "1"), ("c", "0")],
+                "open",
+            ),
         ];
         let three_negatives = vec![GuardedExample::new(
             "gate",
@@ -917,8 +956,16 @@ mod tests {
     #[test]
     fn order_form_learns_required_orders_and_tolerates_free_pairs() {
         let examples = vec![
-            vec!["input".to_string(), "resolve".to_string(), "render".to_string()],
-            vec!["input".to_string(), "resolve".to_string(), "render".to_string()],
+            vec![
+                "input".to_string(),
+                "resolve".to_string(),
+                "render".to_string(),
+            ],
+            vec![
+                "input".to_string(),
+                "resolve".to_string(),
+                "render".to_string(),
+            ],
         ];
         let form = induce_order(&examples).expect("order");
         assert_eq!(

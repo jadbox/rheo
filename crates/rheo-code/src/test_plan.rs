@@ -130,8 +130,15 @@ pub enum OcrCheck {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FrameCheck {
     Digest(String),
-    MeanColorRange { min: u8, max: u8 },
-    ChangedPixels { min: Option<u64>, max: Option<u64>, threshold: u8 },
+    MeanColorRange {
+        min: u8,
+        max: u8,
+    },
+    ChangedPixels {
+        min: Option<u64>,
+        max: Option<u64>,
+        threshold: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,14 +147,27 @@ pub enum Assertion {
     ExitNonZero,
     StdoutContains(String),
     StdoutEquals(String),
-    StdoutJsonPointer { pointer: String, equals: Value },
+    StdoutJsonPointer {
+        pointer: String,
+        equals: Value,
+    },
     StderrContains(String),
     FileExists(String),
     FileNonEmpty(String),
-    SqliteQuery { db: String, sql: String, rows: Vec<Vec<String>> },
+    SqliteQuery {
+        db: String,
+        sql: String,
+        rows: Vec<Vec<String>>,
+    },
     HttpStatus(u16),
-    HttpHeaderContains { name: String, value: String },
-    HttpJsonPointer { pointer: String, equals: Value },
+    HttpHeaderContains {
+        name: String,
+        value: String,
+    },
+    HttpJsonPointer {
+        pointer: String,
+        equals: Value,
+    },
     HttpBodyContains(String),
     OcrText {
         capture: String,
@@ -215,7 +235,10 @@ impl TestPlan {
     }
 
     pub fn id(&self) -> String {
-        format!("{:016x}", rheo_effect::document_hash(&self.to_json().to_string()))
+        format!(
+            "{:016x}",
+            rheo_effect::document_hash(&self.to_json().to_string())
+        )
     }
 }
 
@@ -281,7 +304,13 @@ impl Assertion {
                 json!({"kind": "http_json_pointer", "pointer": pointer, "equals": equals})
             }
             Self::HttpBodyContains(text) => json!({"kind": "http_body_contains", "text": text}),
-            Self::OcrText { capture, region, lang, psm, check } => json!({
+            Self::OcrText {
+                capture,
+                region,
+                lang,
+                psm,
+                check,
+            } => json!({
                 "kind": "ocr_text",
                 "capture": capture,
                 "region": region.as_ref().map(|rect| rect_json(*rect)),
@@ -292,7 +321,11 @@ impl Assertion {
                     OcrCheck::EqualsNormalized(text) => json!({"kind": "equals_normalized", "text": text}),
                 }
             }),
-            Self::FrameRegion { capture, region, check } => json!({
+            Self::FrameRegion {
+                capture,
+                region,
+                check,
+            } => json!({
                 "kind": "frame_region",
                 "capture": capture,
                 "region": rect_json(*region),
@@ -366,7 +399,13 @@ impl Action {
 
 fn action_json(action: &Action) -> Value {
     match action {
-        Action::Process { argv, stdin, env, cwd, timeout_ms } => json!({
+        Action::Process {
+            argv,
+            stdin,
+            env,
+            cwd,
+            timeout_ms,
+        } => json!({
             "kind": "process",
             "argv": argv,
             "stdin": stdin,
@@ -377,14 +416,25 @@ fn action_json(action: &Action) -> Value {
         Action::Shell { script, env, cwd } => {
             json!({"kind": "shell", "script": script, "env": env, "cwd": cwd})
         }
-        Action::StartService { id, command, env, ready } => {
+        Action::StartService {
+            id,
+            command,
+            env,
+            ready,
+        } => {
             json!({"kind": "start_service", "id": id, "command": command, "env": env, "ready": ready.as_ref().map(probe_json)})
         }
         Action::StopService { id } => json!({"kind": "stop_service", "id": id}),
         Action::Wait { probe, timeout_ms } => {
             json!({"kind": "wait", "probe": probe_json(probe), "timeout_ms": timeout_ms})
         }
-        Action::Http { method, url, headers, body, timeout_ms } => json!({
+        Action::Http {
+            method,
+            url,
+            headers,
+            body,
+            timeout_ms,
+        } => json!({
             "kind": "http",
             "method": method,
             "url": url,
@@ -413,7 +463,9 @@ fn input_json(event: &InputEvent) -> Value {
 
 fn probe_json(probe: &Probe) -> Value {
     match probe {
-        Probe::HttpReady { method, url } => json!({"kind": "http_ready", "method": method, "url": url}),
+        Probe::HttpReady { method, url } => {
+            json!({"kind": "http_ready", "method": method, "url": url})
+        }
         Probe::TcpOpen { host, port } => json!({"kind": "tcp_open", "host": host, "port": port}),
         Probe::FileExists { path } => json!({"kind": "file_exists", "path": path}),
         Probe::WindowAppears { name } => json!({"kind": "window_appears", "name": name}),
@@ -431,7 +483,6 @@ fn citation_json(citation: &Citation) -> Value {
         "sentence": citation.sentence,
     })
 }
-
 
 impl FieldProjection for TestPlan {
     fn project_into(&self, field: &mut Field) {
@@ -476,7 +527,10 @@ pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
         .collect::<Result<Vec<_>, String>>()?;
     let required_capabilities = strings(value.get("required_capabilities"))?;
     let target = str_field(value, "target")?.to_string();
-    let timeout_ms = value.get("timeout_ms").and_then(Value::as_u64).unwrap_or(120_000);
+    let timeout_ms = value
+        .get("timeout_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(120_000);
     let cases = value
         .get("cases")
         .and_then(Value::as_array)
@@ -494,7 +548,10 @@ pub fn plan_from_json(value: &Value) -> Result<TestPlan, String> {
     };
     Ok(TestPlan {
         feature_id,
-        form: value.get("form").and_then(Value::as_str).map(str::to_string),
+        form: value
+            .get("form")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         acceptance,
         required_capabilities,
         target,
@@ -540,7 +597,10 @@ fn action_from_json(value: &Value) -> Result<Action, String> {
     match kind {
         "process" => Ok(Action::Process {
             argv: strings(value.get("argv"))?,
-            stdin: value.get("stdin").and_then(Value::as_str).map(str::to_string),
+            stdin: value
+                .get("stdin")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             env: env_map(value.get("env"))?,
             cwd: value.get("cwd").and_then(Value::as_str).map(str::to_string),
             timeout_ms: value.get("timeout_ms").and_then(Value::as_u64),
@@ -554,18 +614,30 @@ fn action_from_json(value: &Value) -> Result<Action, String> {
             id: str_field(value, "id")?.to_string(),
             command: strings(value.get("command"))?,
             env: env_map(value.get("env"))?,
-            ready: value.get("ready").filter(|v| !v.is_null()).map(probe_from_json).transpose()?,
+            ready: value
+                .get("ready")
+                .filter(|v| !v.is_null())
+                .map(probe_from_json)
+                .transpose()?,
         }),
-        "stop_service" => Ok(Action::StopService { id: str_field(value, "id")?.to_string() }),
+        "stop_service" => Ok(Action::StopService {
+            id: str_field(value, "id")?.to_string(),
+        }),
         "wait" => Ok(Action::Wait {
             probe: probe_from_json(value.get("probe").ok_or("action wait: missing probe")?)?,
-            timeout_ms: value.get("timeout_ms").and_then(Value::as_u64).unwrap_or(10_000),
+            timeout_ms: value
+                .get("timeout_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(10_000),
         }),
         "http" => Ok(Action::Http {
             method: str_field(value, "method")?.to_string(),
             url: str_field(value, "url")?.to_string(),
             headers: env_map(value.get("headers"))?,
-            body: value.get("body").and_then(Value::as_str).map(str::to_string),
+            body: value
+                .get("body")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             timeout_ms: value.get("timeout_ms").and_then(Value::as_u64),
         }),
         "input" => Ok(Action::Input {
@@ -576,11 +648,18 @@ fn action_from_json(value: &Value) -> Result<Action, String> {
                 .iter()
                 .map(input_from_json)
                 .collect::<Result<Vec<_>, String>>()?,
-            target: value.get("target").and_then(Value::as_str).map(str::to_string),
+            target: value
+                .get("target")
+                .and_then(Value::as_str)
+                .map(str::to_string),
         }),
         "capture" => Ok(Action::Capture {
             name: str_field(value, "name")?.to_string(),
-            region: value.get("region").filter(|v| !v.is_null()).map(rect_from_json).transpose()?,
+            region: value
+                .get("region")
+                .filter(|v| !v.is_null())
+                .map(rect_from_json)
+                .transpose()?,
         }),
         other => Err(format!("test plan action: unknown kind `{other}`")),
     }
@@ -595,7 +674,9 @@ fn input_from_json(value: &Value) -> Result<InputEvent, String> {
             x: value.get("x").and_then(Value::as_i64).unwrap_or(0) as i32,
             y: value.get("y").and_then(Value::as_i64).unwrap_or(0) as i32,
         }),
-        "mouse_click" => Ok(InputEvent::MouseClick { button: str_field(value, "button")?.to_string() }),
+        "mouse_click" => Ok(InputEvent::MouseClick {
+            button: str_field(value, "button")?.to_string(),
+        }),
         other => Err(format!("test plan input: unknown kind `{other}`")),
     }
 }
@@ -641,7 +722,9 @@ fn assertion_from_json(value: &Value) -> Result<Assertion, String> {
         }),
         "http_body_contains" => Ok(Assertion::HttpBodyContains(text("text")?)),
         "ocr_text" => {
-            let check = value.get("check").ok_or("assertion ocr_text: missing check")?;
+            let check = value
+                .get("check")
+                .ok_or("assertion ocr_text: missing check")?;
             let check_kind = str_field(check, "kind")?;
             let check_text = str_field(check, "text")?.to_string();
             let check = match check_kind {
@@ -651,14 +734,22 @@ fn assertion_from_json(value: &Value) -> Result<Assertion, String> {
             };
             Ok(Assertion::OcrText {
                 capture: text("capture")?,
-                region: value.get("region").filter(|v| !v.is_null()).map(rect_from_json).transpose()?,
-                lang: value.get("lang").and_then(Value::as_str).map(str::to_string),
+                region: value
+                    .get("region")
+                    .filter(|v| !v.is_null())
+                    .map(rect_from_json)
+                    .transpose()?,
+                lang: value
+                    .get("lang")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
                 psm: value.get("psm").and_then(Value::as_u64).map(|n| n as u8),
                 check,
             })
         }
         "frame_region" => {
-            let region = rect_from_json(value.get("region").ok_or("frame_region: missing region")?)?;
+            let region =
+                rect_from_json(value.get("region").ok_or("frame_region: missing region")?)?;
             let check = value.get("check").ok_or("frame_region: missing check")?;
             let check = match str_field(check, "kind")? {
                 "digest" => FrameCheck::Digest(str_field(check, "value")?.to_string()),
@@ -673,7 +764,11 @@ fn assertion_from_json(value: &Value) -> Result<Assertion, String> {
                 },
                 other => return Err(format!("frame_region: unknown check `{other}`")),
             };
-            Ok(Assertion::FrameRegion { capture: text("capture")?, region, check })
+            Ok(Assertion::FrameRegion {
+                capture: text("capture")?,
+                region,
+                check,
+            })
         }
         other => Err(format!("test plan assertion: unknown kind `{other}`")),
     }
@@ -689,18 +784,34 @@ fn probe_from_json(value: &Value) -> Result<Probe, String> {
             host: str_field(value, "host")?.to_string(),
             port: value.get("port").and_then(Value::as_u64).unwrap_or(0) as u16,
         }),
-        "file_exists" => Ok(Probe::FileExists { path: str_field(value, "path")?.to_string() }),
-        "window_appears" => Ok(Probe::WindowAppears { name: str_field(value, "name")?.to_string() }),
+        "file_exists" => Ok(Probe::FileExists {
+            path: str_field(value, "path")?.to_string(),
+        }),
+        "window_appears" => Ok(Probe::WindowAppears {
+            name: str_field(value, "name")?.to_string(),
+        }),
         other => Err(format!("test plan probe: unknown kind `{other}`")),
     }
 }
 
 fn rect_from_json(value: &Value) -> Result<Rect, String> {
     Ok(Rect {
-        x: value.get("x").and_then(Value::as_u64).ok_or("rect: missing x")? as u32,
-        y: value.get("y").and_then(Value::as_u64).ok_or("rect: missing y")? as u32,
-        width: value.get("width").and_then(Value::as_u64).ok_or("rect: missing width")? as u32,
-        height: value.get("height").and_then(Value::as_u64).ok_or("rect: missing height")? as u32,
+        x: value
+            .get("x")
+            .and_then(Value::as_u64)
+            .ok_or("rect: missing x")? as u32,
+        y: value
+            .get("y")
+            .and_then(Value::as_u64)
+            .ok_or("rect: missing y")? as u32,
+        width: value
+            .get("width")
+            .and_then(Value::as_u64)
+            .ok_or("rect: missing width")? as u32,
+        height: value
+            .get("height")
+            .and_then(Value::as_u64)
+            .ok_or("rect: missing height")? as u32,
     })
 }
 
@@ -716,7 +827,11 @@ fn strings(value: Option<&Value>) -> Result<Vec<String>, String> {
         .and_then(Value::as_array)
         .ok_or("test plan: missing string array")?
         .iter()
-        .map(|row| row.as_str().map(str::to_string).ok_or_else(|| "test plan: non-string array item".to_string()))
+        .map(|row| {
+            row.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "test plan: non-string array item".to_string())
+        })
         .collect()
 }
 
@@ -750,8 +865,15 @@ pub fn capabilities_for_cases(cases: &[TestCase]) -> Vec<String> {
                         needed.insert("http");
                     }
                 }
-                Action::StopService { .. } | Action::Wait { probe: Probe::FileExists { .. }, .. } => {}
-                Action::Wait { probe: Probe::HttpReady { .. }, .. } => {
+                Action::StopService { .. }
+                | Action::Wait {
+                    probe: Probe::FileExists { .. },
+                    ..
+                } => {}
+                Action::Wait {
+                    probe: Probe::HttpReady { .. },
+                    ..
+                } => {
                     needed.insert("http");
                 }
                 Action::Wait { .. } => {}
@@ -885,9 +1007,10 @@ pub fn match_assertion(assertion: &Assertion, observation: &Observation) -> Matc
             Observation::Process(obs) if obs.spawn_error.is_some() => {
                 MatchOutcome::Refused(obs.spawn_error.clone().unwrap_or_default())
             }
-            Observation::Process(obs) if obs.timed_out => {
-                MatchOutcome::Mismatch { expected, observed: "timed out".to_string() }
-            }
+            Observation::Process(obs) if obs.timed_out => MatchOutcome::Mismatch {
+                expected,
+                observed: "timed out".to_string(),
+            },
             Observation::Process(obs) if obs.exit_code == Some(*code) => MatchOutcome::Matched,
             Observation::Process(obs) => MatchOutcome::Mismatch {
                 expected,
@@ -899,9 +1022,10 @@ pub fn match_assertion(assertion: &Assertion, observation: &Observation) -> Matc
             Observation::Process(obs) if obs.spawn_error.is_some() => {
                 MatchOutcome::Refused(obs.spawn_error.clone().unwrap_or_default())
             }
-            Observation::Process(obs) if obs.timed_out => {
-                MatchOutcome::Mismatch { expected, observed: "timed out".to_string() }
-            }
+            Observation::Process(obs) if obs.timed_out => MatchOutcome::Mismatch {
+                expected,
+                observed: "timed out".to_string(),
+            },
             Observation::Process(obs) if obs.exit_code.is_some_and(|code| code != 0) => {
                 MatchOutcome::Matched
             }
@@ -922,7 +1046,10 @@ pub fn match_assertion(assertion: &Assertion, observation: &Observation) -> Matc
             if haystack.contains(text) {
                 MatchOutcome::Matched
             } else {
-                MatchOutcome::Mismatch { expected, observed: format!("{field} {:?}", tail(haystack)) }
+                MatchOutcome::Mismatch {
+                    expected,
+                    observed: format!("{field} {:?}", tail(haystack)),
+                }
             }
         }
         Assertion::StdoutEquals(text) => match observation {
@@ -942,7 +1069,10 @@ pub fn match_assertion(assertion: &Assertion, observation: &Observation) -> Matc
                 },
                 None => MatchOutcome::Mismatch {
                     expected,
-                    observed: format!("stdout is not JSON or lacks {pointer}: {:?}", tail(&obs.stdout)),
+                    observed: format!(
+                        "stdout is not JSON or lacks {pointer}: {:?}",
+                        tail(&obs.stdout)
+                    ),
                 },
             },
             _ => refusal("JSON assertion on non-process observation"),
@@ -958,7 +1088,10 @@ pub fn match_assertion(assertion: &Assertion, observation: &Observation) -> Matc
                 } else {
                     MatchOutcome::Mismatch {
                         expected,
-                        observed: format!("{path}: exists={} non_empty={}", obs.exists, obs.non_empty),
+                        observed: format!(
+                            "{path}: exists={} non_empty={}",
+                            obs.exists, obs.non_empty
+                        ),
                     }
                 }
             }
@@ -1098,7 +1231,14 @@ fn refusal(reason: &str) -> MatchOutcome {
 }
 
 fn tail(text: &str) -> String {
-    let mut out: String = text.chars().rev().take(240).collect::<String>().chars().rev().collect();
+    let mut out: String = text
+        .chars()
+        .rev()
+        .take(240)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     if out.len() < text.len() {
         out = format!("…{out}");
     }
@@ -1211,14 +1351,21 @@ pub struct TestReport {
 
 impl TestReport {
     pub fn status(&self) -> CaseStatus {
-        if self.cases.iter().any(|case| case.status == CaseStatus::Failed)
+        if self
+            .cases
+            .iter()
+            .any(|case| case.status == CaseStatus::Failed)
             || self
                 .law_replay
                 .as_ref()
                 .is_some_and(|replay| !replay.matched)
         {
             CaseStatus::Failed
-        } else if self.cases.iter().any(|case| case.status == CaseStatus::Refused) {
+        } else if self
+            .cases
+            .iter()
+            .any(|case| case.status == CaseStatus::Refused)
+        {
             CaseStatus::Refused
         } else {
             CaseStatus::Matched
@@ -1226,9 +1373,21 @@ impl TestReport {
     }
 
     pub fn counts(&self) -> (usize, usize, usize) {
-        let matched = self.cases.iter().filter(|case| case.status == CaseStatus::Matched).count();
-        let failed = self.cases.iter().filter(|case| case.status == CaseStatus::Failed).count();
-        let refused = self.cases.iter().filter(|case| case.status == CaseStatus::Refused).count();
+        let matched = self
+            .cases
+            .iter()
+            .filter(|case| case.status == CaseStatus::Matched)
+            .count();
+        let failed = self
+            .cases
+            .iter()
+            .filter(|case| case.status == CaseStatus::Failed)
+            .count();
+        let refused = self
+            .cases
+            .iter()
+            .filter(|case| case.status == CaseStatus::Refused)
+            .count();
         (matched, failed, refused)
     }
 
@@ -1296,7 +1455,11 @@ impl TestReport {
             ));
         }
         for case in &self.cases {
-            out.push_str(&format!("case {}: {}\n", case.name, case.status.label().to_uppercase()));
+            out.push_str(&format!(
+                "case {}: {}\n",
+                case.name,
+                case.status.label().to_uppercase()
+            ));
             for step in &case.steps {
                 out.push_str(&format!("  action: {}\n", step.action));
                 if let Some(error) = step.observation.get("error").and_then(Value::as_str) {
@@ -1307,7 +1470,10 @@ impl TestReport {
                 for assertion in &step.assertions {
                     match &assertion.outcome {
                         MatchOutcome::Matched => {
-                            out.push_str(&format!("    expected: {}\n    observed: matched\n", assertion.expected));
+                            out.push_str(&format!(
+                                "    expected: {}\n    observed: matched\n",
+                                assertion.expected
+                            ));
                         }
                         MatchOutcome::Mismatch { observed, .. } => {
                             out.push_str(&format!(
@@ -1328,7 +1494,11 @@ impl TestReport {
         if let Some(replay) = &self.law_replay {
             out.push_str(&format!(
                 "law replay: {} (derived: {})\n",
-                if replay.matched { "matched" } else { "MISMATCH" },
+                if replay.matched {
+                    "matched"
+                } else {
+                    "MISMATCH"
+                },
                 replay.derived.join(", ")
             ));
         }
@@ -1381,8 +1551,14 @@ fn observation_summary(observation: &Value) -> Option<String> {
     let summary = match kind {
         "process" => {
             let exit = observation.get("exit_code").cloned().unwrap_or(Value::Null);
-            let stdout = observation.get("stdout").and_then(Value::as_str).unwrap_or("");
-            let stderr = observation.get("stderr").and_then(Value::as_str).unwrap_or("");
+            let stdout = observation
+                .get("stdout")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let stderr = observation
+                .get("stderr")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let mut summary = format!(
                 "exit {exit}; stdout {:?}; stderr {:?}",
                 compact_tail(stdout, 180),
@@ -1395,13 +1571,28 @@ fn observation_summary(observation: &Value) -> Option<String> {
         }
         "http" => format!(
             "HTTP {} body {:?}",
-            observation.get("status").and_then(Value::as_u64).unwrap_or(0),
-            compact_tail(observation.get("body").and_then(Value::as_str).unwrap_or(""), 160)
+            observation
+                .get("status")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            compact_tail(
+                observation
+                    .get("body")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                160
+            )
         ),
         "file" => format!(
             "exists={} non_empty={}",
-            observation.get("exists").and_then(Value::as_bool).unwrap_or(false),
-            observation.get("non_empty").and_then(Value::as_bool).unwrap_or(false)
+            observation
+                .get("exists")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            observation
+                .get("non_empty")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
         ),
         "sqlite" => format!(
             "rows {:?}",
@@ -1409,15 +1600,33 @@ fn observation_summary(observation: &Value) -> Option<String> {
         ),
         "ocr" => format!(
             "normalized {:?} raw {:?} noise {:?}",
-            observation.get("normalized_text").and_then(Value::as_str).unwrap_or(""),
-            compact_tail(observation.get("raw_text").and_then(Value::as_str).unwrap_or(""), 120),
-            observation.get("noise_lines").cloned().unwrap_or(Value::Null)
+            observation
+                .get("normalized_text")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            compact_tail(
+                observation
+                    .get("raw_text")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                120
+            ),
+            observation
+                .get("noise_lines")
+                .cloned()
+                .unwrap_or(Value::Null)
         ),
         "frame" => format!(
             "digest {} mean {:?} changed {:?}",
-            observation.get("digest").and_then(Value::as_str).unwrap_or(""),
+            observation
+                .get("digest")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
             observation.get("mean").cloned().unwrap_or(Value::Null),
-            observation.get("changed_pixels").cloned().unwrap_or(Value::Null)
+            observation
+                .get("changed_pixels")
+                .cloned()
+                .unwrap_or(Value::Null)
         ),
         _ => return None,
     };
@@ -1505,16 +1714,38 @@ mod tests {
     #[test]
     fn matcher_is_total_and_reports_mismatch_or_refusal() {
         let obs = process("hello\n", 0);
-        assert_eq!(match_assertion(&Assertion::ExitCode(0), &obs), MatchOutcome::Matched);
+        assert_eq!(
+            match_assertion(&Assertion::ExitCode(0), &obs),
+            MatchOutcome::Matched
+        );
         assert_eq!(
             match_assertion(&Assertion::ExitCode(1), &obs),
-            MatchOutcome::Mismatch { expected: "exit code 1".to_string(), observed: "exit Some(0)".to_string() }
+            MatchOutcome::Mismatch {
+                expected: "exit code 1".to_string(),
+                observed: "exit Some(0)".to_string()
+            }
         );
         assert!(matches!(
-            match_assertion(&Assertion::StdoutJsonPointer { pointer: "$.ok".into(), equals: json!(true) }, &obs),
+            match_assertion(
+                &Assertion::StdoutJsonPointer {
+                    pointer: "$.ok".into(),
+                    equals: json!(true)
+                },
+                &obs
+            ),
             MatchOutcome::Mismatch { .. }
         ));
-        assert!(match_assertion(&Assertion::SqliteQuery { db: "x".into(), sql: "select 1".into(), rows: vec![] }, &obs).refused());
+        assert!(
+            match_assertion(
+                &Assertion::SqliteQuery {
+                    db: "x".into(),
+                    sql: "select 1".into(),
+                    rows: vec![]
+                },
+                &obs
+            )
+            .refused()
+        );
     }
 
     #[test]
@@ -1524,14 +1755,26 @@ mod tests {
             headers: BTreeMap::from([("content-type".to_string(), "application/json".to_string())]),
             body: r#"{"item":{"value":"hello"},"rows":[{"x":1}]}"#.to_string(),
         });
-        assert!(match_assertion(
-            &Assertion::HttpJsonPointer { pointer: "$.item.value".into(), equals: json!("hello") },
-            &obs
-        ).matched());
-        assert!(match_assertion(
-            &Assertion::HttpJsonPointer { pointer: "$.rows[0].x".into(), equals: json!(1) },
-            &obs
-        ).matched());
+        assert!(
+            match_assertion(
+                &Assertion::HttpJsonPointer {
+                    pointer: "$.item.value".into(),
+                    equals: json!("hello")
+                },
+                &obs
+            )
+            .matched()
+        );
+        assert!(
+            match_assertion(
+                &Assertion::HttpJsonPointer {
+                    pointer: "$.rows[0].x".into(),
+                    equals: json!(1)
+                },
+                &obs
+            )
+            .matched()
+        );
         assert_eq!(normalize_whitespace(" SCORE \n 1 "), "SCORE 1");
     }
 
@@ -1542,16 +1785,21 @@ mod tests {
             vec![Citation::new("doc.md", 1, "write then read")],
             vec!["process".to_string()],
             "target/debug/kv",
-            vec![TestCase::new("write-read", "write then read", 0, vec![Step::new(
-                Action::Process {
-                    argv: vec!["kv".into(), "read".into(), "a".into()],
-                    stdin: None,
-                    env: BTreeMap::new(),
-                    cwd: None,
-                    timeout_ms: None,
-                },
-                vec![Assertion::StdoutEquals("hello\n".into())],
-            )])],
+            vec![TestCase::new(
+                "write-read",
+                "write then read",
+                0,
+                vec![Step::new(
+                    Action::Process {
+                        argv: vec!["kv".into(), "read".into(), "a".into()],
+                        stdin: None,
+                        env: BTreeMap::new(),
+                        cwd: None,
+                        timeout_ms: None,
+                    },
+                    vec![Assertion::StdoutEquals("hello\n".into())],
+                )],
+            )],
         );
         let id = plan.id();
         assert_eq!(id.len(), 16);
@@ -1559,7 +1807,10 @@ mod tests {
             plan_id: id,
             feature_id: "f".into(),
             target: "target/debug/kv".into(),
-            tools: vec![ToolVersion { name: "kv".into(), version: "0".into() }],
+            tools: vec![ToolVersion {
+                name: "kv".into(),
+                version: "0".into(),
+            }],
             cases: vec![CaseResult {
                 id: "write-read".into(),
                 name: "write then read".into(),
@@ -1618,8 +1869,14 @@ mod tests {
         let json = plan.to_json();
         let parsed = plan_from_json(&json).expect("parse");
         assert_eq!(parsed.id(), plan.id());
-        assert_eq!(parsed.cases[0].steps[0].action, plan.cases[0].steps[0].action);
-        assert_eq!(parsed.cases[0].steps[0].expect, plan.cases[0].steps[0].expect);
+        assert_eq!(
+            parsed.cases[0].steps[0].action,
+            plan.cases[0].steps[0].action
+        );
+        assert_eq!(
+            parsed.cases[0].steps[0].expect,
+            plan.cases[0].steps[0].expect
+        );
     }
 
     #[test]
@@ -1650,8 +1907,8 @@ mod tests {
         .with_form("application");
         let mut field = Field::new();
         plan.project_into(&mut field);
-        let replayed = TestPlan::from_field(&Field::replay(field.events()))
-            .expect("test plan replay");
+        let replayed =
+            TestPlan::from_field(&Field::replay(field.events())).expect("test plan replay");
         assert_eq!(replayed, plan);
         let key = field
             .cells()

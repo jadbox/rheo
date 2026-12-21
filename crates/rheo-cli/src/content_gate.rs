@@ -129,19 +129,10 @@ pub(crate) struct DiffWrite<'a> {
 }
 
 enum OracleVerdict {
-    Passed {
-        witness: Witness,
-        red: &'static str,
-    },
-    Cancelled {
-        witness: Option<Witness>,
-    },
-    WeakOracle {
-        witness: Witness,
-    },
-    Failed {
-        witness: Witness,
-    },
+    Passed { witness: Witness, red: &'static str },
+    Cancelled { witness: Option<Witness> },
+    WeakOracle { witness: Witness },
+    Failed { witness: Witness },
 }
 
 impl OracleVerdict {
@@ -151,9 +142,9 @@ impl OracleVerdict {
 
     fn witness(&self) -> Option<&Witness> {
         match self {
-            Self::Passed { witness, .. } | Self::WeakOracle { witness } | Self::Failed { witness } => {
-                Some(witness)
-            }
+            Self::Passed { witness, .. }
+            | Self::WeakOracle { witness }
+            | Self::Failed { witness } => Some(witness),
             Self::Cancelled { witness } => witness.as_ref(),
         }
     }
@@ -192,8 +183,8 @@ fn run_oracle_verdict(
             witness: Some(witness),
         });
     }
-    let after_failed = !witness.after_failures.is_empty()
-        || witness.exit_code.is_some_and(|code| code != 0);
+    let after_failed =
+        !witness.after_failures.is_empty() || witness.exit_code.is_some_and(|code| code != 0);
     if after_failed {
         return Ok(OracleVerdict::Failed { witness });
     }
@@ -258,12 +249,9 @@ fn run_document_oracle(
         vec![relative.display().to_string()],
         RedRequirement::NotRequired,
     ));
-    run_oracle_verdict(
-        worktree.dir(),
-        spec,
-        policy.cancels_on_timeout(),
-        || write_at(worktree.dir(), relative, content),
-    )
+    run_oracle_verdict(worktree.dir(), spec, policy.cancels_on_timeout(), || {
+        write_at(worktree.dir(), relative, content)
+    })
 }
 
 /// One classified gate kind. The extension table lives here once; each kind
@@ -461,11 +449,8 @@ fn structured_content(
             .map(crate::edit_gate::ChangedUnit::to_json)
             .collect();
     let diff_text = rheo_host::docdrift::unified_diff(Path::new(file), before_text, content);
-    let mut diff_summary = rheo_host::write_report::diff_summary_between(
-        &[file.to_string()],
-        before_text,
-        content,
-    );
+    let mut diff_summary =
+        rheo_host::write_report::diff_summary_between(&[file.to_string()], before_text, content);
     if let Some(object) = diff_summary.as_object_mut() {
         object.insert("shape_changes".to_string(), json!(shape.len()));
         object.insert("changed_paths".to_string(), json!(changed_units.len()));
@@ -648,18 +633,19 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
 
 /// Shell scripts have a syntax check but no function contract or suite; the
 /// syntax check is the whole gate.
-fn shell_content(
-    file: &str,
-    content: &str,
-    options: GateOptions<'_>,
-) -> Result<ExitCode, String> {
+fn shell_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<ExitCode, String> {
     let before = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("heal: {file}: {error}")),
     };
     if before == content {
-        return refused(file, options.goal, "the content is unchanged", options.as_json);
+        return refused(
+            file,
+            options.goal,
+            "the content is unchanged",
+            options.as_json,
+        );
     }
     if let Err(reason) = shell_syntax_check(content) {
         return refused(
@@ -1001,8 +987,8 @@ fn script_content(
     let test = suite.command_for(&root, Path::new(file))?;
     let mut diffs = String::new();
     for name in &changed {
-        let before_source = rheo_code::code_reader::function_source(language, &before, name)
-            .unwrap_or("");
+        let before_source =
+            rheo_code::code_reader::function_source(language, &before, name).unwrap_or("");
         let after_source =
             rheo_code::code_reader::function_source(language, content, name).unwrap_or("");
         diffs.push_str(&rheo_host::docdrift::unified_diff(
@@ -1111,12 +1097,9 @@ fn script_content(
         vec![relative.display().to_string()],
         RedRequirement::MustFail,
     ));
-    let verdict = run_oracle_verdict(
-        worktree.dir(),
-        spec,
-        suite.cancels_on_timeout(),
-        || write_at(worktree.dir(), &relative, content),
-    )?;
+    let verdict = run_oracle_verdict(worktree.dir(), spec, suite.cancels_on_timeout(), || {
+        write_at(worktree.dir(), &relative, content)
+    })?;
     let verdict = accept_weak_oracle(verdict, red_required);
     let suite_cancelled = verdict.cancelled();
     let red_output = verdict
@@ -1159,7 +1142,9 @@ fn script_content(
                 println!("status: refused (the suite failed on the content)");
                 println!("test: {test}");
                 println!("{}", witness_output(witness));
-                println!("next: fix the failing test named above, or run the changed test target locally");
+                println!(
+                    "next: fix the failing test named above, or run the changed test target locally"
+                );
             }
             return Ok(ExitCode::from(1));
         }
@@ -1257,11 +1242,7 @@ fn script_content(
 
 // ---------------------------------------------------------------- prose
 
-fn print_library_context(
-    checked: bool,
-    hints: &[crate::library::LibraryPassage],
-    compared: usize,
-) {
+fn print_library_context(checked: bool, hints: &[crate::library::LibraryPassage], compared: usize) {
     if !checked || compared == 0 {
         return;
     }
@@ -1333,7 +1314,10 @@ impl LibraryComparison {
             self.unknown
         );
         if self.not_queried > 0 {
-            format!("{base} ({} unchanged/unqueried not checked)", self.not_queried)
+            format!(
+                "{base} ({} unchanged/unqueried not checked)",
+                self.not_queried
+            )
         } else {
             base
         }
@@ -1383,18 +1367,23 @@ fn lexical_negation(
         return None;
     }
     let tokens = claim_words(sentence);
-    if !subject.iter().all(|term| tokens.iter().any(|word| word == term)) {
-        return None;
-    }
-    if !predicate
+    if !subject
         .iter()
-        .all(|term| tokens.iter().any(|word| word == term || (term.len() >= 4 && word.starts_with(term))))
+        .all(|term| tokens.iter().any(|word| word == term))
     {
         return None;
     }
+    if !predicate.iter().all(|term| {
+        tokens
+            .iter()
+            .any(|word| word == term || (term.len() >= 4 && word.starts_with(term)))
+    }) {
+        return None;
+    }
     let negated = tokens.iter().enumerate().any(|(index, word)| {
-        let predicate_word =
-            predicate.iter().any(|term| word == term || (term.len() >= 4 && word.starts_with(term)));
+        let predicate_word = predicate
+            .iter()
+            .any(|term| word == term || (term.len() >= 4 && word.starts_with(term)));
         predicate_word
             && index > 0
             && matches!(
@@ -1505,9 +1494,7 @@ fn compare_library_claims(
                     }
                 }
             }
-            if !exact
-                && let Some(negated) = lexical_negation(&candidate.signed, &passage.quote)
-            {
+            if !exact && let Some(negated) = lexical_negation(&candidate.signed, &passage.quote) {
                 shared = true;
                 let candidate_negative = candidate.signed.polarity == "negative";
                 if negated != candidate_negative
@@ -1584,11 +1571,7 @@ fn prose_library_query(content: &str) -> String {
     }
 }
 
-fn prose_content(
-    file: &str,
-    content: &str,
-    options: GateOptions<'_>,
-) -> Result<ExitCode, String> {
+fn prose_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<ExitCode, String> {
     let GateOptions {
         goal,
         intent,
@@ -1709,13 +1692,8 @@ fn prose_content(
             batches.remove(0)
         };
         let unchanged = claims.len().saturating_sub(changed_claims.len());
-        let comparison = compare_library_claims(
-            &changed_claims,
-            &batches,
-            checked,
-            unchanged,
-            &is_verb,
-        );
+        let comparison =
+            compare_library_claims(&changed_claims, &batches, checked, unchanged, &is_verb);
         (checked, hints, comparison)
     };
     if !comparison.conflicts.is_empty() {
@@ -1808,8 +1786,10 @@ fn prose_content(
         .collect();
     let changed_units =
         crate::edit_gate::prose_units(file, &before, content, &before_claims, &after_claims);
-    let changed_units_json: Vec<serde_json::Value> =
-        changed_units.iter().map(crate::edit_gate::ChangedUnit::to_json).collect();
+    let changed_units_json: Vec<serde_json::Value> = changed_units
+        .iter()
+        .map(crate::edit_gate::ChangedUnit::to_json)
+        .collect();
     let mut gate_checks = vec![
         crate::edit_gate::GateCheck::new(
             "internal_contradictions",
@@ -2151,11 +2131,7 @@ fn prose_content(
 
 // ---------------------------------------------------------------- rust
 
-fn rust_content(
-    file: &str,
-    content: &str,
-    options: GateOptions<'_>,
-) -> Result<ExitCode, String> {
+fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<ExitCode, String> {
     let GateOptions {
         goal,
         intent,
@@ -2233,8 +2209,7 @@ fn rust_content(
         // A doc-derived check whose prose is outside the claim grammar is not
         // worth a stray `docs: unread` line when the caller gave no goal; the
         // red-before suite is the witness and the function stays unchecked.
-        let explicit_goal = goal.is_some()
-            && named.as_deref() == Some(changed_name.as_str());
+        let explicit_goal = goal.is_some() && named.as_deref() == Some(changed_name.as_str());
         if !explicit_goal
             && check.status() == "refused"
             && check.reason() == Some("goal text did not parse as a claim or mechanism")
@@ -2513,12 +2488,9 @@ fn rust_content(
         vec![relative.display().to_string()],
         RedRequirement::MustFail,
     ));
-    let verdict = run_oracle_verdict(
-        worktree.dir(),
-        spec,
-        suite.cancels_on_timeout(),
-        || write_at(worktree.dir(), &relative, content),
-    )?;
+    let verdict = run_oracle_verdict(worktree.dir(), spec, suite.cancels_on_timeout(), || {
+        write_at(worktree.dir(), &relative, content)
+    })?;
     let verdict = accept_weak_oracle(verdict, red_required);
     let suite_cancelled = verdict.cancelled();
     let red_output = verdict
@@ -2562,7 +2534,9 @@ fn rust_content(
                 println!("status: refused (the suite failed on the content)");
                 println!("test: {test}");
                 println!("{}", witness_output(witness));
-                println!("next: fix the failing test named above, or run the changed test target locally");
+                println!(
+                    "next: fix the failing test named above, or run the changed test target locally"
+                );
             }
             return Ok(ExitCode::from(1));
         }
@@ -2733,13 +2707,7 @@ fn coverage_content(
     before: &str,
     options: GateOptions<'_>,
 ) -> Result<ExitCode, String> {
-    suite_only_content(
-        file,
-        content,
-        before,
-        options,
-        SuiteOnlyKind::TestCoverage,
-    )
+    suite_only_content(file, content, before, options, SuiteOnlyKind::TestCoverage)
 }
 
 fn content_witness_content(
@@ -2875,12 +2843,9 @@ fn suite_only_content(
         vec![relative.display().to_string()],
         RedRequirement::NotRequired,
     ));
-    let verdict = run_oracle_verdict(
-        worktree.dir(),
-        spec,
-        suite.cancels_on_timeout(),
-        || write_at(worktree.dir(), &relative, content),
-    )?;
+    let verdict = run_oracle_verdict(worktree.dir(), spec, suite.cancels_on_timeout(), || {
+        write_at(worktree.dir(), &relative, content)
+    })?;
     let suite_cancelled = verdict.cancelled();
     if let OracleVerdict::Failed { witness } = &verdict {
         let reason = suite_kind.failure();
@@ -2909,11 +2874,8 @@ fn suite_only_content(
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
     let existed_file = Path::new(file).exists();
-    let diff_summary = rheo_host::write_report::diff_summary_between(
-        &[file.to_string()],
-        before,
-        content,
-    );
+    let diff_summary =
+        rheo_host::write_report::diff_summary_between(&[file.to_string()], before, content);
     let red = if suite_cancelled {
         "none (suite cancelled)"
     } else {
@@ -2996,7 +2958,9 @@ fn suite_only_content(
 /// examples, a build script. Named `unchecked` with a digest, never silent.
 fn is_shell_path(path: &str) -> bool {
     matches!(
-        Path::new(path).extension().and_then(|extension| extension.to_str()),
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str()),
         Some("sh" | "bash")
     )
 }
@@ -3006,10 +2970,7 @@ fn is_shell_path(path: &str) -> bool {
 /// content-witness receipt and the crate suite runs when another file needs
 /// one, rather than an `unchecked` refusal.
 fn content_witness_path(path: &str) -> bool {
-    if path.starts_with("benches/")
-        || path.starts_with("examples/")
-        || path == "build.rs"
-    {
+    if path.starts_with("benches/") || path.starts_with("examples/") || path == "build.rs" {
         return false;
     }
     rheo_code::code_reader::adapter_for(Path::new(path))
@@ -3023,10 +2984,7 @@ fn unchecked_path(path: &str) -> bool {
     }
     let gate = rheo_code::code_reader::adapter_for(Path::new(path))
         .is_some_and(|adapter| adapter.diff_gate);
-    !gate
-        || path.starts_with("benches/")
-        || path.starts_with("examples/")
-        || path == "build.rs"
+    !gate || path.starts_with("benches/") || path.starts_with("examples/") || path == "build.rs"
 }
 
 fn test_module(source: &str) -> &str {
@@ -3196,13 +3154,10 @@ fn revert_production_language(
         }
         return Some(out);
     }
-    if changed
-        .iter()
-        .any(|name| {
-            rheo_code::code_reader::function_source(language, before, name).is_some()
-                && rheo_code::code_reader::function_source(language, after, name).is_none()
-        })
-    {
+    if changed.iter().any(|name| {
+        rheo_code::code_reader::function_source(language, before, name).is_some()
+            && rheo_code::code_reader::function_source(language, after, name).is_none()
+    }) {
         return Some(before.to_string());
     }
     let mut red = after.to_string();
@@ -3232,11 +3187,7 @@ fn revert_production_language(
 }
 
 fn revert_production(before: &str, after: &str) -> Option<String> {
-    revert_production_language(
-        rheo_code::code_reader::Language::Rust,
-        before,
-        after,
-    )
+    revert_production_language(rheo_code::code_reader::Language::Rust, before, after)
 }
 
 fn changed_functions_language(
@@ -3251,11 +3202,7 @@ fn changed_functions_language(
 }
 
 fn changed_functions(before: &str, after: &str) -> Vec<String> {
-    changed_functions_language(
-        rheo_code::code_reader::Language::Rust,
-        before,
-        after,
-    )
+    changed_functions_language(rheo_code::code_reader::Language::Rust, before, after)
 }
 
 /// A doc sentence is the goal when no goal was given: lowercase the opener so
@@ -3371,8 +3318,7 @@ fn rust_test_functions(text: &str) -> Vec<(String, String)> {
     rheo_reason::code_source::test_function_slices(text)
         .into_iter()
         .filter_map(|(name, start, end)| {
-            text.get(start..end)
-                .map(|slice| (name, slice.to_string()))
+            text.get(start..end).map(|slice| (name, slice.to_string()))
         })
         .collect()
 }
@@ -3681,10 +3627,7 @@ impl TreeState {
     }
 }
 
-fn normalize_snapshot_files(
-    root: &Path,
-    snapshot_files: &[String],
-) -> Result<Vec<String>, String> {
+fn normalize_snapshot_files(root: &Path, snapshot_files: &[String]) -> Result<Vec<String>, String> {
     let mut files = Vec::new();
     for entry in snapshot_files {
         let trimmed = entry.trim();
@@ -3765,6 +3708,28 @@ fn tree_preview(
     }))
 }
 
+fn dirty_snapshot_hint(root: &Path) -> String {
+    let dirty_list = crate::worktree::dirty_paths(root).unwrap_or_default();
+    if dirty_list.is_empty() {
+        return String::new();
+    }
+    let sample = dirty_list
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let extra = dirty_list.len().saturating_sub(5);
+    let summary = if extra > 0 {
+        format!(" ({sample}, +{extra} more)")
+    } else {
+        format!(" ({sample})")
+    };
+    let overlay: Vec<&str> = dirty_list.iter().take(20).map(String::as_str).collect();
+    let json_list = serde_json::to_string(&overlay).unwrap_or_default();
+    format!("{summary}; try snapshot_files: {json_list}")
+}
+
 fn tree_state_for_write(
     root: &Path,
     relative: &Path,
@@ -3782,23 +3747,7 @@ fn tree_state_for_write(
     }
     let files = normalize_snapshot_files(root, snapshot_files)?;
     if files.is_empty() && file_exists {
-        let dirty_list = crate::worktree::dirty_paths(root).unwrap_or_default();
-        let shown = if dirty_list.is_empty() {
-            String::new()
-        } else {
-            let sample = dirty_list
-                .iter()
-                .take(5)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            let extra = dirty_list.len().saturating_sub(5);
-            if extra > 0 {
-                format!(" ({sample}, +{extra} more)")
-            } else {
-                format!(" ({sample})")
-            }
-        };
+        let shown = dirty_snapshot_hint(root);
         return Err(format!(
             "heal: the tree has uncommitted changes{shown}; commit first, pass `snapshot_files` listing the working files to overlay explicitly (labelled non-clean), or use your native editor for untracked scaffolding"
         ));
@@ -3806,7 +3755,11 @@ fn tree_state_for_write(
     Ok(TreeState::DirtySnapshot(files))
 }
 
-pub(crate) fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[String]) -> Result<(), String> {
+pub(crate) fn overlay_snapshot(
+    root: &Path,
+    worktree: &Path,
+    snapshot_files: &[String],
+) -> Result<(), String> {
     for relative in snapshot_files {
         let source = root.join(relative);
         let target = worktree.join(relative);
@@ -3816,7 +3769,11 @@ pub(crate) fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[S
                     .map_err(|error| format!("snapshot {}: {error}", target.display()))?;
             }
             fs::copy(&source, &target).map_err(|error| {
-                format!("snapshot {} -> {}: {error}", source.display(), target.display())
+                format!(
+                    "snapshot {} -> {}: {error}",
+                    source.display(),
+                    target.display()
+                )
             })?;
         } else if !source.exists() && target.exists() {
             let _ = fs::remove_file(&target);
@@ -3825,11 +3782,7 @@ pub(crate) fn overlay_snapshot(root: &Path, worktree: &Path, snapshot_files: &[S
     Ok(())
 }
 
-fn gate_worktree(
-    root: &Path,
-    key: &str,
-    snapshot_files: &[String],
-) -> Result<Worktree, String> {
+fn gate_worktree(root: &Path, key: &str, snapshot_files: &[String]) -> Result<Worktree, String> {
     let worktree = Worktree::new(root, "HEAD", "proposal", key)?;
     link_local_inputs(root, worktree.dir());
     overlay_snapshot(root, worktree.dir(), snapshot_files)?;
@@ -3847,7 +3800,9 @@ fn oracle_view(
     staging: &str,
 ) -> serde_json::Value {
     let resolved = worktree
-        .map(|worktree| command.replace(&root.display().to_string(), &worktree.display().to_string()))
+        .map(|worktree| {
+            command.replace(&root.display().to_string(), &worktree.display().to_string())
+        })
         .unwrap_or_else(|| command.to_string());
     json!({
         "command": resolved,
@@ -3967,7 +3922,10 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     let tree_dirty = dirty(&root)?;
     let creates_only = files.iter().all(|path| !root.join(path).exists());
     if !check && base.is_none() && snapshot.is_empty() && tree_dirty && !creates_only {
-        return Err("heal: the tree has uncommitted changes; commit first, pass --base REV, or pass snapshot_files listing the working files to overlay explicitly (labelled non-clean)".to_string());
+        let shown = dirty_snapshot_hint(&root);
+        return Err(format!(
+            "heal: the tree has uncommitted changes{shown}; commit first, pass --base REV, or pass snapshot_files listing the working files to overlay explicitly (labelled non-clean)"
+        ));
     }
     let rev = git_rev(&root, base.unwrap_or("HEAD"))?;
     let code_files: Vec<String> = files
@@ -3992,7 +3950,10 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
     if !check && !unchecked.is_empty() {
         return diff_refused(
             patch_arg,
-            "the diff has unchecked files (manifest, bench, example, or build script); run --check for a partial verdict, or land the code-only part",
+            &format!(
+                "the diff has unchecked files ({}); run --check for a partial verdict, or land the code-only part",
+                unchecked.join(", ")
+            ),
             None,
             1,
             as_json,
@@ -4261,11 +4222,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                     .unwrap_or("");
                 let tests = language
                     .map(|language| {
-                        rheo_code::code_reader::changed_tests(
-                            language,
-                            before_source,
-                            after_source,
-                        )
+                        rheo_code::code_reader::changed_tests(language, before_source, after_source)
                     })
                     .unwrap_or_default();
                 let changed_names: Vec<String> = changed
@@ -4281,13 +4238,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 } else if language == Some(rheo_code::code_reader::Language::Rust)
                     && !changed_names.is_empty()
                 {
-                    rust_targeted_test_commands(
-                        &root,
-                        path,
-                        after_source,
-                        &changed_names,
-                        &command,
-                    )
+                    rust_targeted_test_commands(&root, path, after_source, &changed_names, &command)
                 } else {
                     vec![command]
                 };
@@ -4324,19 +4275,19 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         let paths: Vec<String> = files.clone();
         if coverage || content_only {
             let spec = suite.apply_timeout(worktree_spec(
-                if content_only { "diff-content" } else { "diff-coverage" },
+                if content_only {
+                    "diff-content"
+                } else {
+                    "diff-coverage"
+                },
                 worktree.dir(),
                 &root,
                 &command,
                 paths,
                 RedRequirement::NotRequired,
             ));
-            let verdict = run_oracle_verdict(
-                worktree.dir(),
-                spec,
-                suite.cancels_on_timeout(),
-                || Ok(()),
-            )?;
+            let verdict =
+                run_oracle_verdict(worktree.dir(), spec, suite.cancels_on_timeout(), || Ok(()))?;
             let verdict = accept_weak_oracle(verdict, red_required);
             suite_cancelled = verdict.cancelled();
             if let OracleVerdict::Failed { witness } = &verdict {
@@ -4374,11 +4325,8 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                 paths,
                 RedRequirement::MustFail,
             ));
-            let verdict = run_oracle_verdict(
-                worktree.dir(),
-                spec,
-                suite.cancels_on_timeout(),
-                || {
+            let verdict =
+                run_oracle_verdict(worktree.dir(), spec, suite.cancels_on_timeout(), || {
                     for path in &files {
                         match after.get(path).cloned().flatten() {
                             Some(content) => write_at(worktree.dir(), Path::new(path), &content)?,
@@ -4388,8 +4336,7 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                         }
                     }
                     Ok(())
-                },
-            )?;
+                })?;
             let verdict = accept_weak_oracle(verdict, red_required);
             suite_cancelled = verdict.cancelled();
             if suite_cancelled {
@@ -4439,10 +4386,11 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             .is_some()
     });
     if !suite_cancelled && red_kind == "compile" && existed {
+        let detail = (!red_output.trim().is_empty()).then_some(red_output.as_str());
         return diff_refused(
             patch_arg,
-            "the test did not compile against the reverted production; an existing function needs an assert-red",
-            None,
+            "the test did not compile against the reverted production; an existing function needs an assert-red (a compile-red is a new surface)",
+            detail,
             1,
             as_json,
         );
@@ -4661,7 +4609,8 @@ fn witness_detail(root: &Path, snapshot_files: &[String], witness: &Witness) -> 
 }
 
 fn untracked_gate_hint(root: &Path, snapshot_files: &[String]) -> Option<String> {
-    let output = crate::worktree::git(root, &["ls-files", "--others", "--exclude-standard"]).ok()?;
+    let output =
+        crate::worktree::git(root, &["ls-files", "--others", "--exclude-standard"]).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -4737,8 +4686,8 @@ fn diff_red(
         }
         if is_test_path(path) || path.ends_with(".md") || path.ends_with(".txt") {
             red.insert(path.clone(), a.cloned());
-        } else if let Some(language) =
-            rheo_code::code_reader::adapter_for(Path::new(path)).and_then(|adapter| adapter.language)
+        } else if let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
+            .and_then(|adapter| adapter.language)
         {
             match (b, a) {
                 (Some(b), Some(a)) => {
@@ -4871,10 +4820,24 @@ mod tests {
         assert_eq!(EditKind::classify("a.md").unwrap(), EditKind::Prose);
         assert_eq!(EditKind::classify("a.sh").unwrap(), EditKind::Shell);
         assert_eq!(EditKind::classify("a.bash").unwrap(), EditKind::Shell);
-        assert_eq!(EditKind::classify("a.json").unwrap(), EditKind::Structured("json"));
-        assert_eq!(EditKind::classify("a.yml").unwrap(), EditKind::Structured("yaml"));
-        assert!(EditKind::classify("a.wgsl").unwrap_err().contains("has no write pass"));
-        assert!(EditKind::classify("a.csv").unwrap_err().contains("has no gate"));
+        assert_eq!(
+            EditKind::classify("a.json").unwrap(),
+            EditKind::Structured("json")
+        );
+        assert_eq!(
+            EditKind::classify("a.yml").unwrap(),
+            EditKind::Structured("yaml")
+        );
+        assert!(
+            EditKind::classify("a.wgsl")
+                .unwrap_err()
+                .contains("has no write pass")
+        );
+        assert!(
+            EditKind::classify("a.csv")
+                .unwrap_err()
+                .contains("has no gate")
+        );
     }
 
     #[test]
@@ -5002,6 +4965,9 @@ mod tests {
         assert!(!red.contains("extra: 2"), "{red}");
         assert!(red.contains("has_extra(&self) -> bool { false }"), "{red}");
         assert!(red.contains("mod tests"), "{red}");
-        assert!(red.contains("assert!(super::Config::env().has_extra())"), "{red}");
+        assert!(
+            red.contains("assert!(super::Config::env().has_extra())"),
+            "{red}"
+        );
     }
 }

@@ -920,16 +920,18 @@ fn root_router(source: &str, routers: &BTreeSet<String>) -> String {
         return (*app).clone();
     }
     if let Some(exported) = default_export(source)
-        && roots.iter().any(|router| router.as_str() == exported) {
-            return exported;
-        }
+        && roots.iter().any(|router| router.as_str() == exported)
+    {
+        return exported;
+    }
     if let Some(first) = route_re()
         .captures_iter(source)
         .next()
         .map(|captures| captures[1].to_string())
-        && roots.iter().any(|router| router.as_str() == first) {
-            return first;
-        }
+        && roots.iter().any(|router| router.as_str() == first)
+    {
+        return first;
+    }
     roots
         .first()
         .map(|router| (*router).clone())
@@ -1321,12 +1323,7 @@ fn param_names(list: &str) -> Vec<String> {
         return Vec::new();
     }
     list.split(',')
-        .map(|part| {
-            part.split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_string()
-        })
+        .map(|part| part.split_whitespace().next().unwrap_or("").to_string())
         .collect()
 }
 
@@ -1744,8 +1741,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         assert!(
             !findings
                 .iter()
-                .any(|finding| finding.class == "duplicate"
-                    && finding.left == "guide.md:10"),
+                .any(|finding| finding.class == "duplicate" && finding.left == "guide.md:10"),
             "{findings:?}"
         );
         assert!(
@@ -2146,7 +2142,8 @@ mod rust_verb_tests {
 
     #[test]
     fn a_public_function_verb_and_body_are_two_citations() {
-        let source = "pub fn add_item(items: &mut Vec<i64>, item: i64) -> usize {\n    items.len()\n}\n";
+        let source =
+            "pub fn add_item(items: &mut Vec<i64>, item: i64) -> usize {\n    items.len()\n}\n";
         let findings = rust_verb_surface("lib.rs", source);
         assert_eq!(findings.len(), 1, "{findings:?}");
         let finding = &findings[0];

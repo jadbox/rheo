@@ -558,7 +558,9 @@ fn print_check_named(label: &str, report: &rheo_host::update::CheckReport, contr
     if let Some(contract) = contract {
         println!("  contract: {contract}");
         if contract.starts_with("refused") {
-            println!("  next: align the doc comment with the body (or fix the body), then re-run check");
+            println!(
+                "  next: align the doc comment with the body (or fix the body), then re-run check"
+            );
         }
     }
     if !report.exact.is_empty() {
@@ -688,7 +690,11 @@ pub(crate) fn check_named(
     } else if language == rheo_code::code_reader::Language::Rust
         && let Some(printed) = resolve_symbol_name(language, &source, name)
     {
-        let lines = if diff { Some(changed_lines(file)?) } else { None };
+        let lines = if diff {
+            Some(changed_lines(file)?)
+        } else {
+            None
+        };
         let Some(scoped) =
             rheo_host::update::check_rust_symbol(&source, &printed, lines.as_deref())
         else {
@@ -1606,7 +1612,9 @@ fn print_preview(file: &Path, report: &rheo_host::update::OptimizeReport, json: 
         for fold in &report.folds {
             println!("  fold: {fold}");
         }
-        println!("  apply: call optimize with write:true (CLI: --write) — applies folds behind the suite");
+        println!(
+            "  apply: call optimize with write:true (CLI: --write) — applies folds behind the suite"
+        );
     } else {
         let tier = |name: &str| -> usize { optimize_tier(report, name) };
         // A recorded loser is not re-proposed. The pack keys by the body

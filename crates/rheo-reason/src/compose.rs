@@ -83,7 +83,10 @@ impl BookLaw {
             "/// Synthesized from {} p{} [Observed].\n",
             self.source_doc, self.page
         ));
-        out.push_str(&format!("/// Quote: \"{}\"\n", self.quote.replace('\n', " ")));
+        out.push_str(&format!(
+            "/// Quote: \"{}\"\n",
+            self.quote.replace('\n', " ")
+        ));
         out.push_str(&format!(
             "pub fn {}({params}) -> {} {{\n",
             self.name, self.return_type

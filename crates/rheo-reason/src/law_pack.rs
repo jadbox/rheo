@@ -110,7 +110,8 @@ impl LawPack {
         laws.push(LawEntry {
             name: "certificate-replay".to_string(),
             obligations: Vec::new(),
-            evidence: "gate: a tampered .rheom step or pack body refuses (engine tests)".to_string(),
+            evidence: "gate: a tampered .rheom step or pack body refuses (engine tests)"
+                .to_string(),
             reach: 0,
             unit: "proofs",
             kind: "gate",
@@ -136,8 +137,9 @@ impl LawPack {
         laws.push(LawEntry {
             name: "boundary".to_string(),
             obligations: Vec::new(),
-            evidence: "gate: layout-code and layout-furniture retired at 0; a fence/table is a boundary"
-                .to_string(),
+            evidence:
+                "gate: layout-code and layout-furniture retired at 0; a fence/table is a boundary"
+                    .to_string(),
             reach: 0,
             unit: "sentences",
             kind: "gate",
@@ -432,7 +434,11 @@ mod tests {
         let base = LawPack::builtin();
         let built = LawPack::with_reach(&[("condition-organ", 65), ("panic-fragment", 999)])
             .expect("a shipped law");
-        let organ = built.laws.iter().find(|law| law.name == "condition-organ").unwrap();
+        let organ = built
+            .laws
+            .iter()
+            .find(|law| law.name == "condition-organ")
+            .unwrap();
         assert_eq!(organ.reach, 65);
         assert_ne!(built.digest(), base.digest(), "reach is part of the digest");
         assert_eq!(LawPack::parse(&built.render()).expect("round trip"), built);
@@ -459,7 +465,10 @@ mod tests {
             reach(&merged, "callee-unfolding"),
             reach(&a, "callee-unfolding") + reach(&b, "callee-unfolding")
         );
-        assert_eq!(LawPack::parse(&merged.render()).expect("round trip"), merged);
+        assert_eq!(
+            LawPack::parse(&merged.render()).expect("round trip"),
+            merged
+        );
         assert!(LawPack::merge(&[]).is_err());
     }
 
@@ -535,22 +544,24 @@ mod tests {
             &format!("{:016x}", pack.digest().wrapping_add(1)),
             1,
         );
-        assert!(LawPack::parse(&tampered).is_err(), "a tampered loser refuses");
+        assert!(
+            LawPack::parse(&tampered).is_err(),
+            "a tampered loser refuses"
+        );
     }
 
     #[test]
     fn a_gate_is_not_counted_as_unmeasured() {
         let pack = LawPack::builtin();
         let gates = pack.gates().count();
-        assert_eq!(gates, 3, "the three gates are certificate, generator, boundary");
+        assert_eq!(
+            gates, 3,
+            "the three gates are certificate, generator, boundary"
+        );
         // Every gate has zero reach; none of them is an unmeasured cut.
         assert!(pack.gates().all(|law| law.reach == 0));
         // The two retired layout causes are not unmeasured either.
-        let retired = pack
-            .laws
-            .iter()
-            .filter(|law| law.kind == "retired")
-            .count();
+        let retired = pack.laws.iter().filter(|law| law.kind == "retired").count();
         assert_eq!(retired, 2, "layout-code and layout-furniture retire");
         assert_eq!(
             pack.unmeasured(),

@@ -139,13 +139,12 @@ pub fn generate_game_loop(
         ),
         ("src/main.rs".to_string(), main),
     ];
-    let (participation, active_information, mirror_report) =
-        crate::assemble::movement_for_prompt(
-            request,
-            &rheo_reason::learned::LearnedContext::default(),
-            &files,
-            &plan.surface,
-        );
+    let (participation, active_information, mirror_report) = crate::assemble::movement_for_prompt(
+        request,
+        &rheo_reason::learned::LearnedContext::default(),
+        &files,
+        &plan.surface,
+    );
     let mut program = GeneratedProgram {
         files,
         derived: vec![

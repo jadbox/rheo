@@ -108,9 +108,7 @@ impl Requirements {
     /// A typed name for the first unsupported domain, if any.
     pub fn refusal(&self) -> Option<String> {
         self.unsupported_domain.map(|domain| {
-            format!(
-                "unsupported domain noun: `{domain}`; no declared concept composes this domain"
-            )
+            format!("unsupported domain noun: `{domain}`; no declared concept composes this domain")
         })
     }
 }
@@ -144,6 +142,10 @@ mod tests {
         assert!(path.path_following);
         let tower = Requirements::parse("a tower defense game with coins and waves");
         assert_eq!(tower.unsupported_domain, Some("tower defense"));
-        assert!(tower.refusal().is_some_and(|text| text.contains("tower defense")));
+        assert!(
+            tower
+                .refusal()
+                .is_some_and(|text| text.contains("tower defense"))
+        );
     }
 }

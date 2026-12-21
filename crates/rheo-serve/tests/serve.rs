@@ -347,13 +347,20 @@ fn openai_chat_and_mcp_tools_and_resources() {
     assert!(help_text.starts_with("git "), "{help_text}");
     assert!(help_text.contains("# Rheo — the Language Derivation Engine (LDE)"));
     assert!(help_text.contains("read <path>"), "{help_text}");
-    assert!(help_text.len() < 5000, "compact help too long: {}", help_text.len());
+    assert!(
+        help_text.len() < 5000,
+        "compact help too long: {}",
+        help_text.len()
+    );
     assert_eq!(
         help["result"]["structuredContent"]["text"].as_str(),
         Some(help_text),
         "{help:?}"
     );
-    assert_eq!(help["result"]["structuredContent"]["full"], false, "{help:?}");
+    assert_eq!(
+        help["result"]["structuredContent"]["full"], false,
+        "{help:?}"
+    );
 
     let (status, full) = service.request(
         "POST",
@@ -361,14 +368,19 @@ fn openai_chat_and_mcp_tools_and_resources() {
         Some(json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"rheo-help","arguments":{"full":true}}})),
     );
     assert_eq!(status, 200);
-    let full_text = full["result"]["content"][0]["text"].as_str().expect("full help");
+    let full_text = full["result"]["content"][0]["text"]
+        .as_str()
+        .expect("full help");
     assert!(full_text.contains("## Quick start"), "{full_text}");
     assert_eq!(
         full["result"]["structuredContent"]["text"].as_str(),
         Some(full_text),
         "{full:?}"
     );
-    assert_eq!(full["result"]["structuredContent"]["full"], true, "{full:?}");
+    assert_eq!(
+        full["result"]["structuredContent"]["full"], true,
+        "{full:?}"
+    );
 
     let (status, read) = service.request(
         "POST",
@@ -377,7 +389,9 @@ fn openai_chat_and_mcp_tools_and_resources() {
     );
     assert_eq!(status, 200);
     let read_json: Value = serde_json::from_str(
-        read["result"]["content"][0]["text"].as_str().expect("read text"),
+        read["result"]["content"][0]["text"]
+            .as_str()
+            .expect("read text"),
     )
     .expect("read json");
     assert_eq!(read_json["status"], "ok", "{read_json}");
@@ -385,7 +399,12 @@ fn openai_chat_and_mcp_tools_and_resources() {
         matches!(read_json["kind"].as_str(), Some("prose" | "text")),
         "{read_json}"
     );
-    assert!(read_json["content"].as_str().unwrap().contains("hello resource"));
+    assert!(
+        read_json["content"]
+            .as_str()
+            .unwrap()
+            .contains("hello resource")
+    );
 
     let (status, grep) = service.request(
         "POST",
@@ -394,11 +413,16 @@ fn openai_chat_and_mcp_tools_and_resources() {
     );
     assert_eq!(status, 200);
     let grep_json: Value = serde_json::from_str(
-        grep["result"]["content"][0]["text"].as_str().expect("grep text"),
+        grep["result"]["content"][0]["text"]
+            .as_str()
+            .expect("grep text"),
     )
     .expect("grep json");
     assert_eq!(grep_json["status"], "ok", "{grep_json}");
-    assert!(grep_json["total_matches"].as_u64().unwrap_or(0) >= 1, "{grep_json}");
+    assert!(
+        grep_json["total_matches"].as_u64().unwrap_or(0) >= 1,
+        "{grep_json}"
+    );
 }
 
 #[test]
@@ -710,9 +734,8 @@ fn uploaded_documents_are_resources_and_rhl_is_knowledge() {
 fn attached_prose_content_questions_use_the_reader() {
     let service = Service::start("attached-prose-reader");
     wait_for_health(&service);
-    let markdown = base64(
-        b"# Guide\n\nThe gate requires a widget.\n\nThe gate forbids a gadget.\n",
-    );
+    let markdown =
+        base64(b"# Guide\n\nThe gate requires a widget.\n\nThe gate forbids a gadget.\n");
     for (question, expected) in [
         ("What does the gate require?", "requires a widget"),
         ("What does the gate forbid?", "forbids a gadget"),
@@ -3125,8 +3148,14 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     let preview_text = chat_text(&preview);
     let root_text = service.root.display().to_string();
     assert!(preview_text.contains("status: preview"), "{preview_text}");
-    assert!(preview_text.contains("--- rheo report ---"), "{preview_text}");
-    assert!(preview_text.contains("--- rheo write tips ---"), "{preview_text}");
+    assert!(
+        preview_text.contains("--- rheo report ---"),
+        "{preview_text}"
+    );
+    assert!(
+        preview_text.contains("--- rheo write tips ---"),
+        "{preview_text}"
+    );
     assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
     let notes = service.root.join("notes.md");
     fs::write(&notes, "The widget is blue.\n").expect("notes");
@@ -3151,10 +3180,9 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     let structured = &mcp_preview["result"]["structuredContent"];
     assert_eq!(structured["root"], root_text, "{structured}");
     assert!(
-        structured["report"]["next"].as_array().is_some_and(|rows| {
-            rows.iter()
-                .any(|row| row["arguments"]["root"] == root_text)
-        }),
+        structured["report"]["next"]
+            .as_array()
+            .is_some_and(|rows| { rows.iter().any(|row| row["arguments"]["root"] == root_text) }),
         "{structured}"
     );
 
@@ -3166,8 +3194,14 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     }));
     let applied_text = chat_text(&applied);
     assert!(applied_text.contains("status: written"), "{applied_text}");
-    assert!(applied_text.contains("--- rheo report ---"), "{applied_text}");
-    assert!(applied_text.contains("--- rheo write tips ---"), "{applied_text}");
+    assert!(
+        applied_text.contains("--- rheo report ---"),
+        "{applied_text}"
+    );
+    assert!(
+        applied_text.contains("--- rheo write tips ---"),
+        "{applied_text}"
+    );
     assert_eq!(
         fs::read_to_string(&file).expect("file"),
         "{\"a\":1,\"b\":2}"

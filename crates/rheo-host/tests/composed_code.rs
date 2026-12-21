@@ -25,7 +25,8 @@ fn caller_guard_and_callee_contract_compose() {
     let drift = report(&root);
     let graph = operation_graph(&drift, &root, &[]);
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-    let (mut tried, mut projected, mut synthesized, mut readback) = (0usize, 0usize, 0usize, 0usize);
+    let (mut tried, mut projected, mut synthesized, mut readback) =
+        (0usize, 0usize, 0usize, 0usize);
     let mut failures: Vec<String> = Vec::new();
     for node in &graph.operations {
         if tried >= 20 {

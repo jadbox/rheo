@@ -41,7 +41,8 @@ fn run(root: &Path, args: &[&str]) -> std::process::Output {
 
 fn json(output: &std::process::Output) -> Value {
     let stdout = String::from_utf8_lossy(&output.stdout);
-    serde_json::from_str(stdout.trim()).unwrap_or_else(|error| panic!("not json ({error}): {stdout}"))
+    serde_json::from_str(stdout.trim())
+        .unwrap_or_else(|error| panic!("not json ({error}): {stdout}"))
 }
 
 #[test]
@@ -65,7 +66,11 @@ fn generate_previews_the_pacman_document_without_writing() {
     assert_eq!(value["status"], "preview", "{value}");
     assert_eq!(value["counts"]["features"], 8, "{value}");
     assert_eq!(value["counts"]["defined"], 8, "{value}");
-    assert_eq!(value["changes"].as_array().expect("changes").len(), 1, "{value}");
+    assert_eq!(
+        value["changes"].as_array().expect("changes").len(),
+        1,
+        "{value}"
+    );
     let change = &value["changes"][0];
     assert_eq!(change["kind"], "generate", "{value}");
     assert!(
@@ -76,17 +81,24 @@ fn generate_previews_the_pacman_document_without_writing() {
     );
     assert_eq!(change["spec"]["line"], 7, "{value}");
     assert_eq!(
-        change["spec"]["sentence"],
-        "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
+        change["spec"]["sentence"], "a 20x20 maze with ghosts, pellets, walls, score, and arrows",
         "{value}"
     );
     assert_eq!(change["oracle_command"], "cargo test --quiet", "{value}");
-    assert!(change["oracle"].as_str().is_some_and(|oracle| oracle.contains("cargo test --quiet")));
+    assert!(
+        change["oracle"]
+            .as_str()
+            .is_some_and(|oracle| oracle.contains("cargo test --quiet"))
+    );
     assert!(value["receipt"].is_null(), "{value}");
     let files = change["files"].as_array().expect("files");
     assert!(files.iter().any(|file| file == "Cargo.toml"), "{value}");
     assert!(files.iter().any(|file| file == "src/main.rs"), "{value}");
-    assert_eq!(fs::read_dir(&root).expect("root").count(), 0, "preview wrote files");
+    assert_eq!(
+        fs::read_dir(&root).expect("root").count(),
+        0,
+        "preview wrote files"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -105,7 +117,14 @@ fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
     let value = json(&output);
     assert_eq!(value["status"], "written", "{value}");
     assert_eq!(value["counts"]["implemented"], 8, "{value}");
-    assert_eq!(value["receipt"]["applied"].as_array().expect("applied").len(), 1, "{value}");
+    assert_eq!(
+        value["receipt"]["applied"]
+            .as_array()
+            .expect("applied")
+            .len(),
+        1,
+        "{value}"
+    );
     assert!(
         value["receipt"]["files"]
             .as_array()
@@ -119,9 +138,11 @@ fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
             .as_array()
             .expect("oracle")
             .iter()
-            .any(|line| line
-                .as_str()
-                .is_some_and(|line| line.contains("passed") && line.contains("cargo test --quiet"))),
+            .any(|line| {
+                line.as_str().is_some_and(|line| {
+                    line.contains("passed") && line.contains("cargo test --quiet")
+                })
+            }),
         "{value}"
     );
     assert!(root.join("Cargo.toml").is_file());
@@ -135,7 +156,10 @@ fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
     assert!(again.status.success());
     let value = json(&again);
     assert_eq!(value["status"], "no_changes", "{value}");
-    assert!(value["changes"].as_array().expect("changes").is_empty(), "{value}");
+    assert!(
+        value["changes"].as_array().expect("changes").is_empty(),
+        "{value}"
+    );
     assert!(value["receipt"].is_null(), "{value}");
     let _ = fs::remove_dir_all(&root);
 }
@@ -143,12 +167,23 @@ fn generate_write_applies_through_the_gate_and_then_reports_no_changes() {
 #[test]
 fn generate_clarifies_an_ambiguous_prompt_and_refuses_no_input() {
     let root = scratch("clarify");
-    let output = run(&root, &["generate", "--prompt", "build me a game", "--json"]);
+    let output = run(
+        &root,
+        &["generate", "--prompt", "build me a game", "--json"],
+    );
     assert!(!output.status.success(), "ambiguous prompt must clarify");
     let value = json(&output);
     assert_eq!(value["status"], "clarify", "{value}");
-    assert!(value["clarify"].as_str().is_some_and(|text| !text.is_empty()), "{value}");
-    assert!(value["changes"].as_array().expect("changes").is_empty(), "{value}");
+    assert!(
+        value["clarify"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "{value}"
+    );
+    assert!(
+        value["changes"].as_array().expect("changes").is_empty(),
+        "{value}"
+    );
     assert!(value["receipt"].is_null(), "{value}");
     assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
 
@@ -180,16 +215,25 @@ fn generate_explicit_prompt_previews_and_existing_targets_refuse_overwrite() {
     );
     let value = json(&output);
     assert_eq!(value["status"], "preview", "{value}");
-    assert_eq!(value["changes"].as_array().expect("changes").len(), 1, "{value}");
+    assert_eq!(
+        value["changes"].as_array().expect("changes").len(),
+        1,
+        "{value}"
+    );
     assert_eq!(value["changes"][0]["kind"], "generate", "{value}");
     assert_eq!(fs::read_dir(&root).expect("root").count(), 0);
     let _ = fs::remove_dir_all(&root);
 
     let existing = scratch("conflict");
-    let manifest = "[package]\nname = \"existing\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
+    let manifest =
+        "[package]\nname = \"existing\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
     fs::write(existing.join("Cargo.toml"), manifest).expect("manifest");
     fs::create_dir_all(existing.join("src")).expect("src");
-    fs::write(existing.join("src/lib.rs"), "pub fn kept() -> i32 {\n    1\n}\n").expect("lib");
+    fs::write(
+        existing.join("src/lib.rs"),
+        "pub fn kept() -> i32 {\n    1\n}\n",
+    )
+    .expect("lib");
     let output = Command::new(binary())
         .args(["generate", prompt, "--write", "--root"])
         .arg(&existing)
@@ -204,10 +248,15 @@ fn generate_explicit_prompt_previews_and_existing_targets_refuse_overwrite() {
             .as_array()
             .expect("refusals")
             .iter()
-            .any(|reason| reason.as_str().is_some_and(|reason| reason.contains("already exists"))),
+            .any(|reason| reason
+                .as_str()
+                .is_some_and(|reason| reason.contains("already exists"))),
         "{value}"
     );
-    assert_eq!(fs::read_to_string(existing.join("Cargo.toml")).expect("manifest"), manifest);
+    assert_eq!(
+        fs::read_to_string(existing.join("Cargo.toml")).expect("manifest"),
+        manifest
+    );
     assert!(!existing.join("src/main.rs").exists());
     assert_eq!(
         fs::read_to_string(existing.join("src/lib.rs")).expect("lib"),
@@ -257,7 +306,9 @@ fn generate_refuses_unsupported_feature_claims_without_writing() {
                 .as_array()
                 .expect("refusals")
                 .iter()
-                .any(|reason| reason.as_str().is_some_and(|reason| reason.contains(needle))),
+                .any(|reason| reason
+                    .as_str()
+                    .is_some_and(|reason| reason.contains(needle))),
             "{name}: {value}"
         );
         assert!(value["receipt"].is_null(), "{name}: {value}");
@@ -307,7 +358,11 @@ fn generate_writes_application_feature_with_acceptance_test_plan() {
             .any(|row| row["sentence"] == "the route returns hello"),
         "{value}"
     );
-    assert!(value["test_report_path"].as_str().is_some_and(|path| Path::new(path).is_file()));
+    assert!(
+        value["test_report_path"]
+            .as_str()
+            .is_some_and(|path| Path::new(path).is_file())
+    );
     assert!(out.join("src/main.rs").is_file());
     let _ = fs::remove_dir_all(&root);
 }
@@ -339,7 +394,10 @@ fn generate_gap_looks_up_missing_concepts_in_the_global_library() {
         .env("RHEO_TEXT_DIR", scratch.join("text"))
         .output()
         .expect("rheo generate");
-    assert!(!output.status.success(), "pong still refuses without a motion law");
+    assert!(
+        !output.status.success(),
+        "pong still refuses without a motion law"
+    );
     let value = json(&output);
     assert_eq!(value["status"], "refused", "{value}");
     let feature = &value["features"][0];
@@ -397,7 +455,11 @@ fn generate_sqlite_cli_writes_a_test_report_and_replays_from_receipt() {
     assert!(output.status.success(), "stderr: {stderr}");
     let value = json(&output);
     assert_eq!(value["status"], "written", "{value}");
-    assert_eq!(value["test_plan"]["cases"].as_array().expect("cases").len(), 4, "{value}");
+    assert_eq!(
+        value["test_plan"]["cases"].as_array().expect("cases").len(),
+        4,
+        "{value}"
+    );
     assert_eq!(value["test_report"]["outcome"], "matched", "{value}");
     assert_eq!(value["test_report"]["summary"]["matched"], 4, "{value}");
     let report_path = value["test_report_path"].as_str().expect("report path");

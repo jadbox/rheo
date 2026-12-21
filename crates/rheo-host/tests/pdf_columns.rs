@@ -35,9 +35,8 @@ fn columns_reconstruct_a_two_column_page_and_fall_back_when_sparse() {
 
     // Page 1: a running head over two columns. Left column x≈15..160,
     // folio in the gutter, right column x≈215..385, page width 400.
-    let mut bbox = String::from(
-        "<html><body>\n<page width=\"400.000000\" height=\"700.000000\">\n",
-    );
+    let mut bbox =
+        String::from("<html><body>\n<page width=\"400.000000\" height=\"700.000000\">\n");
     for (x_min, y_min, x_max, text) in [
         (20.0, 10.0, 90.0, "HYPERPLASTIC"),
         (170.0, 12.0, 195.0, "474"),
@@ -106,11 +105,19 @@ fn columns_reconstruct_a_two_column_page_and_fall_back_when_sparse() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.first(), Some(&"=== page 1 ==="), "{text}");
     // The running head bands at the top as one line.
-    assert_eq!(lines.get(1), Some(&"HYPERPLASTIC 474 HYPERTROPHY"), "{text}");
+    assert_eq!(
+        lines.get(1),
+        Some(&"HYPERPLASTIC 474 HYPERTROPHY"),
+        "{text}"
+    );
     // The left column reads fully before the right column starts.
-    let left = text.find("hyperten'sion [G. hyper, over,").expect("left entry");
+    let left = text
+        .find("hyperten'sion [G. hyper, over,")
+        .expect("left entry");
     let left_end = text.find("stretch.] Supertension.").expect("left end");
-    let right = text.find("Marked by increased blood-").expect("right entry");
+    let right = text
+        .find("Marked by increased blood-")
+        .expect("right entry");
     assert!(left < left_end && left_end < right, "{text}");
     assert!(text.contains("pressure. According"), "{text}");
     // The sparse page falls back to plain text verbatim.

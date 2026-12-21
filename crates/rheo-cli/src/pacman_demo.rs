@@ -32,10 +32,7 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "--out" => {
-                out = PathBuf::from(
-                    args.get(index + 1)
-                        .ok_or("--out requires a directory")?,
-                );
+                out = PathBuf::from(args.get(index + 1).ok_or("--out requires a directory")?);
                 index += 2;
             }
             "--model-dir" => {
@@ -169,13 +166,17 @@ fn run_demo(out: &Path, explicit_model: Option<&Path>) -> Result<Value, String> 
             "expected": replay.expected,
         })
     });
-    let model_files: Vec<Value> = ["shape-model.rheom", "domain-model.rheom", "structural-model.rheom"]
-        .iter()
-        .filter_map(|name| {
-            let path = model_dir.join(name);
-            path.is_file().then(|| file_json(&path))
-        })
-        .collect();
+    let model_files: Vec<Value> = [
+        "shape-model.rheom",
+        "domain-model.rheom",
+        "structural-model.rheom",
+    ]
+    .iter()
+    .filter_map(|name| {
+        let path = model_dir.join(name);
+        path.is_file().then(|| file_json(&path))
+    })
+    .collect();
     Ok(json!({
         "schema": "pacman-demo/v1",
         "prompt": prompt,
@@ -236,16 +237,23 @@ fn summary_line(report: &Value) -> String {
         report["tests"]["cases"],
         report["mutants"]["killed"],
         report["mutants"]["total"],
-        report["plan"]["learned"].as_array().map(Vec::len).unwrap_or(0),
+        report["plan"]["learned"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0),
         report["model"]["model_id"].as_str().unwrap_or("unknown"),
         report["tests"]["report_digest"].as_str().unwrap_or("")
     )
 }
 
 fn prepare_model_dir(candidate: &Path, target: &Path) -> Result<PathBuf, String> {
-    if ["shape-model.rheom", "domain-model.rheom", "structural-model.rheom"]
-        .iter()
-        .any(|name| candidate.join(name).is_file())
+    if [
+        "shape-model.rheom",
+        "domain-model.rheom",
+        "structural-model.rheom",
+    ]
+    .iter()
+    .any(|name| candidate.join(name).is_file())
     {
         return Ok(candidate.to_path_buf());
     }
@@ -255,9 +263,8 @@ fn prepare_model_dir(candidate: &Path, target: &Path) -> Result<PathBuf, String>
         let json = candidate.join(format!("{name}.json"));
         if json.is_file() {
             let destination = target.join(format!("{name}.rheom"));
-            fs::copy(&json, &destination).map_err(|error| {
-                format!("copy model fixture {}: {error}", json.display())
-            })?;
+            fs::copy(&json, &destination)
+                .map_err(|error| format!("copy model fixture {}: {error}", json.display()))?;
             copied = true;
         }
     }
@@ -327,8 +334,18 @@ fn rasterize_first_frame(frames: &Path, png: &Path) -> Result<PathBuf, String> {
     svgs.sort();
     let svg = svgs.first().ok_or("no SVG frame was rendered")?;
     for (program, args) in [
-        ("rsvg-convert", vec!["-o".to_string(), png.display().to_string(), svg.display().to_string()]),
-        ("convert", vec![svg.display().to_string(), png.display().to_string()]),
+        (
+            "rsvg-convert",
+            vec![
+                "-o".to_string(),
+                png.display().to_string(),
+                svg.display().to_string(),
+            ],
+        ),
+        (
+            "convert",
+            vec![svg.display().to_string(), png.display().to_string()],
+        ),
     ] {
         let available = Command::new("sh")
             .arg("-c")
@@ -405,8 +422,18 @@ fn encode_video(frames: &Path, video: &Path) -> Result<PathBuf, String> {
 
 fn rasterize_first_frame_single(svg: &Path, png: &Path) -> Result<(), String> {
     for (program, args) in [
-        ("rsvg-convert", vec!["-o".to_string(), png.display().to_string(), svg.display().to_string()]),
-        ("convert", vec![svg.display().to_string(), png.display().to_string()]),
+        (
+            "rsvg-convert",
+            vec![
+                "-o".to_string(),
+                png.display().to_string(),
+                svg.display().to_string(),
+            ],
+        ),
+        (
+            "convert",
+            vec![svg.display().to_string(), png.display().to_string()],
+        ),
     ] {
         let status = Command::new(program).args(&args).status();
         if status.is_ok_and(|status| status.success()) && png.is_file() {

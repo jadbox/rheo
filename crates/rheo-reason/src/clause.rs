@@ -230,8 +230,20 @@ fn is_test(line: &str) -> bool {
         return true;
     }
     const TESTS: [&str; 14] = [
-        "==", "!=", "<=", ">=", " > ", " < ", "matches!", "contains", "starts_with",
-        "ends_with", "is_some", "is_none", "is_empty", "return None",
+        "==",
+        "!=",
+        "<=",
+        ">=",
+        " > ",
+        " < ",
+        "matches!",
+        "contains",
+        "starts_with",
+        "ends_with",
+        "is_some",
+        "is_none",
+        "is_empty",
+        "return None",
     ];
     TESTS.iter().any(|token| line.contains(token))
 }
@@ -275,13 +287,22 @@ pub fn schema_of(condition: &str) -> Option<Schema> {
     let negated = negated_surface(&lower);
     if has("has one") || has("has any") || has("has entries") || has("has a value") {
         // `not has entries` states emptiness, not non-emptiness.
-        return Some(if negated { Schema::Absence } else { Schema::NonEmpty });
+        return Some(if negated {
+            Schema::Absence
+        } else {
+            Schema::NonEmpty
+        });
     }
-    let absence_cue = has("silent") || has("missing") || has("absent") || has("empty") || has("not found");
+    let absence_cue =
+        has("silent") || has("missing") || has("absent") || has("empty") || has("not found");
     if absence_cue {
         // Negating an absence states a presence: `not missing` and
         // `not silent` are the value being there.
-        return Some(if negated { Schema::Presence } else { Schema::Absence });
+        return Some(if negated {
+            Schema::Presence
+        } else {
+            Schema::Absence
+        });
     }
     if negated {
         return Some(Schema::Absence);
@@ -316,7 +337,9 @@ pub fn schema_grounded(schema: Schema, line: &str) -> bool {
         || lower.contains("not empty");
     match schema {
         Schema::Presence => presence && !absence,
-        Schema::Absence => absence && !((lower.contains('!') && lower.contains("is_empty")) || non_empty),
+        Schema::Absence => {
+            absence && !((lower.contains('!') && lower.contains("is_empty")) || non_empty)
+        }
         Schema::NonEmpty => non_empty,
     }
 }
@@ -352,9 +375,18 @@ fn base_verb(word: &str) -> String {
 pub fn outcome_verb(condition: &str) -> Option<String> {
     let lower = condition.to_ascii_lowercase();
     const CUES: [&str; 12] = [
-        "is rebuilt", "is attempted", "is written", "is applied", "is retried",
-        "is refused", "is re-derived", "is rederived", "is merged", "is dropped",
-        "fails", "disagree",
+        "is rebuilt",
+        "is attempted",
+        "is written",
+        "is applied",
+        "is retried",
+        "is refused",
+        "is re-derived",
+        "is rederived",
+        "is merged",
+        "is dropped",
+        "fails",
+        "disagree",
     ];
     for cue in CUES {
         if let Some(at) = lower.find(cue) {
@@ -391,11 +423,7 @@ pub fn effect_grounded(doc: &Clause, lines: &[&str]) -> bool {
 /// caller's guard, the callee's roles, or the fn's own. One law over the
 /// whole inquiry; the caller supplies the edge sets.
 /// Returns `true` when `!binding_lines_with(doc, edge_lines, pack).is_empty()`.
-pub fn grounded_by_any(
-    doc: &Clause,
-    edge_lines: &[&str],
-    pack: &TermPack,
-) -> bool {
+pub fn grounded_by_any(doc: &Clause, edge_lines: &[&str], pack: &TermPack) -> bool {
     let schema = schema_of(&format!("{} {}", doc.subject, doc.predicate));
     if let Some(schema) = schema {
         // A schema must be about the *same* binding: `the cache is present`
@@ -501,11 +529,13 @@ pub fn binding_lines_with(doc: &Clause, lines: &[&str], pack: &TermPack) -> Vec<
                 || (body.role == Role::Refusal && doc.stance == Stance::Denied)
                 || (body.role == Role::Guard && doc.stance == Stance::Affirmed);
             let tested = tested_identifiers(line);
-            let shared = identifiers.iter().filter(|word| tested.contains(*word)).count();
+            let shared = identifiers
+                .iter()
+                .filter(|word| tested.contains(*word))
+                .count();
             stance_ok
                 && (shared >= 2
-                    || (shared == 1
-                        && schema.is_some_and(|schema| schema_grounded(schema, line))))
+                    || (shared == 1 && schema.is_some_and(|schema| schema_grounded(schema, line))))
         })
         .map(|(index, _)| index)
         .collect()
@@ -563,24 +593,47 @@ mod tests {
     fn a_paraphrase_schema_meets_the_same_form_in_code() {
         let present = from_condition("the cache is present");
         assert_eq!(schema_of("the cache is present"), Some(Schema::Presence));
-        assert!(grounded_by_any(&present, &["if cache.is_some() {"], &TermPack::default()));
+        assert!(grounded_by_any(
+            &present,
+            &["if cache.is_some() {"],
+            &TermPack::default()
+        ));
         let silent = from_condition("the ledger is silent");
         assert_eq!(schema_of("the ledger is silent"), Some(Schema::Absence));
-        assert!(grounded_by_any(&silent, &["if ledger.is_none() {"], &TermPack::default()));
+        assert!(grounded_by_any(
+            &silent,
+            &["if ledger.is_none() {"],
+            &TermPack::default()
+        ));
         let has_one = from_condition("the titles has one");
         assert_eq!(schema_of("the title has one"), Some(Schema::NonEmpty));
-        assert!(grounded_by_any(&has_one, &["if !titles.is_empty() {"], &TermPack::default()));
+        assert!(grounded_by_any(
+            &has_one,
+            &["if !titles.is_empty() {"],
+            &TermPack::default()
+        ));
         // Mutants: the negation flips the schema, and an effect is not a test.
         let negated = from_condition("the cache is not present");
         assert_eq!(schema_of("the cache is not present"), Some(Schema::Absence));
-        assert!(!grounded_by_any(&negated, &["if cache.is_some() {"], &TermPack::default()));
-        assert!(!grounded_by_any(&present, &["cache.insert(value);"], &TermPack::default()));
+        assert!(!grounded_by_any(
+            &negated,
+            &["if cache.is_some() {"],
+            &TermPack::default()
+        ));
+        assert!(!grounded_by_any(
+            &present,
+            &["cache.insert(value);"],
+            &TermPack::default()
+        ));
     }
 
     #[test]
     fn an_outcome_claim_grounds_against_the_effect_that_performs_it() {
         let doc = from_condition("the ledger is rebuilt");
-        assert_eq!(outcome_verb("the ledger is rebuilt").as_deref(), Some("rebuild"));
+        assert_eq!(
+            outcome_verb("the ledger is rebuilt").as_deref(),
+            Some("rebuild")
+        );
         let lines = ["ledger::rebuild(path)?;"];
         assert!(grounded_by_any(&doc, &lines, &TermPack::default()));
         // A test line is not the effect, and a negation is not the outcome.
@@ -603,10 +656,17 @@ mod tests {
         // schema, so it refuses — the stricter law, stated here.
         let one = from_condition("one row is supported");
         let lines = ["if support.iter().any(|supported| *supported) {"];
-        assert!(binding_lines(&one, &lines).is_empty(), "one identifier alone is a coincidence");
+        assert!(
+            binding_lines(&one, &lines).is_empty(),
+            "one identifier alone is a coincidence"
+        );
         let two = from_condition("the support column is supported");
         let lines = ["if support.iter().any(|supported| *supported) && column.len() > 0 {"];
-        assert_eq!(binding_lines(&two, &lines), vec![0], "two shared stems bind");
+        assert_eq!(
+            binding_lines(&two, &lines),
+            vec![0],
+            "two shared stems bind"
+        );
     }
 
     #[test]
@@ -628,7 +688,10 @@ mod tests {
         // `spec`, giving the second part that binds.
         let doc = from_condition("the sentence names a source kind but not its document");
         let lines = ["matches!(self, SourceSpec::Pages { path: None, .. })"];
-        assert!(binding_lines(&doc, &lines).is_empty(), "one part is a coincidence");
+        assert!(
+            binding_lines(&doc, &lines).is_empty(),
+            "one part is a coincidence"
+        );
         let pack = TermPack::workspace();
         assert_eq!(binding_lines_with(&doc, &lines, &pack), vec![0]);
         let swapped = from_condition("the sentence names a ledger kind");
@@ -639,6 +702,9 @@ mod tests {
     fn a_subject_swap_dies() {
         let swapped = from_condition("the ledger is provided");
         let guard = from_body_line("if sources.is_some() {");
-        assert!(!corresponds(&swapped, &guard), "a shared identifier is required");
+        assert!(
+            !corresponds(&swapped, &guard),
+            "a shared identifier is required"
+        );
     }
 }

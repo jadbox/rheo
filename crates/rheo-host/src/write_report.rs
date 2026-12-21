@@ -213,22 +213,25 @@ fn attach_suite_time(mut oracle: Value, value: &Value) -> Value {
 
 fn oracle_from(receipt: &Value) -> Value {
     if receipt.get("semantics").and_then(Value::as_str) == Some("diff/v1") {
-        return attach_suite_time(json!({
-            "kind": "diff",
-            "test": receipt.get("test"),
-            "tests": receipt.get("tests"),
-            "test_source": receipt.get("test_source"),
-            "red": receipt.get("red"),
-            "outcome": receipt.get("worktree_witness").and_then(|w| w.get("outcome")),
-            "red_before": receipt.get("worktree_witness").and_then(|w| w.get("red_before")),
-            "red_compile": receipt.get("worktree_witness").and_then(|w| w.get("red_compile")),
-            "coverage": receipt.get("coverage"),
-            "content_witness": receipt.get("content_witness"),
-            "partial": receipt.get("partial"),
-            "unchecked": receipt.get("unchecked"),
-            "production_unchanged": receipt.get("production_unchanged"),
-            "suite_cancelled": receipt.get("suite_cancelled"),
-        }), receipt);
+        return attach_suite_time(
+            json!({
+                "kind": "diff",
+                "test": receipt.get("test"),
+                "tests": receipt.get("tests"),
+                "test_source": receipt.get("test_source"),
+                "red": receipt.get("red"),
+                "outcome": receipt.get("worktree_witness").and_then(|w| w.get("outcome")),
+                "red_before": receipt.get("worktree_witness").and_then(|w| w.get("red_before")),
+                "red_compile": receipt.get("worktree_witness").and_then(|w| w.get("red_compile")),
+                "coverage": receipt.get("coverage"),
+                "content_witness": receipt.get("content_witness"),
+                "partial": receipt.get("partial"),
+                "unchecked": receipt.get("unchecked"),
+                "production_unchanged": receipt.get("production_unchanged"),
+                "suite_cancelled": receipt.get("suite_cancelled"),
+            }),
+            receipt,
+        );
     }
     if let Some(witness) = receipt
         .get("worktree_witness")
@@ -240,36 +243,42 @@ fn oracle_from(receipt: &Value) -> Value {
             .unwrap_or("")
             .trim()
             .to_string();
-        return attach_suite_time(json!({
-            "kind": "code",
+        return attach_suite_time(
+            json!({
+                "kind": "code",
+                "test": receipt.get("test"),
+                "test_source": receipt.get("test_source"),
+                "resolution": receipt.get("oracle"),
+                "tree": receipt.get("tree"),
+                "red": receipt.get("red"),
+                "red_before": witness.get("red_before"),
+                "red_compile": witness.get("red_compile"),
+                "outcome": witness.get("outcome"),
+                "after_failures": witness.get("after_failures"),
+                "suite_cancelled": receipt.get("suite_cancelled"),
+                "red_stderr": red_stderr,
+                "coverage": receipt.get("coverage"),
+                "content_witness": receipt.get("content_witness"),
+                "new_surface": receipt.get("red_new_surface"),
+            }),
+            receipt,
+        );
+    }
+    attach_suite_time(
+        json!({
+            "kind": receipt.get("kind").and_then(Value::as_str).unwrap_or("content"),
             "test": receipt.get("test"),
             "test_source": receipt.get("test_source"),
-            "resolution": receipt.get("oracle"),
-            "tree": receipt.get("tree"),
-            "red": receipt.get("red"),
-            "red_before": witness.get("red_before"),
-            "red_compile": witness.get("red_compile"),
-            "outcome": witness.get("outcome"),
-            "after_failures": witness.get("after_failures"),
+            "oracle": receipt.get("oracle"),
+            "goal_check": receipt.get("goal_check"),
+            "claims": receipt.get("claims"),
+            "library_comparison": receipt.get("library_comparison"),
+            "shape": receipt.get("shape"),
             "suite_cancelled": receipt.get("suite_cancelled"),
-            "red_stderr": red_stderr,
-            "coverage": receipt.get("coverage"),
-            "content_witness": receipt.get("content_witness"),
-            "new_surface": receipt.get("red_new_surface"),
-        }), receipt);
-    }
-    attach_suite_time(json!({
-        "kind": receipt.get("kind").and_then(Value::as_str).unwrap_or("content"),
-        "test": receipt.get("test"),
-        "test_source": receipt.get("test_source"),
-        "oracle": receipt.get("oracle"),
-        "goal_check": receipt.get("goal_check"),
-        "claims": receipt.get("claims"),
-        "library_comparison": receipt.get("library_comparison"),
-        "shape": receipt.get("shape"),
-        "suite_cancelled": receipt.get("suite_cancelled"),
-        "witness": receipt.get("witness"),
-    }), receipt)
+            "witness": receipt.get("witness"),
+        }),
+        receipt,
+    )
 }
 
 fn warning_rows(value: &Value) -> Vec<Value> {
@@ -317,7 +326,9 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             .map(|reasons| {
                 reasons
                     .iter()
-                    .filter_map(|(name, count)| count.as_u64().map(|count| format!("{name} {count}")))
+                    .filter_map(|(name, count)| {
+                        count.as_u64().map(|count| format!("{name} {count}"))
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
             })
@@ -344,7 +355,10 @@ fn warning_rows(value: &Value) -> Vec<Value> {
             .unwrap_or(0)
             > 0
     {
-        let unknown = comparison.get("unknown").and_then(Value::as_u64).unwrap_or(0);
+        let unknown = comparison
+            .get("unknown")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         rows.push(json!({
             "code": "library_unknown",
             "count": unknown,
@@ -674,7 +688,10 @@ fn insert_impact_file(files: &mut std::collections::BTreeSet<String>, file: &str
         return;
     }
     let suffix = format!("/{file}");
-    if files.iter().any(|seen| seen == file || seen.ends_with(&suffix)) {
+    if files
+        .iter()
+        .any(|seen| seen == file || seen.ends_with(&suffix))
+    {
         return;
     }
     let replacements: Vec<String> = files
@@ -945,7 +962,9 @@ fn preview_change_impact(preview: &Value) -> Vec<Value> {
             let start = unit.get("line_start").and_then(Value::as_u64).unwrap_or(0) as usize;
             let end = unit.get("line_end").and_then(Value::as_u64).unwrap_or(0) as usize;
             let definition = (start > 0 && end >= start).then_some((start, end));
-            out.push(crate::insight::impact_for_symbol(root, file, name, definition));
+            out.push(crate::insight::impact_for_symbol(
+                root, file, name, definition,
+            ));
         }
     } else if let (Some(file), Some(function)) = (
         preview.get("file").and_then(Value::as_str),
@@ -1108,7 +1127,10 @@ fn append_write_tips(content: String, report: &Value) -> String {
 fn append_report_text(content: String, report: &Value) -> String {
     let mut lines = Vec::new();
     if let Some(oracle) = report.get("oracle") {
-        let kind = oracle.get("kind").and_then(Value::as_str).unwrap_or("oracle");
+        let kind = oracle
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("oracle");
         let mut parts = vec![format!("kind={kind}")];
         if oracle.get("planned").and_then(Value::as_bool) == Some(true) {
             parts.push("planned=true".to_string());
@@ -1551,9 +1573,9 @@ mod tests {
         let warnings = report["warnings"].as_array().expect("warnings");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
-            warnings[0]["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("2 skipped") && message.contains("heading 1")),
+            warnings[0]["message"].as_str().is_some_and(
+                |message| message.contains("2 skipped") && message.contains("heading 1")
+            ),
             "{warnings:?}"
         );
         let next = report["next"].as_array().expect("next");
@@ -1579,7 +1601,10 @@ mod tests {
         let accepted = report["accepted"]["reason"]
             .as_str()
             .expect("accepted reason");
-        assert!(accepted.contains("unittest discover -s py-app"), "{accepted}");
+        assert!(
+            accepted.contains("unittest discover -s py-app"),
+            "{accepted}"
+        );
         assert!(accepted.contains("(with fallback)"), "{accepted}");
         assert!(!accepted.contains("long fallback"), "{accepted}");
         assert!(accepted.len() < 260, "{accepted}");

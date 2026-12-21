@@ -24,7 +24,9 @@ fn clause_table_ceiling() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        for name in rheo_code::code_reader::function_names(rheo_code::code_reader::Language::Rust, &text) {
+        for name in
+            rheo_code::code_reader::function_names(rheo_code::code_reader::Language::Rust, &text)
+        {
             if bodies >= 400 {
                 break 'files;
             }

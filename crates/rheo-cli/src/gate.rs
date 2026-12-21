@@ -22,10 +22,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "--root" => {
                 index += 1;
-                root = PathBuf::from(
-                    args.get(index)
-                        .ok_or("gate: `--root` needs a directory")?,
-                );
+                root = PathBuf::from(args.get(index).ok_or("gate: `--root` needs a directory")?);
             }
             "--base" => {
                 index += 1;
@@ -72,8 +69,12 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
                 println!(
                     "usage: rheo gate [--root DIR] [--base REV] [--test CMD] [--diff PATCH|-] [--plan RECEIPT] [--receipt RECEIPT] [--json]"
                 );
-                println!("  read-only: run the suite, revert the production, report witnessed/weak/compile");
-                println!("  --plan accepts a verified applied change-plan/v1 receipt as the witness");
+                println!(
+                    "  read-only: run the suite, revert the production, report witnessed/weak/compile"
+                );
+                println!(
+                    "  --plan accepts a verified applied change-plan/v1 receipt as the witness"
+                );
                 println!("  --receipt verifies a persisted receipt or plan against current files");
                 return Ok(ExitCode::SUCCESS);
             }
@@ -141,9 +142,7 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
                 std::path::Path::new(&plan_path),
             )?;
         } else {
-            println!(
-                "gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)"
-            );
+            println!("gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)");
         }
         return Ok(ExitCode::SUCCESS);
     }

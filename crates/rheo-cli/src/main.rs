@@ -26,9 +26,9 @@ mod demo;
 mod diff;
 mod diff_receipt;
 mod docs;
-mod edit_gate;
 mod doctor;
 mod domain_answer;
+mod edit_gate;
 mod feature_review;
 mod fix;
 mod gate;
@@ -113,14 +113,18 @@ fn main() -> ExitCode {
         if !message.is_empty() {
             eprintln!("rheo: {message}");
         }
-        rheo_host::trace::log(
-            "cli",
-            method,
-            &params,
-            if error { &message } else { "" },
-            error,
-            started.elapsed().as_millis(),
-        );
+        // Individual MCP tool calls are already logged with per-request latency;
+        // omit clean `rheo mcp serve` lifetime rows so they do not skew `ms`.
+        if !(method == "mcp" && !error) {
+            rheo_host::trace::log(
+                "cli",
+                method,
+                &params,
+                if error { &message } else { "" },
+                error,
+                started.elapsed().as_millis(),
+            );
+        }
         return code;
     }
     let (result, out_path, err_path) = capture_cli_fds(run);

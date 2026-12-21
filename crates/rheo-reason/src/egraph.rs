@@ -126,15 +126,27 @@ impl FusionGuards {
 /// One recorded equality. `a` and `b` are the node ids the step joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    Congruence { op: String, args: Vec<usize> },
-    Rewrite { rule: String, guards: Guards },
-    IdentityMap { pure_source: bool },
+    Congruence {
+        op: String,
+        args: Vec<usize>,
+    },
+    Rewrite {
+        rule: String,
+        guards: Guards,
+    },
+    IdentityMap {
+        pure_source: bool,
+    },
     /// Two folds over one source are one fused traversal. The proof joins
     /// `pair(fold a, fold b)` with `fused(base, fold a, fold b)`.
-    Fusion { guards: FusionGuards },
+    Fusion {
+        guards: FusionGuards,
+    },
     /// A count ignores its map: `count(map(xs, x, value))` is
     /// `count(xs)` when the map is pure.
-    CountMap { pure_map: bool },
+    CountMap {
+        pure_map: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -196,12 +208,8 @@ impl EGraph {
                     None,
                 )
             }
-            CoreNode::Atom(Atom::Place(name)) => {
-                self.intern(ENode::Leaf(format!("${name}")), None)
-            }
-            CoreNode::Atom(Atom::Var(name)) => {
-                self.intern(ENode::Leaf(format!("?{name}")), None)
-            }
+            CoreNode::Atom(Atom::Place(name)) => self.intern(ENode::Leaf(format!("${name}")), None),
+            CoreNode::Atom(Atom::Var(name)) => self.intern(ENode::Leaf(format!("?{name}")), None),
             CoreNode::Atom(Atom::Lit(text)) => self.intern(ENode::Leaf(text.clone()), None),
             CoreNode::Let { name, value, body } => {
                 let value = self.add(value);
@@ -218,11 +226,7 @@ impl EGraph {
             CoreNode::Fold(fold) => {
                 let init = fold.init.as_deref().map(|init| self.add(init));
                 let source = self.add(&fold.source);
-                let params = fold
-                    .params
-                    .iter()
-                    .map(|param| self.add(param))
-                    .collect();
+                let params = fold.params.iter().map(|param| self.add(param)).collect();
                 let guard = fold.guard.as_deref().map(|guard| self.add(guard));
                 self.intern(
                     ENode::Fold {
@@ -307,9 +311,7 @@ impl EGraph {
                 params: params.iter().map(|param| self.find(*param)).collect(),
                 guard: guard.map(|guard| self.find(guard)),
             },
-            ENode::Seq(items) => {
-                ENode::Seq(items.iter().map(|item| self.find(*item)).collect())
-            }
+            ENode::Seq(items) => ENode::Seq(items.iter().map(|item| self.find(*item)).collect()),
         }
     }
 
@@ -458,7 +460,9 @@ impl EGraph {
             ENode::App { op, args } if op == FUSED && args.len() >= 3 => {
                 let mut steps = args[1..].iter().map(|arg| self.fold_step(*arg));
                 let first = steps.next()??;
-                steps.all(|step| step.as_deref() == Some(first.as_str())).then_some(first)
+                steps
+                    .all(|step| step.as_deref() == Some(first.as_str()))
+                    .then_some(first)
             }
             _ => None,
         }
@@ -469,9 +473,7 @@ impl EGraph {
     fn components(&self, id: usize) -> Option<Vec<usize>> {
         match &self.nodes[id] {
             ENode::Fold { .. } => Some(vec![id]),
-            ENode::App { op, args } if op == FUSED && args.len() >= 3 => {
-                Some(args[1..].to_vec())
-            }
+            ENode::App { op, args } if op == FUSED && args.len() >= 3 => Some(args[1..].to_vec()),
             _ => None,
         }
     }
@@ -515,8 +517,7 @@ impl EGraph {
             if op != "pair" || args.len() != 2 || args[0] == args[1] {
                 continue;
             }
-            let (Some(left), Some(right)) =
-                (self.component(args[0]), self.component(args[1]))
+            let (Some(left), Some(right)) = (self.component(args[0]), self.component(args[1]))
             else {
                 continue;
             };
@@ -592,7 +593,11 @@ impl EGraph {
                 continue;
             }
             let (base, transform) = (source_args[0], source_args[1]);
-            let ENode::App { op: map_op, args: map } = self.nodes[transform].clone() else {
+            let ENode::App {
+                op: map_op,
+                args: map,
+            } = self.nodes[transform].clone()
+            else {
                 continue;
             };
             if map_op != "map" || map.len() != 3 || self.find(map[0]) != self.find(base) {
@@ -757,8 +762,7 @@ impl EGraph {
                     if self.fold_step(a) != self.fold_step(b) {
                         return Err("a fusion's steps differ".to_string());
                     }
-                    let (Some(mut expected), Some(tail)) =
-                        (self.components(a), self.components(b))
+                    let (Some(mut expected), Some(tail)) = (self.components(a), self.components(b))
                     else {
                         return Err("a fusion's component is shapeless".to_string());
                     };
@@ -812,7 +816,11 @@ impl EGraph {
                     if source_op != "source" || source_args.len() != 2 {
                         return Err("a count-map's source is not a source".to_string());
                     }
-                    let ENode::App { op: map_op, args: map } = &self.nodes[source_args[1]] else {
+                    let ENode::App {
+                        op: map_op,
+                        args: map,
+                    } = &self.nodes[source_args[1]]
+                    else {
                         return Err("a count-map's transform is not a map".to_string());
                     };
                     if map_op != "map" || map.len() != 3 {
@@ -839,8 +847,7 @@ impl EGraph {
                 Step::Congruence { op, args } => {
                     let left = &self.nodes[proof.a];
                     let right = &self.nodes[proof.b];
-                    if left.label().as_str() != op.as_str()
-                        || right.label().as_str() != op.as_str()
+                    if left.label().as_str() != op.as_str() || right.label().as_str() != op.as_str()
                     {
                         return Err("a congruence's operator is wrong".to_string());
                     }
@@ -883,8 +890,7 @@ impl EGraph {
     /// The profile of the realization `extract` would choose. The certificate
     /// reports this, not the class's best-case member.
     pub fn extracted_profile(&mut self, root: usize) -> Option<ResourceProfile> {
-        self.best_member_of(root)
-            .map(|best| self.profiles[best])
+        self.best_member_of(root).map(|best| self.profiles[best])
     }
 
     fn best_member_of(&mut self, root: usize) -> Option<usize> {
@@ -1132,8 +1138,7 @@ fn op_profile(op: &str) -> ResourceProfile {
             allocs: Cost::Const,
             extra_space: Cost::Const,
         },
-        "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all"
-        | "fused" => {
+        "map" | "sum" | "product" | "count" | "filter" | "reduce" | "any" | "all" | "fused" => {
             ResourceProfile {
                 passes: 1,
                 comparisons: Cost::Linear,
@@ -1383,7 +1388,6 @@ mod tests {
         assert_ne!(graph.find(source), graph.find(mapped));
     }
 
-
     fn fold(step: &str, source: CoreIR) -> CoreIR {
         CoreIR {
             node: CoreNode::Fold(crate::core_ir::Fold {
@@ -1410,7 +1414,9 @@ mod tests {
             graph.find(r),
             "the fold's source is an e-class, so the folds are congruent"
         );
-        graph.verify(l, r).expect("the fold congruence proof checks");
+        graph
+            .verify(l, r)
+            .expect("the fold congruence proof checks");
     }
 
     #[test]
@@ -1466,7 +1472,6 @@ mod tests {
         graph.verify(l, r).expect("the let congruence checks");
     }
 
-
     #[test]
     fn a_sequence_of_two_folds_costs_two_passes() {
         let mut graph = EGraph::new();
@@ -1483,7 +1488,6 @@ mod tests {
         let one = graph.add(&fold("count", CoreIR::place("xs")));
         assert_eq!(graph.extracted_profile(one).expect("profile").passes, 1);
     }
-
 
     fn filtered_count(collection: &str, predicate: &str) -> CoreIR {
         fold(
@@ -1558,7 +1562,17 @@ mod tests {
             "sum",
             CoreIR::app(
                 "source",
-                vec![CoreIR::place("rows"), CoreIR::app("map", vec![CoreIR::place("rows"), CoreIR::var("row"), CoreIR::lit("*row")])],
+                vec![
+                    CoreIR::place("rows"),
+                    CoreIR::app(
+                        "map",
+                        vec![
+                            CoreIR::place("rows"),
+                            CoreIR::var("row"),
+                            CoreIR::lit("*row"),
+                        ],
+                    ),
+                ],
             ),
         );
         let mut graph = EGraph::new();
@@ -1583,7 +1597,6 @@ mod tests {
         assert_ne!(graph.find(left), graph.find(right));
     }
 
-
     #[test]
     fn a_fused_pair_accepts_the_next_fold() {
         let a = filtered_count("rows", "row.a");
@@ -1600,7 +1613,9 @@ mod tests {
         let right = graph.add(&all);
         assert_eq!(graph.saturate_fusion(fusion(), 8), 2);
         assert_eq!(graph.find(left), graph.find(right));
-        graph.verify(left, right).expect("the chained fusion proof checks");
+        graph
+            .verify(left, right)
+            .expect("the chained fusion proof checks");
         let extracted = graph.extract(left).expect("extract");
         assert!(
             matches!(&extracted.node, CoreNode::App { op, args } if op == "fused" && args.len() == 4),
@@ -1618,14 +1633,10 @@ mod tests {
         let outer = CoreIR::app("pair", vec![inner, c.clone()]);
         let mut graph = EGraph::new();
         let left = graph.add(&outer);
-        let right = graph.add(&CoreIR::app(
-            "fused",
-            vec![CoreIR::place("rows"), a, b, c],
-        ));
+        let right = graph.add(&CoreIR::app("fused", vec![CoreIR::place("rows"), a, b, c]));
         assert_eq!(graph.saturate_fusion(fusion(), 8), 1);
         assert_ne!(graph.find(left), graph.find(right));
     }
-
 
     fn counted(source: CoreIR) -> CoreIR {
         CoreIR {
@@ -1665,7 +1676,9 @@ mod tests {
         let right = graph.add(&bare);
         assert_eq!(graph.saturate(guards(), 8), 1);
         assert_eq!(graph.find(left), graph.find(right));
-        graph.verify(left, right).expect("the count-map proof checks");
+        graph
+            .verify(left, right)
+            .expect("the count-map proof checks");
 
         // An impure map refuses: the map may have a side effect.
         let mut impure = EGraph::new();

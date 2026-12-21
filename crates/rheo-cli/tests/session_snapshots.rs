@@ -123,14 +123,8 @@ fn cli_json_answers_pin_the_same_project_snapshot_and_policy() {
     for (name, args) in cases {
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
         let value = run(&dir, &borrowed);
-        assert_eq!(
-            value["snapshot"], expected_snapshot,
-            "{name}: {value}"
-        );
-        assert_eq!(
-            value["policy_digest"], expected_policy,
-            "{name}: {value}"
-        );
+        assert_eq!(value["snapshot"], expected_snapshot, "{name}: {value}");
+        assert_eq!(value["policy_digest"], expected_policy, "{name}: {value}");
     }
     let _ = fs::remove_dir_all(&dir);
 }

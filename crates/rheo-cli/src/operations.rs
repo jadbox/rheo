@@ -40,6 +40,8 @@ pub(crate) struct ReadArgs {
     pub start_line: Option<usize>,
     pub end_line: Option<usize>,
     pub function: Option<String>,
+    pub meta_only: bool,
+    pub reads: Vec<rheo_host::insight::ReadBatchItem>,
     pub root: Option<String>,
     pub json: bool,
 }
@@ -362,6 +364,14 @@ impl Operation {
                 args_out
             }
             Self::Read(args) => {
+                if !args.reads.is_empty() {
+                    let batch_json = serde_json::to_string(&args.reads).unwrap_or_default();
+                    let mut out = vec!["read".to_string(), "--batch-json".to_string(), batch_json];
+                    if args.json {
+                        out.push("--json".to_string());
+                    }
+                    return out;
+                }
                 let mut out = vec!["read".to_string(), args.path.clone()];
                 if let Some(start) = args.start_line {
                     out.push("--start".to_string());
@@ -374,6 +384,9 @@ impl Operation {
                 if let Some(function) = &args.function {
                     out.push("--function".to_string());
                     out.push(function.clone());
+                }
+                if args.meta_only {
+                    out.push("--meta-only".to_string());
                 }
                 if args.json {
                     out.push("--json".to_string());
@@ -626,11 +639,9 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         "review" | "rheo_review" | "rheo-review" | "code_review" => Some("review"),
         "edit" | "rheo_write" | "rheo-edit" => Some("edit"),
         "optimize" | "rheo_optimize" | "rheo-optimize" => Some("optimize"),
-        "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise"
-        | "rheo-summarize" | "rheo-summarise" => Some("summarize"),
-        "generate_code" | "rheo_generate_code" | "rheo-generate-code" => {
-            Some("generate_code")
-        }
+        "summarize" | "summarise" | "rheo_summarize" | "rheo_summarise" | "rheo-summarize"
+        | "rheo-summarise" => Some("summarize"),
+        "generate_code" | "rheo_generate_code" | "rheo-generate-code" => Some("generate_code"),
         "move" | "rheo_move" | "rheo-move" => Some("move"),
         "inspect_media" | "inspect" | "rheo-inspect-media" => Some("inspect_media"),
         "inspect_image" | "rheo_inspect_image" | "rheo-inspect-image" | "inspect_img"
@@ -722,7 +733,7 @@ fn optional_roles(arguments: &Value) -> Option<String> {
         .filter_map(Value::as_str)
         .map(str::trim)
         .filter(|role| !role.is_empty())
-        .take(4)
+        .take(3)
         .collect();
     (!roles.is_empty()).then(|| roles.join(","))
 }
@@ -794,7 +805,10 @@ fn parse_inspect(
                 format!("`inspect_video` supports .mp4 and .webm; `{path}` is not one")
             });
         }
-        if arguments.get("panels").is_some_and(|value| !value.is_null()) {
+        if arguments
+            .get("panels")
+            .is_some_and(|value| !value.is_null())
+        {
             return Err("`panels` belongs to `inspect_image`, not `inspect_video`".to_string());
         }
         if arguments.get("roles").is_some_and(|value| !value.is_null()) {
@@ -821,9 +835,9 @@ fn parse_inspect(
             ));
         }
     }
-    if paths.len() > 4 {
+    if paths.len() > crate::image::MAX_FRAMES_PER_REQUEST {
         return Err(
-            "Rheo image review accepts at most 4 images per call; pass 2-4 image paths or use one composite image with `panels`"
+            "Rheo image review accepts at most 3 images per call; pass 2-3 image paths or use one single-strip image with `panels` (1, 2x1, 1x2, 3x1, or 1x3)"
                 .to_string(),
         );
     }
@@ -902,8 +916,7 @@ fn parse_edit_op(value: &Value, index: usize) -> Result<EditOp, String> {
         .and_then(Value::as_str)
         .map(str::to_string);
     let create = optional_bool(value, "create");
-    let replace_all =
-        optional_bool(value, "replace_all") || optional_bool(value, "replaceAll");
+    let replace_all = optional_bool(value, "replace_all") || optional_bool(value, "replaceAll");
     if content.is_some() && (old_string.is_some() || new_string.is_some()) {
         return Err(format!(
             "{label}: give `content` or `old_string`+`new_string`, not both"
@@ -1017,13 +1030,13 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
     let raw_symbol = optional_text(arguments, "symbol")
         .map(|symbol| symbol.trim().to_string())
         .filter(|symbol| !symbol.is_empty());
-    let mut path = optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
+    let mut path =
+        optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
     let symbol = match raw_symbol {
         Some(raw) => {
-            if let Some((file, name)) = raw
-                .split_once("::")
-                .filter(|(file, name)| !file.is_empty() && !name.is_empty() && (file.contains('/') || file.contains('.')))
-            {
+            if let Some((file, name)) = raw.split_once("::").filter(|(file, name)| {
+                !file.is_empty() && !name.is_empty() && (file.contains('/') || file.contains('.'))
+            }) {
                 if let Some(given) = &path
                     && given != file
                 {
@@ -1062,10 +1075,14 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
         return Err("`content` is required, or give `old_string` and `new_string` with `path`, or give `edits`".to_string());
     }
     if create && (old_string.is_some() || symbol.is_some()) {
-        return Err("`create` applies to a whole-file write; omit old_string/new_string/symbol".to_string());
+        return Err(
+            "`create` applies to a whole-file write; omit old_string/new_string/symbol".to_string(),
+        );
     }
     if (old_string.is_some() || new_string.is_some() || symbol.is_some()) && base.is_some() {
-        return Err("`base` applies to a patch; omit it for an old/new or symbol replacement".to_string());
+        return Err(
+            "`base` applies to a patch; omit it for an old/new or symbol replacement".to_string(),
+        );
     }
     let red_before = parse_red_before(arguments)?;
     let content = content_arg.unwrap_or_default();
@@ -1161,24 +1178,16 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             root,
             session: optional_text(arguments, "session"),
         }),
-        "read" => Operation::Read(ReadArgs {
-            path: required_text(arguments, "path")
-                .or_else(|_| required_text(arguments, "filePath"))?,
-            start_line: optional_usize(arguments, "start_line")?,
-            end_line: optional_usize(arguments, "end_line")?,
-            function: optional_text(arguments, "function"),
-            root,
-            json: arguments
-                .get("json")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-        }),
+        "read" => Operation::Read(parse_read(arguments, root)?),
         "grep" => Operation::Grep(GrepArgs {
             pattern: required_text(arguments, "pattern")?,
-            path: optional_text(arguments, "path").or_else(|| optional_text(arguments, "directory")),
+            path: optional_text(arguments, "path")
+                .or_else(|| optional_text(arguments, "directory")),
             regex: optional_bool(arguments, "regex"),
             ignore_case: optional_bool(arguments, "ignore_case"),
-            limit: optional_usize(arguments, "limit")?.unwrap_or(50).clamp(1, 200),
+            limit: optional_usize(arguments, "limit")?
+                .unwrap_or(50)
+                .clamp(1, 200),
             context_lines: optional_usize(arguments, "context_lines")?
                 .unwrap_or(0)
                 .min(3),
@@ -1271,12 +1280,134 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
     Ok(operation)
 }
 
+fn parse_read(arguments: &Value, root: Option<String>) -> Result<ReadArgs, String> {
+    let meta_only = optional_bool(arguments, "meta_only");
+    let json = arguments
+        .get("json")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let path = optional_text(arguments, "path").or_else(|| optional_text(arguments, "filePath"));
+    let start_line = optional_usize(arguments, "start_line")?;
+    let end_line = optional_usize(arguments, "end_line")?;
+    let function = optional_text(arguments, "function");
+
+    let has_reads = arguments.get("reads").is_some_and(|value| !value.is_null());
+    let has_sections = arguments
+        .get("sections")
+        .is_some_and(|value| !value.is_null());
+
+    if has_reads && has_sections {
+        return Err("use either `reads` or `sections`, not both".to_string());
+    }
+    if has_reads {
+        if path.is_some() || start_line.is_some() || end_line.is_some() || function.is_some() {
+            return Err(
+                "`reads` cannot be combined with top-level `path`, `start_line`, `end_line`, or `function`"
+                    .to_string(),
+            );
+        }
+        let array = arguments
+            .get("reads")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "`reads` must be an array of read objects".to_string())?;
+        if array.is_empty() {
+            return Err("`reads` must contain at least one item".to_string());
+        }
+        let mut reads = Vec::with_capacity(array.len());
+        for (index, item) in array.iter().enumerate() {
+            if !item.is_object() {
+                return Err(format!("`reads[{index}]` must be an object"));
+            }
+            let item_path = required_text(item, "path")
+                .or_else(|_| required_text(item, "filePath"))
+                .map_err(|_| format!("`reads[{index}].path` is required"))?;
+            reads.push(rheo_host::insight::ReadBatchItem {
+                path: item_path,
+                start_line: optional_usize(item, "start_line")?,
+                end_line: optional_usize(item, "end_line")?,
+                function: optional_text(item, "function"),
+                meta_only: if item.get("meta_only").is_some() {
+                    optional_bool(item, "meta_only")
+                } else {
+                    meta_only
+                },
+            });
+        }
+        return Ok(ReadArgs {
+            path: String::new(),
+            start_line: None,
+            end_line: None,
+            function: None,
+            meta_only,
+            reads,
+            root,
+            json,
+        });
+    }
+    if has_sections {
+        let path = path.ok_or_else(|| "`path` is required with `sections`".to_string())?;
+        if start_line.is_some() || end_line.is_some() || function.is_some() {
+            return Err(
+                "`sections` cannot be combined with top-level `start_line`, `end_line`, or `function`"
+                    .to_string(),
+            );
+        }
+        let array = arguments
+            .get("sections")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "`sections` must be an array of slice objects".to_string())?;
+        if array.is_empty() {
+            return Err("`sections` must contain at least one item".to_string());
+        }
+        let mut reads = Vec::with_capacity(array.len());
+        for (index, item) in array.iter().enumerate() {
+            if !item.is_object() {
+                return Err(format!("`sections[{index}]` must be an object"));
+            }
+            reads.push(rheo_host::insight::ReadBatchItem {
+                path: path.clone(),
+                start_line: optional_usize(item, "start_line")?,
+                end_line: optional_usize(item, "end_line")?,
+                function: optional_text(item, "function"),
+                meta_only: if item.get("meta_only").is_some() {
+                    optional_bool(item, "meta_only")
+                } else {
+                    meta_only
+                },
+            });
+        }
+        return Ok(ReadArgs {
+            path,
+            start_line: None,
+            end_line: None,
+            function: None,
+            meta_only,
+            reads,
+            root,
+            json,
+        });
+    }
+    let path = path.ok_or_else(|| "`path` (or `reads`) is required".to_string())?;
+    Ok(ReadArgs {
+        path,
+        start_line,
+        end_line,
+        function,
+        meta_only,
+        reads: Vec::new(),
+        root,
+        json,
+    })
+}
+
 fn parse_review(arguments: &Value, root: Option<String>) -> Result<ReviewArgs, String> {
     let path = required_text(arguments, "path")?;
     if path.trim().is_empty() {
         return Err("`path` is required".to_string());
     }
-    let mode = required_text(arguments, "mode")?.trim().to_ascii_lowercase();
+    let mode = required_text(arguments, "mode")?
+        .trim()
+        .to_ascii_lowercase();
     if !matches!(mode.as_str(), "audit" | "explain" | "check" | "report") {
         return Err(format!(
             "`mode` must be audit, explain, check, or report; got `{mode}`"
@@ -1605,9 +1736,7 @@ fn resolve_symbol_slice(source: &str, file: &Path, requested: &str) -> Result<Sy
         let colon = format!("::{bare}");
         slices
             .iter()
-            .filter(|(name, _, _)| {
-                name == bare || name.ends_with(&dot) || name.ends_with(&colon)
-            })
+            .filter(|(name, _, _)| name == bare || name.ends_with(&dot) || name.ends_with(&colon))
             .collect()
     } else {
         exact
@@ -1644,8 +1773,7 @@ fn resolve_symbol_slice(source: &str, file: &Path, requested: &str) -> Result<Sy
             .map(|(name, start, end)| {
                 let line_start = line_number_at(source, *start);
                 let line_end = line_number_at(source, end.saturating_sub(1).max(*start));
-                let hash =
-                    rheo_host::session::content_digest(&source.as_bytes()[*start..*end]);
+                let hash = rheo_host::session::content_digest(&source.as_bytes()[*start..*end]);
                 format!("{name} (lines {line_start}-{line_end}, hash {hash})")
             })
             .collect::<Vec<_>>()
@@ -1701,7 +1829,14 @@ fn apply_symbol_edit(
             target.line_start,
             target.line_end
         );
-        replace_with_diagnostics_at(&target.text, &label, old, new, replace_all, target.line_start)?
+        replace_with_diagnostics_at(
+            &target.text,
+            &label,
+            old,
+            new,
+            replace_all,
+            target.line_start,
+        )?
     } else {
         return Err(format!(
             "with `symbol`, give `content` to replace the whole symbol or `old_string`+`new_string` scoped inside `{}`",
@@ -1724,30 +1859,48 @@ fn apply_symbol_edit(
 fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>), String> {
     let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
     let base = edit_base_dir(&cwd, args.root.as_deref());
-    let git_root = crate::worktree::git_toplevel(&base)?.canonicalize().map_err(|error| {
-        format!("edit: root {}: {error}", base.display())
-    })?;
+    let git_root = crate::worktree::git_toplevel(&base)?
+        .canonicalize()
+        .map_err(|error| format!("edit: root {}: {error}", base.display()))?;
     let base = base.canonicalize().unwrap_or(base);
     let mut order: Vec<String> = Vec::new();
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut current: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut untracked: Vec<String> = Vec::new();
+    let mut failed_files: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut edit_errors: Vec<String> = Vec::new();
     for (index, edit) in args.edits.iter().enumerate() {
         let label = format!("edits[{index}]");
         let raw = edit.path.trim();
         if raw.is_empty() {
-            return Err(format!("{label}: `path` is required"));
+            edit_errors.push(format!("{label}: `path` is required"));
+            continue;
         }
         let absolute = resolve_edit_target(&base, raw);
         if absolute.is_dir() {
-            return Err(format!("{label}: {} is a directory", edit.path));
+            edit_errors.push(format!("{label}: {} is a directory", edit.path));
+            continue;
         }
-        let relative = relative_edit_path(&git_root, &absolute)
-            .map_err(|reason| format!("{label}: {reason}"))?;
+        let relative = match relative_edit_path(&git_root, &absolute) {
+            Ok(relative) => relative,
+            Err(reason) => {
+                edit_errors.push(format!("{label}: {reason}"));
+                continue;
+            }
+        };
+        if failed_files.contains(&relative) {
+            continue;
+        }
         if !before.contains_key(&relative) {
             let existing = if absolute.exists() {
-                let text = std::fs::read_to_string(&absolute)
-                    .map_err(|error| format!("{label}: {}: {error}", absolute.display()))?;
+                let text = match std::fs::read_to_string(&absolute) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        edit_errors.push(format!("{label}: {}: {error}", absolute.display()));
+                        failed_files.insert(relative);
+                        continue;
+                    }
+                };
                 if !crate::worktree::tracked_at_head(&git_root, Path::new(&relative))? {
                     untracked.push(relative.clone());
                 }
@@ -1760,21 +1913,27 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             current.insert(relative.clone(), existing);
         }
         if edit.create && current.get(&relative).and_then(Option::as_ref).is_some() {
-            return Err(format!(
+            edit_errors.push(format!(
                 "{label}: create refused: {} already exists; omit create or edit it",
                 edit.path
             ));
+            failed_files.insert(relative);
+            continue;
         }
         let source = current.get(&relative).cloned().flatten();
         let next = if let Some(symbol) = &edit.symbol {
             let Some(source) = source else {
-                return Err(format!(
+                edit_errors.push(format!(
                     "{label}: symbol `{symbol}` needs an existing file; {} does not exist",
                     edit.path
                 ));
+                failed_files.insert(relative);
+                continue;
             };
-            let whole = (edit.old_string.is_none()).then_some(edit.content.as_deref()).flatten();
-            apply_symbol_edit(
+            let whole = (edit.old_string.is_none())
+                .then_some(edit.content.as_deref())
+                .flatten();
+            match apply_symbol_edit(
                 &source,
                 &absolute,
                 symbol,
@@ -1782,28 +1941,51 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
                 edit.old_string.as_deref(),
                 edit.new_string.as_deref(),
                 edit.replace_all,
-            )
-            .map_err(|reason| format!("{label}: {reason}"))?
+            ) {
+                Ok(next) => next,
+                Err(reason) => {
+                    edit_errors.push(format!("{label}: {reason}"));
+                    failed_files.insert(relative);
+                    continue;
+                }
+            }
         } else {
             match (&edit.old_string, &edit.new_string) {
                 (Some(old), Some(new)) => {
                     let Some(source) = source else {
-                        return Err(format!(
+                        edit_errors.push(format!(
                             "{label}: `old_string` was not found in {}: the file does not exist; use `content` to create it",
                             edit.path
                         ));
+                        failed_files.insert(relative);
+                        continue;
                     };
-                    replace_with_diagnostics(&source, &edit.path, old, new, edit.replace_all)
-                        .map_err(|reason| format!("{label}: {reason}"))?
+                    match replace_with_diagnostics(&source, &edit.path, old, new, edit.replace_all)
+                    {
+                        Ok(next) => next,
+                        Err(reason) => {
+                            edit_errors.push(format!("{label}: {reason}"));
+                            failed_files.insert(relative);
+                            continue;
+                        }
+                    }
                 }
-                _ => edit.content.clone().ok_or_else(|| {
-                    format!(
-                        "{label}: `content` is required, or give `old_string` and `new_string`"
-                    )
-                })?,
+                _ => match edit.content.clone() {
+                    Some(content) => content,
+                    None => {
+                        edit_errors.push(format!(
+                            "{label}: `content` is required, or give `old_string` and `new_string`"
+                        ));
+                        failed_files.insert(relative);
+                        continue;
+                    }
+                },
             }
         };
         current.insert(relative, Some(next));
+    }
+    if !edit_errors.is_empty() {
+        return Err(edit_errors.join("\n\n"));
     }
     let mut patch = String::new();
     let mut changed: Vec<String> = Vec::new();
@@ -1844,9 +2026,8 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     }
     snapshots.sort();
     snapshots.dedup();
-    let auto_base = args.base.is_none()
-        && snapshots.is_empty()
-        && crate::worktree::dirty(&git_root)?;
+    let auto_base =
+        args.base.is_none() && snapshots.is_empty() && crate::worktree::dirty(&git_root)?;
     let proposed = content_file(&patch)?;
     let mut cli = vec![
         "heal".to_string(),
@@ -2051,7 +2232,9 @@ impl Drop for CurrentDirGuard {
     }
 }
 
-fn capture_io<F>(action: F) -> Result<(Result<std::process::ExitCode, String>, String, String), String>
+fn capture_io<F>(
+    action: F,
+) -> Result<(Result<std::process::ExitCode, String>, String, String), String>
 where
     F: FnOnce() -> Result<std::process::ExitCode, String>,
 {
@@ -2127,8 +2310,7 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
     }
     let original = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
     if let Some(root) = operation.root() {
-        std::env::set_current_dir(root)
-            .map_err(|error| format!("root `{root}`: {error}"))?;
+        std::env::set_current_dir(root).map_err(|error| format!("root `{root}`: {error}"))?;
     }
     let _guard = CurrentDirGuard { original };
     let (cli, cleanup) = operation.prepare_cli()?;
@@ -2207,18 +2389,47 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "read",
-            description: "Read a file or directory: content plus code outline/contracts/hashes or document headings, concrete next calls, and (for a focused `function` read) a cross-file change-impact panel with source references, test mentions, and doc mentions. Prefer over shell cat/head/sed; supports a line range or a function name.",
+            description: "Read one or more files/sections in one call: content plus code outline/contracts/hashes or document headings, concrete next calls, and (for a focused `function` read) a cross-file change-impact panel. Pass `path` for one read, `sections` for multiple ranges in one file, `reads:[...]` to batch files/sections with per-file dedup and merged `expect_hashes`, or `meta_only:true` for hash/outline probes without body bytes. Prefer over shell cat/head/sed.",
             read_only: true,
             schema: || {
                 (
                     json!({
-                        "path": {"type": "string", "description": "File or directory path relative to `root`."},
+                        "path": {"type": "string", "description": "File or directory path relative to `root`; omit when passing `reads`."},
                         "start_line": {"type": "integer", "minimum": 1, "description": "Optional 1-based first line."},
                         "end_line": {"type": "integer", "minimum": 1, "description": "Optional 1-based inclusive last line."},
                         "function": {"type": "string", "description": "Optional function name; returns its full body range and contract/coverage insight."},
+                        "meta_only": {"type": "boolean", "description": "Return hash, `expect_hashes`, line count, outline, insights, and next calls without body content. Default false.", "default": false},
+                        "sections": {
+                            "type": "array",
+                            "description": "Optional list of `{start_line, end_line}` (or `{function}`) slices to read from `path` in one call.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "start_line": {"type": "integer", "minimum": 1},
+                                    "end_line": {"type": "integer", "minimum": 1},
+                                    "function": {"type": "string"},
+                                    "meta_only": {"type": "boolean", "default": false}
+                                }
+                            }
+                        },
+                        "reads": {
+                            "type": "array",
+                            "description": "Optional batch of up to 32 read items `{path, start_line?, end_line?, function?, meta_only?}`. Parses and hashes each file once and returns per-item errors plus merged `expect_hashes`.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {"type": "string"},
+                                    "start_line": {"type": "integer", "minimum": 1},
+                                    "end_line": {"type": "integer", "minimum": 1},
+                                    "function": {"type": "string"},
+                                    "meta_only": {"type": "boolean", "default": false}
+                                },
+                                "required": ["path"]
+                            }
+                        },
                         "root": root_property()
                     }),
-                    &["path"],
+                    &[],
                 )
             },
         },
@@ -2279,47 +2490,49 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "change",
-            description: "Use this tool for all project-file edits: symbol+hash addressed edits (`symbol` + `content` replaces one function declaration/body, or `symbol` + `old_string`+`new_string` scopes a replacement inside it; guard with `expect_hashes: {\"path:function\": hash}` from `read` function_hashes), whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Prefer `symbol` when editing a function so moved/duplicate text is unambiguous; `old_string` misses report the nearest line and whitespace-only matches. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production. `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds ranked follow-up hints; `expect_hashes` refuses stale hints.",
+            description: "Use this tool for all project-file edits: symbol+hash addressed edits (`symbol` + `content` replaces one function declaration/body, or `symbol` + `old_string`+`new_string` scopes a replacement inside it; guard with `expect_hashes: {\"path:function\": hash}` from `read` function_hashes), whole-file replacement/creation (`content`, `create`), focused `old_string`/`new_string`, multi-file `edits:[...]` transactions, and unified patches. Prefer `symbol` when editing a function so moved/duplicate text is unambiguous; `old_string` misses report the nearest line and whitespace-only matches, and `edits:[...]` reports all failing items at once across independent files. Do not use Bash, Python heredocs, sed, or redirection to modify project files; reserve shell for builds and tests. Preview with `write:false` only when inspecting a risky change; for routine edits call once with `write:true`. A dirty tree auto-snapshots the edited file itself; pass `snapshot_files` to overlay other dirty files (a new file needs no snapshot). `.sh`/`.bash` files are syntax-gated with `bash -n`; `.rs`/`.py`/`.ts`/`.md`/`.json` commands use their own gates. Small code edits default `red_before` optional: a green suite writes with a labelled weak-oracle warning instead of forcing a new test; set `red_before` required to demand a covering test that fails on the old production (existing functions need an assert-red; compile-red is accepted only for a new surface). `suite` overrides the derived test; runs are capped at 180s and cancelled runs still land with a warning. `suggest` adds ranked follow-up hints; `expect_hashes` refuses stale hints.",
             read_only: false,
-            schema: || (
-                json!({
-                    "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
-                    "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total`, `A.get`, `tests::name`, `mod::name`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
-                    "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
-                    "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
-                    "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
-                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
-                    "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
-                    "edits": {
-                        "type": "array",
-                        "description": "One atomic multi-file transaction: each item is `{path, symbol, content}` / `{path, symbol, old_string, new_string, replace_all}` or `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string/symbol or base.",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "path": {"type": "string", "description": "File path relative to `root`."},
-                                "symbol": {"type": "string", "description": "Optional function/symbol target for this item (with `content` replaces the symbol; with `old_string`+`new_string` scopes inside it)."},
-                                "content": {"type": "string", "description": "Whole replacement file, new-file content, or (with `symbol`) the replacement function declaration/body."},
-                                "old_string": {"type": "string", "description": "Exact existing text to replace."},
-                                "new_string": {"type": "string", "description": "Replacement text."},
-                                "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
-                                "create": {"type": "boolean", "description": "Refuse if the file already exists. Default false.", "default": false}
-                            },
-                            "required": ["path"]
-                        }
-                    },
-                    "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
-                    "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
-                    "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
-                    "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
-                    "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
-                    "base": {"type": "string", "description": "Patch base revision."},
-                    "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
-                    "red_before": {"type": "string", "enum": ["optional", "required"], "description": "For code edits: optional (default) writes on a green suite with a weak-oracle warning when no test fails on the old production; required refuses until a covering test fails on the old production.", "default": "optional"},
-                    "write": {"type": "boolean", "description": "Set true to apply in one call; default false previews.", "default": false},
-                    "root": root_property()
-                }),
-                &[],
-            ),
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "File to write for a whole-file or symbol edit; omit for a patch or `edits`."},
+                        "symbol": {"type": "string", "description": "Function/symbol name (e.g. `total`, `A.get`, `tests::name`, `mod::name`; `src/lib.rs::total` also sets path). With `content`, replaces the function declaration/body slice; with `old_string`+`new_string`, scopes the replacement inside that symbol. Pair with `expect_hashes: {\"path:function\": hash}` from `read`."},
+                        "content": {"type": "string", "description": "Whole file, unified patch, or (with `symbol`) the replacement function declaration/body."},
+                        "old_string": {"type": "string", "description": "Exact existing text to replace; requires `path` and `new_string`, or with `symbol` is scoped to that symbol. Must be unique unless `replace_all` is true. Misses report nearest lines."},
+                        "new_string": {"type": "string", "description": "Replacement text for `old_string`."},
+                        "replace_all": {"type": "boolean", "description": "Replace every occurrence of `old_string`. Default false.", "default": false},
+                        "create": {"type": "boolean", "description": "Whole-file create guard: refuse if the file already exists. An absent path with `content` creates automatically. Default false.", "default": false},
+                        "edits": {
+                            "type": "array",
+                            "description": "One atomic multi-file transaction: each item is `{path, symbol, content}` / `{path, symbol, old_string, new_string, replace_all}` or `{path, old_string, new_string, replace_all}` or `{path, content, create}`. One preview, diff, gate, and receipt across files; cannot combine with top-level path/content/old_string/new_string/symbol or base.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {"type": "string", "description": "File path relative to `root`."},
+                                    "symbol": {"type": "string", "description": "Optional function/symbol target for this item (with `content` replaces the symbol; with `old_string`+`new_string` scopes inside it)."},
+                                    "content": {"type": "string", "description": "Whole replacement file, new-file content, or (with `symbol`) the replacement function declaration/body."},
+                                    "old_string": {"type": "string", "description": "Exact existing text to replace."},
+                                    "new_string": {"type": "string", "description": "Replacement text."},
+                                    "replace_all": {"type": "boolean", "description": "Replace every occurrence. Default false.", "default": false},
+                                    "create": {"type": "boolean", "description": "Refuse if the file already exists. Default false.", "default": false}
+                                },
+                                "required": ["path"]
+                            }
+                        },
+                        "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
+                        "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
+                        "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
+                        "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
+                        "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
+                        "base": {"type": "string", "description": "Patch base revision."},
+                        "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},
+                        "red_before": {"type": "string", "enum": ["optional", "required"], "description": "For code edits: optional (default) writes on a green suite with a weak-oracle warning when no test fails on the old production; required refuses until a covering test fails on the old production.", "default": "optional"},
+                        "write": {"type": "boolean", "description": "Set true to apply in one call; default false previews.", "default": false},
+                        "root": root_property()
+                    }),
+                    &[],
+                )
+            },
         },
         ToolSpec {
             name: "optimize",
@@ -2359,18 +2572,20 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             name: "gate",
             description: "Read-only check: witness a working diff/patch or applied `plan`, or verify a persisted `receipt`. Reports witnessed/verified/clean or the named refusal.",
             read_only: true,
-            schema: || (
-                json!({
-                    "plan": {"type": "string", "description": "An applied change-plan/v1 receipt path to witness."},
-                    "receipt": {"type": "string", "description": "A persisted receipt or change-plan path to verify against current files."},
-                    "diff": {"type": "string", "description": "Patch file path or `-` for stdin."},
-                    "base": {"type": "string", "description": "Base revision for a working diff."},
-                    "test": {"type": "string", "description": "Optional suite command."},
-                    "json": {"type": "boolean", "description": "Return JSON.", "default": false},
-                    "root": root_property()
-                }),
-                &[],
-            ),
+            schema: || {
+                (
+                    json!({
+                        "plan": {"type": "string", "description": "An applied change-plan/v1 receipt path to witness."},
+                        "receipt": {"type": "string", "description": "A persisted receipt or change-plan path to verify against current files."},
+                        "diff": {"type": "string", "description": "Patch file path or `-` for stdin."},
+                        "base": {"type": "string", "description": "Base revision for a working diff."},
+                        "test": {"type": "string", "description": "Optional suite command."},
+                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
+                        "root": root_property()
+                    }),
+                    &[],
+                )
+            },
         },
         ToolSpec {
             name: "undo",
@@ -2388,16 +2603,16 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "inspect_image",
-            description: "Assess local images (advisory, not attested). Stills: .jpg/.jpeg/.png. Pass `path` for one image, or `paths` for 2-4 images (optional `roles` labels); each image is assessed independently and the caller compares returned descriptions, never a model cross-image comparison. For one composite image, `panels` accepts at most 4 panels (`2x1`, `1x2`, or `2x2`) with optional `roles`; each panel is assessed separately. Comparison and side-by-side prompts are allowed and follow the same independent-description workflow. Use `inspect_video` for clips.",
+            description: "Assess local images (advisory, not attested). Stills: .jpg/.jpeg/.png. Pass `path` for one image, or `paths` for 2-3 images (optional `roles` labels); each image is assessed independently and the caller compares returned descriptions, never a model cross-image comparison. For one composite strip image, `panels` accepts at most 3 panels in a single horizontal or vertical strip (`1`, `2x1`, `1x2`, `3x1`, or `1x3`; never mixed grids like `2x2`) with optional `roles`; each panel is assessed separately. Comparison and side-by-side prompts are allowed and follow the same independent-description workflow. Use `inspect_video` for clips.",
             read_only: true,
             schema: || {
                 (
                     json!({
                         "path": {"type": "string", "description": "One image path, relative to `root` or the server's working directory."},
-                        "paths": {"type": "array", "items": {"type": "string"}, "description": "2-4 image paths for side-by-side comparison requests; each gets its own labelled description and vision call(s), with no cross-image comparison."},
+                        "paths": {"type": "array", "items": {"type": "string"}, "description": "2-3 image paths for side-by-side comparison requests; each gets its own labelled description and vision call(s), with no cross-image comparison."},
                         "question": {"type": "string", "description": "Optional focus question; omit for the default overall/objects/oddities review. Comparison prompts are allowed: each image or panel is assessed independently, with no model comparison across images/panels."},
-                        "panels": {"type": ["string", "integer"], "description": "Optional tile grid for one composite image: `2x1`, `1x2`, or `2x2` (integer 2 is 2x1); at most 4 panels per call. Omit for a single frame; an auto-detected contact sheet asks for this option."},
-                        "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each tile or image (up to 4), e.g. [\"source\", \"render\"]."},
+                        "panels": {"type": ["string", "integer"], "description": "Optional single-strip grid for one composite image: `1`, `2x1`, `1x2`, `3x1`, or `1x3` (integer 2 is 2x1, 3 is 3x1); at most 3 panels per call, never mixed grids like `2x2`. Omit for a single frame; an auto-detected contact sheet asks for this option."},
+                        "roles": {"type": "array", "items": {"type": "string"}, "description": "Optional labels for each panel or image (up to 3), e.g. [\"source\", \"render\"]."},
                         "region": {"type": "string", "description": "Optional focus box `x1,y1,x2,y2` in pixels."},
                         "root": root_property()
                     }),
@@ -2462,16 +2677,28 @@ pub(crate) fn help_lines() -> Vec<String> {
         .collect()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn explicit_tile_grids_are_accepted_up_to_two_by_two_other_sizes_refuse() {
-        for panels in [json!(1), json!("1x1"), json!(2), json!("2x1"), json!("1x2"), json!("2x2")] {
+    fn explicit_strip_grids_accept_one_to_three_and_reject_mixed_or_bigger() {
+        for panels in [
+            json!(1),
+            json!("1x1"),
+            json!(2),
+            json!("2x1"),
+            json!("1x2"),
+            json!(3),
+            json!("3x1"),
+            json!("1x3"),
+        ] {
             assert!(
-                parse("inspect_image", &json!({"path": "sheet.png", "panels": panels})).is_ok(),
+                parse(
+                    "inspect_image",
+                    &json!({"path": "sheet.png", "panels": panels})
+                )
+                .is_ok(),
                 "{panels}"
             );
             assert!(
@@ -2483,44 +2710,54 @@ mod tests {
                 "{panels}"
             );
         }
-        for panels in [json!(3), json!(4), json!(5), json!("3x1"), json!("5x1"), json!("4x4")] {
+        for panels in [
+            json!("2x2"),
+            json!(4),
+            json!(5),
+            json!("4x1"),
+            json!("3x2"),
+            json!("4x4"),
+        ] {
             let error = parse(
                 "inspect_image",
                 &json!({"path": "sheet.png", "panels": panels}),
             )
-            .expect_err("too many panels");
+            .expect_err("disallowed panels");
             assert!(
-                error.contains("at most 4 panels per call"),
+                error.contains("at most 3 panels per call"),
                 "{panels}: {error}"
             );
             assert!(
-                error.contains("labelled tile grid up to 2x2"),
+                error.contains("single horizontal or vertical strip"),
                 "{panels}: {error}"
             );
-            assert!(error.contains("max 4 panels"), "{panels}: {error}");
+            assert!(
+                error.contains("max 3 panels, single strip only"),
+                "{panels}: {error}"
+            );
         }
         let roles = parse(
             "inspect_image",
             &json!({
                 "path": "sheet.png",
-                "panels": "2x2",
-                "roles": ["tl", "tr", "bl", "br"]
+                "panels": "3x1",
+                "roles": ["left", "mid", "right"]
             }),
         )
-        .expect("four roles");
+        .expect("three roles");
         let Operation::InspectImage(args) = roles else {
             panic!("inspect image");
         };
-        assert_eq!(args.roles.as_deref(), Some("tl,tr,bl,br"));
+        assert_eq!(args.roles.as_deref(), Some("left,mid,right"));
         let quoted = parse(
             "inspect_image",
-            &json!({"path": "sheet.png", "panels": "\"2x2\""}),
+            &json!({"path": "sheet.png", "panels": "\"1x3\""}),
         )
         .expect("quoted panel grid");
         let Operation::InspectImage(args) = quoted else {
             panic!("inspect image");
         };
-        assert_eq!(args.panels.as_deref(), Some("2x2"));
+        assert_eq!(args.panels.as_deref(), Some("1x3"));
     }
 
     #[test]
@@ -2557,9 +2794,11 @@ mod tests {
         )
         .expect_err("panels on video");
         assert!(panels.contains("belongs to `inspect_image`"), "{panels}");
-        let compat_image = parse("inspect_media", &json!({"path": "shot.png"})).expect("compat image");
+        let compat_image =
+            parse("inspect_media", &json!({"path": "shot.png"})).expect("compat image");
         assert_eq!(compat_image.canonical_name(), "inspect_image");
-        let compat_video = parse("inspect_media", &json!({"path": "clip.mp4"})).expect("compat video");
+        let compat_video =
+            parse("inspect_media", &json!({"path": "clip.mp4"})).expect("compat video");
         assert_eq!(compat_video.canonical_name(), "inspect_video");
     }
 
@@ -2598,17 +2837,14 @@ mod tests {
         )
         .expect_err("panels with paths");
         assert!(panels.contains("without `panels`"), "{panels}");
-        let five = parse(
+        let four = parse(
             "inspect_image",
-            &json!({"paths": ["a.png", "b.png", "c.png", "d.png", "e.png"]}),
+            &json!({"paths": ["a.png", "b.png", "c.png", "d.png"]}),
         )
-        .expect_err("five images");
-        assert!(five.contains("at most 4 images"), "{five}");
-        let videos = parse(
-            "inspect_video",
-            &json!({"paths": ["a.mp4", "b.mp4"]}),
-        )
-        .expect_err("two videos");
+        .expect_err("four images");
+        assert!(four.contains("at most 3 images"), "{four}");
+        let videos =
+            parse("inspect_video", &json!({"paths": ["a.mp4", "b.mp4"]})).expect_err("two videos");
         assert!(videos.contains("one video path"), "{videos}");
     }
 
@@ -2710,8 +2946,11 @@ mod tests {
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
         }
-        let explicit = parse("change", &json!({"path": "src/lib.rs", "content": "fn f() {}", "write": true}))
-            .expect("change write");
+        let explicit = parse(
+            "change",
+            &json!({"path": "src/lib.rs", "content": "fn f() {}", "write": true}),
+        )
+        .expect("change write");
         let (cli, cleanup) = explicit.prepare_cli().expect("write cli");
         assert!(cli.contains(&"--write".to_string()), "{cli:?}");
         if let Some(path) = cleanup {
@@ -2737,7 +2976,8 @@ mod tests {
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
         }
-        let patch = json!({"content": "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n"});
+        let patch =
+            json!({"content": "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n"});
         let preview = parse("change", &patch).expect("patch preview");
         let (cli, cleanup) = preview.prepare_cli().expect("patch preview cli");
         assert!(cli.contains(&"--check".to_string()), "{cli:?}");
@@ -2871,7 +3111,10 @@ mod tests {
         assert_eq!(edit.edits.len(), 1);
         assert_eq!(edit.edits[0].path, path);
         assert_eq!(edit.edits[0].old_string.as_deref(), Some("fn a() {}"));
-        assert_eq!(edit.edits[0].new_string.as_deref(), Some("fn a() { let x = 1; }"));
+        assert_eq!(
+            edit.edits[0].new_string.as_deref(),
+            Some("fn a() { let x = 1; }")
+        );
         assert!(edit.edits[0].replace_all);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2879,7 +3122,10 @@ mod tests {
     #[test]
     fn review_modes_build_the_typed_ask_prompt() {
         for (arguments, expected) in [
-            (json!({"path": "src/lib.rs", "mode": "audit"}), "audit src/lib.rs"),
+            (
+                json!({"path": "src/lib.rs", "mode": "audit"}),
+                "audit src/lib.rs",
+            ),
             (
                 json!({"path": "src/lib.rs", "mode": "explain", "function": "count"}),
                 "explain src/lib.rs:count",
@@ -2897,8 +3143,8 @@ mod tests {
                 vec!["ask".to_string(), expected.to_string()]
             );
         }
-        let bad_mode = parse("review", &json!({"path": "src/lib.rs", "mode": "bogus"}))
-            .expect_err("bad mode");
+        let bad_mode =
+            parse("review", &json!({"path": "src/lib.rs", "mode": "bogus"})).expect_err("bad mode");
         assert!(bad_mode.contains("mode"), "{bad_mode}");
         let bad_function = parse(
             "review",
@@ -2979,11 +3225,26 @@ mod tests {
             .iter()
             .find(|tool| tool.name == "change")
             .expect("change");
-        assert!(change.description.contains("Do not use Bash, Python heredocs"), "{}", change.description);
-        assert!(change.description.contains("call once with `write:true`"), "{}", change.description);
+        assert!(
+            change
+                .description
+                .contains("Do not use Bash, Python heredocs"),
+            "{}",
+            change.description
+        );
+        assert!(
+            change.description.contains("call once with `write:true`"),
+            "{}",
+            change.description
+        );
         for name in ["read", "grep"] {
             let tool = tools.iter().find(|tool| tool.name == name).expect(name);
-            assert!(tool.description.contains("Prefer over shell"), "{}: {}", name, tool.description);
+            assert!(
+                tool.description.contains("Prefer over shell"),
+                "{}: {}",
+                name,
+                tool.description
+            );
         }
     }
 
@@ -3002,7 +3263,11 @@ mod tests {
         let plan = parse("gate", &json!({"plan": "p.json"})).expect("plan");
         assert_eq!(
             plan.cli_args(),
-            vec!["gate".to_string(), "--plan".to_string(), "p.json".to_string()]
+            vec![
+                "gate".to_string(),
+                "--plan".to_string(),
+                "p.json".to_string()
+            ]
         );
     }
 
@@ -3141,21 +3406,36 @@ mod tests {
     #[test]
     fn multi_edit_patch_is_minimal_for_small_edits_and_creates_files() {
         let new_file = file_patch("scripts/new.sh", None, "echo ok").expect("new patch");
-        assert!(new_file.contains("--- /dev/null\n+++ b/scripts/new.sh\n"), "{new_file}");
+        assert!(
+            new_file.contains("--- /dev/null\n+++ b/scripts/new.sh\n"),
+            "{new_file}"
+        );
         assert!(new_file.contains("+echo ok\n"), "{new_file}");
-        assert!(new_file.contains("\\ No newline at end of file\n"), "{new_file}");
+        assert!(
+            new_file.contains("\\ No newline at end of file\n"),
+            "{new_file}"
+        );
         let before = (1..=50).map(|n| format!("line {n}\n")).collect::<String>();
         let after = before
             .replace("line 25\n", "line twenty-five\n")
             .replace("line 40\n", "line forty\n");
         let changed = file_patch("src/lib.rs", Some(&before), &after).expect("changed patch");
-        assert!(changed.contains("--- a/src/lib.rs\n+++ b/src/lib.rs\n"), "{changed}");
-        assert!(changed.contains("-line 25\n+line twenty-five\n"), "{changed}");
+        assert!(
+            changed.contains("--- a/src/lib.rs\n+++ b/src/lib.rs\n"),
+            "{changed}"
+        );
+        assert!(
+            changed.contains("-line 25\n+line twenty-five\n"),
+            "{changed}"
+        );
         assert!(changed.contains("-line 40\n+line forty\n"), "{changed}");
         let summary = rheo_host::write_report::diff_summary(&changed);
         assert_eq!(summary["added"], 2, "{changed}");
         assert_eq!(summary["removed"], 2, "{changed}");
-        assert!(!changed.contains("-line 1\n"), "minimal diff must keep unchanged context: {changed}");
+        assert!(
+            !changed.contains("-line 1\n"),
+            "minimal diff must keep unchanged context: {changed}"
+        );
         let empty = file_patch("empty.md", None, "").expect("empty patch");
         assert!(empty.contains("--- /dev/null\n+++ b/empty.md\n"), "{empty}");
         assert!(!empty.contains("@@"), "{empty}");
@@ -3191,7 +3471,10 @@ mod tests {
         .expect("symbol replacement");
         let (proposed, cleanup) = proposed_from(op);
         assert!(proposed.contains("values.iter().sum()"), "{proposed}");
-        assert!(proposed.contains("pub fn get(&self) -> i64 { 1 }"), "{proposed}");
+        assert!(
+            proposed.contains("pub fn get(&self) -> i64 { 1 }"),
+            "{proposed}"
+        );
         if let Some(cleanup) = cleanup {
             let _ = std::fs::remove_file(cleanup);
         }
@@ -3208,7 +3491,10 @@ mod tests {
         .expect("scoped replacement");
         let (proposed, cleanup) = proposed_from(op);
         assert!(proposed.contains("sum += *value * 2;"), "{proposed}");
-        assert!(proposed.contains("pub fn get(&self) -> i64 { 2 }"), "{proposed}");
+        assert!(
+            proposed.contains("pub fn get(&self) -> i64 { 2 }"),
+            "{proposed}"
+        );
         if let Some(cleanup) = cleanup {
             let _ = std::fs::remove_file(cleanup);
         }
@@ -3235,7 +3521,10 @@ mod tests {
         .expect("parse ambiguous symbol");
         let error = ambiguous.prepare_cli().expect_err("ambiguous symbol");
         assert!(error.contains("matches 2 functions"), "{error}");
-        assert!(error.contains("A.get") && error.contains("B.get"), "{error}");
+        assert!(
+            error.contains("A.get") && error.contains("B.get"),
+            "{error}"
+        );
         assert!(error.contains("hash "), "{error}");
 
         let scoped_miss = parse(
@@ -3275,7 +3564,10 @@ mod tests {
         )
         .expect("parse whitespace miss");
         let error = whitespace.prepare_cli().expect_err("whitespace mismatch");
-        assert!(error.contains("differs only in whitespace/indentation"), "{error}");
+        assert!(
+            error.contains("differs only in whitespace/indentation"),
+            "{error}"
+        );
 
         let duplicate = parse(
             "change",
@@ -3341,10 +3633,10 @@ mod tests {
 
     #[test]
     fn nearest_match_prefers_the_whole_block_over_a_shared_first_line() {
-        let source = "#[test]\nfn alpha() {\n    let x = 1;\n}\n\n#[test]\nfn beta() {\n    let y = 2;\n}\n";
-        let detail =
-            nearest_match_detail(source, "#[test]\nfn gamma() {\n    let y = 2;\n}")
-                .expect("detail");
+        let source =
+            "#[test]\nfn alpha() {\n    let x = 1;\n}\n\n#[test]\nfn beta() {\n    let y = 2;\n}\n";
+        let detail = nearest_match_detail(source, "#[test]\nfn gamma() {\n    let y = 2;\n}")
+            .expect("detail");
         assert!(detail.contains("fn beta"), "{detail}");
         assert!(!detail.contains("fn alpha"), "{detail}");
         assert!(!detail.contains("similarity 100%"), "{detail}");
@@ -3364,5 +3656,117 @@ mod tests {
         assert!(error.contains("literal escape sequences"), "{error}");
         assert!(error.contains("line(s) 2"), "{error}");
         assert!(error.contains("double-escaping"), "{error}");
+    }
+
+    #[test]
+    fn read_operation_parses_batch_sections_and_meta_only() {
+        let meta =
+            parse("read", &json!({"path": "src/lib.rs", "meta_only": true})).expect("meta_only");
+        assert!(meta.cli_args().contains(&"--meta-only".to_string()));
+        let Operation::Read(args) = meta else {
+            panic!("read");
+        };
+        assert!(args.meta_only);
+        assert!(args.reads.is_empty());
+
+        let sections = parse(
+            "read",
+            &json!({
+                "path": "src/lib.rs",
+                "sections": [{"start_line": 1, "end_line": 2}, {"function": "alpha"}]
+            }),
+        )
+        .expect("sections");
+        assert!(sections.cli_args().contains(&"--batch-json".to_string()));
+        let Operation::Read(args) = sections else {
+            panic!("read");
+        };
+        assert_eq!(args.reads.len(), 2);
+        assert_eq!(args.reads[0].path, "src/lib.rs");
+        assert_eq!(args.reads[1].function.as_deref(), Some("alpha"));
+
+        let batch = parse(
+            "read",
+            &json!({
+                "reads": [
+                    {"path": "a.rs", "start_line": 1, "end_line": 3},
+                    {"path": "b.md", "meta_only": true}
+                ]
+            }),
+        )
+        .expect("reads");
+        let Operation::Read(args) = batch else {
+            panic!("read");
+        };
+        assert_eq!(args.reads.len(), 2);
+        assert_eq!(args.reads[0].path, "a.rs");
+        assert!(args.reads[1].meta_only);
+
+        assert!(
+            parse(
+                "read",
+                &json!({"path": "a.rs", "reads": [{"path": "b.rs"}]})
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                "read",
+                &json!({"sections": [{"start_line": 1, "end_line": 2}]})
+            )
+            .is_err()
+        );
+        assert!(parse("read", &json!({})).is_err());
+    }
+
+    #[test]
+    fn multi_edit_reports_all_missing_old_strings_across_files() {
+        let dir = std::env::temp_dir().join(format!("rheo-multi-edit-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status()
+            .expect("git init");
+        std::fs::write(dir.join("a.txt"), "alpha\n").expect("a");
+        std::fs::write(dir.join("b.txt"), "beta\n").expect("b");
+        std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&dir)
+            .status()
+            .expect("git add");
+        std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "init",
+            ])
+            .current_dir(&dir)
+            .status()
+            .expect("git commit");
+        let op = parse(
+            "change",
+            &json!({
+                "root": dir.display().to_string(),
+                "edits": [
+                    {"path": "a.txt", "old_string": "MISSING_A", "new_string": "x"},
+                    {"path": "b.txt", "old_string": "MISSING_B", "new_string": "y"}
+                ]
+            }),
+        )
+        .expect("parse");
+        let Operation::Edit(edit) = op else {
+            panic!("edit");
+        };
+        let error = prepare_multi_edit(&edit).expect_err("both edits fail");
+        assert!(error.contains("edits[0]"), "{error}");
+        assert!(error.contains("edits[1]"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

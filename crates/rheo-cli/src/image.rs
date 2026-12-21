@@ -14,17 +14,17 @@ const DEFAULT_TIMEOUT: u64 = 180;
 /// one-second frames. A longer clip refuses; trim it first.
 const MAX_VIDEO_SECONDS: f64 = 4.0;
 const MAX_VIDEO_FRAMES: usize = 4;
-/// One image or one explicit labelled tile grid up to 2x2; multiple media
-/// files are still refused. Auto-detected contact sheets must name `panels`.
-pub(crate) const MAX_FRAMES_PER_REQUEST: usize = 4;
+/// One image or one explicit labelled strip of up to 3 frames (1, 2x1, 1x2,
+/// 3x1, or 1x3; never mixed grids). Auto-detected contact sheets must name `panels`.
+pub(crate) const MAX_FRAMES_PER_REQUEST: usize = 3;
 const IMAGE_MAX_TOKENS: u32 = 2048;
 
 pub(crate) fn panel_limit() -> &'static str {
-    "Rheo image review accepts at most 4 panels per call (one image or a labelled tile grid up to 2x2)"
+    "Rheo image review accepts at most 3 panels per call (1, 2, or 3 in a single horizontal or vertical strip; never mixed grids)"
 }
 
 pub(crate) fn panel_choices() -> &'static str {
-    "1, 2x1, 1x2, or 2x2 (max 4 panels)"
+    "1, 2x1, 1x2, 3x1, or 1x3 (max 3 panels, single strip only)"
 }
 
 const ROLE: &str =
@@ -73,7 +73,10 @@ pub(crate) fn maybe_image_prompt(args: &[String]) -> Result<Option<ExitCode>, St
     let (leading, leading_question) = leading_vision_paths(&positionals);
     if leading.len() > 1 {
         if leading.iter().any(|path| has_video_extension(path)) {
-            return Err("media review accepts one video at a time; pass images as separate paths".to_string());
+            return Err(
+                "media review accepts one video at a time; pass images as separate paths"
+                    .to_string(),
+            );
         }
         return run_images(
             &leading,
@@ -199,8 +202,8 @@ pub(crate) fn inspect_media_command(args: &[String]) -> Result<ExitCode, String>
     let positionals = positional_args(args);
     let (leading, question) = leading_vision_paths(&positionals);
     if leading.is_empty() {
-        let path =
-            first_positional(args).ok_or_else(|| "inspect_media: `path` is required".to_string())?;
+        let path = first_positional(args)
+            .ok_or_else(|| "inspect_media: `path` is required".to_string())?;
         let path = unquote_path(path).to_string();
         return Err(format!(
             "inspect_media supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one"
@@ -398,9 +401,7 @@ fn generic_question(question: &str) -> bool {
 /// the caller compares the returned descriptions as text.
 fn asks_comparison(question: &str) -> bool {
     let lower = question.to_ascii_lowercase();
-    lower.contains("side by side")
-        || lower.contains("side-by-side")
-        || lower.contains("compare")
+    lower.contains("side by side") || lower.contains("side-by-side") || lower.contains("compare")
 }
 
 #[cfg(test)]
@@ -664,7 +665,8 @@ fn build_combined_prompt_scoped(
         && !review_glitch_intent(question)
         && !wants_two_way_verdict(question)
     {
-        prompt.push_str("Focus for the description (do not turn the description into a verdict):\n");
+        prompt
+            .push_str("Focus for the description (do not turn the description into a verdict):\n");
         prompt.push_str(question);
         prompt.push_str("\n\n");
     }
@@ -679,10 +681,7 @@ fn build_combined_prompt_scoped(
 
 fn combined_passes_from(value: Option<&str>) -> bool {
     matches!(
-        value
-            .map(str::trim)
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
         Some("1" | "true" | "on" | "yes" | "combined" | "single" | "single-pass")
     )
 }
@@ -894,8 +893,8 @@ impl Grid {
     }
 }
 
-/// Parse an explicit tile grid: 1, 2/2x1, 1x2, or 2x2. An explicit grid is
-/// the caller's tile option for a contact sheet/comparison image.
+/// Parse an explicit strip grid: 1, 2/2x1, 1x2, 3/3x1, or 1x3. Mixed grids
+/// (e.g. 2x2) and counts over 3 are refused.
 pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
     let value = value
         .trim()
@@ -916,7 +915,8 @@ pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
     };
     let cols = parse(cols)?;
     let rows = parse(rows)?;
-    if cols < 1 || rows < 1 || cols > 2 || rows > 2 || cols * rows > MAX_FRAMES_PER_REQUEST {
+    let is_strip = cols == 1 || rows == 1;
+    if cols < 1 || rows < 1 || !is_strip || cols * rows > MAX_FRAMES_PER_REQUEST {
         return Err(format!(
             "{}: `panels` got `{value}` (use {})",
             panel_limit(),
@@ -1201,12 +1201,12 @@ fn run(
         );
     }
     if !roles.is_empty() {
-        return Err("`--roles` needs an explicit tile grid (use --panels 2x1, 1x2, or 2x2)".to_string());
+        return Err(
+            "`--roles` needs an explicit strip grid (use --panels 2x1, 1x2, 3x1, or 1x3)"
+                .to_string(),
+        );
     }
-    let scope = asks_comparison(question).then_some(Scope::Image {
-        index: 1,
-        count: 1,
-    });
+    let scope = asks_comparison(question).then_some(Scope::Image { index: 1, count: 1 });
     let (assessment, boxes) = assess_image(
         &file, dimensions, question, scope, &backend, timeout, region, None,
     )?;
@@ -2350,9 +2350,9 @@ fn run_images(
     region: Option<Region>,
     roles: &[String],
 ) -> Result<ExitCode, String> {
-    if paths.len() > 4 {
+    if paths.len() > MAX_FRAMES_PER_REQUEST {
         return Err(
-            "Rheo image review accepts at most 4 images per call; pass 2-4 image paths or use one composite image with `panels`"
+            "Rheo image review accepts at most 3 images per call; pass 2-3 image paths or use one single-strip image with `panels` (1, 2x1, 1x2, 3x1, or 1x3)"
                 .to_string(),
         );
     }
@@ -2411,7 +2411,12 @@ fn run_images(
         let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
         let dimensions = dimensions(&bytes);
         if let Some((cols, rows)) = composite_grid(&file, dimensions) {
-            return Err(composite_grid_error(&format!("{shown}: "), cols, rows, true));
+            return Err(composite_grid_error(
+                &format!("{shown}: "),
+                cols,
+                rows,
+                true,
+            ));
         }
         let role = roles.get(index).map(String::as_str);
         let (assessment, boxes) = assess_image(
@@ -3125,9 +3130,8 @@ fn mirror_symmetric_strip(
         (2, 1) => {
             for y in 0..height {
                 for x in 0..width / 2 {
-                    sum += f64::from(
-                        (luma[y * width + x] - luma[y * width + (width - 1 - x)]).abs(),
-                    );
+                    sum +=
+                        f64::from((luma[y * width + x] - luma[y * width + (width - 1 - x)]).abs());
                     count += 1;
                 }
             }
@@ -3372,20 +3376,25 @@ mod tests {
     }
 
     #[test]
-    fn explicit_tile_grids_accept_up_to_two_by_two_and_reject_bigger() {
+    fn explicit_strip_grids_accept_one_to_three_and_reject_mixed_or_bigger() {
         assert_eq!(parse_panel_grid("1"), Ok(Grid::ONE));
         assert_eq!(parse_panel_grid("1x1"), Ok(Grid::ONE));
         assert_eq!(parse_panel_grid("2"), Ok(Grid { cols: 2, rows: 1 }));
         assert_eq!(parse_panel_grid("2x1"), Ok(Grid { cols: 2, rows: 1 }));
         assert_eq!(parse_panel_grid("1x2"), Ok(Grid { cols: 1, rows: 2 }));
-        assert_eq!(parse_panel_grid("2x2"), Ok(Grid { cols: 2, rows: 2 }));
-        assert_eq!(parse_panel_grid("\"2x2\""), Ok(Grid { cols: 2, rows: 2 }));
-        assert_eq!(parse_panel_grid("'2x1'"), Ok(Grid { cols: 2, rows: 1 }));
-        for value in ["3", "3x1", "4", "5", "5x1", "3x2", "4x4"] {
+        assert_eq!(parse_panel_grid("3"), Ok(Grid { cols: 3, rows: 1 }));
+        assert_eq!(parse_panel_grid("3x1"), Ok(Grid { cols: 3, rows: 1 }));
+        assert_eq!(parse_panel_grid("1x3"), Ok(Grid { cols: 1, rows: 3 }));
+        assert_eq!(parse_panel_grid("\"3x1\""), Ok(Grid { cols: 3, rows: 1 }));
+        assert_eq!(parse_panel_grid("'1x3'"), Ok(Grid { cols: 1, rows: 3 }));
+        for value in ["2x2", "4", "4x1", "1x4", "5", "5x1", "3x2", "4x4"] {
             let error = parse_panel_grid(value).expect_err(value);
-            assert!(error.contains("at most 4 panels per call"), "{error}");
-            assert!(error.contains("labelled tile grid up to 2x2"), "{error}");
-            assert!(error.contains("max 4 panels"), "{error}");
+            assert!(error.contains("at most 3 panels per call"), "{error}");
+            assert!(
+                error.contains("single horizontal or vertical strip"),
+                "{error}"
+            );
+            assert!(error.contains("max 3 panels, single strip only"), "{error}");
         }
     }
 
@@ -3402,7 +3411,10 @@ mod tests {
                 None,
                 Some("lighting"),
             );
-            assert!(prompt.contains(&format!("panel {} of 4", index + 1)), "{prompt}");
+            assert!(
+                prompt.contains(&format!("panel {} of 4", index + 1)),
+                "{prompt}"
+            );
             assert!(prompt.contains(&format!("the {label} panel")), "{prompt}");
             assert!(prompt.contains("role: lighting"), "{prompt}");
             assert!(prompt.contains("do not compare"), "{prompt}");
@@ -3504,13 +3516,23 @@ mod tests {
             }
         }
         assert_eq!(detect_composite_grid(192, 64, &three), Some((3, 1)));
-        let unsupported = composite_grid_error("", 3, 1, false);
-        assert!(unsupported.contains("`3x1` is unsupported"), "{unsupported}");
-        assert!(!unsupported.contains("pass `panels:\"3x1\"`"), "{unsupported}");
-        let supported = composite_grid_error("", 2, 2, false);
-        assert!(supported.contains("pass `panels:\"2x2\"`"), "{supported}");
+        let supported = composite_grid_error("", 3, 1, false);
+        assert!(supported.contains("pass `panels:\"3x1\"`"), "{supported}");
+        let supported_v = composite_grid_error("", 1, 3, false);
+        assert!(
+            supported_v.contains("pass `panels:\"1x3\"`"),
+            "{supported_v}"
+        );
+        let mixed = composite_grid_error("", 2, 2, false);
+        assert!(mixed.contains("`2x2` is unsupported"), "{mixed}");
+        assert!(!mixed.contains("pass `panels:\"2x2\"`"), "{mixed}");
         let multi = composite_grid_error("card.png: ", 3, 1, true);
-        assert!(!multi.contains("use `panels:\"3x1\"`"), "{multi}");
+        assert!(multi.contains("use `panels:\"3x1\"`"), "{multi}");
+        let multi_mixed = composite_grid_error("card.png: ", 2, 2, true);
+        assert!(
+            !multi_mixed.contains("use `panels:\"2x2\"`"),
+            "{multi_mixed}"
+        );
     }
 
     #[test]
@@ -3860,7 +3882,11 @@ mod tests {
         ] {
             assert!(denies_comparison_prompt(prompt), "{prompt}");
         }
-        for prompt in ["assess this image", "describe the scene", "inspect artifacts"] {
+        for prompt in [
+            "assess this image",
+            "describe the scene",
+            "inspect artifacts",
+        ] {
             assert!(!denies_comparison_prompt(prompt), "{prompt}");
         }
     }

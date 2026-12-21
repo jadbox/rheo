@@ -290,11 +290,7 @@ fn go_facts(root: &Path) -> Vec<rheo_census::BodyFact> {
                     Some(body.lower()),
                 )
             } else {
-                (
-                    rheo_census::Class::NonOperation("go body"),
-                    None,
-                    None,
-                )
+                (rheo_census::Class::NonOperation("go body"), None, None)
             };
             out.push(rheo_census::BodyFact {
                 file: file.clone(),
@@ -328,7 +324,10 @@ fn collect_go(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if path.is_dir() {
             if rheo_code::code_reader::skipped_dir(name) || name == "testdata" {
                 continue;
@@ -354,7 +353,10 @@ fn go_function_name(line: &str) -> Option<String> {
         .next()
         .unwrap_or("");
     if name.is_empty()
-        || !name.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
     {
         return None;
     }

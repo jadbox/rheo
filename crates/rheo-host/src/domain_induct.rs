@@ -9,9 +9,8 @@
 //! retracted when revalidation fails.
 
 use crate::domain::{
-    AdmissionEvidence, Concept, DomainCandidate, DomainFact, DomainLaw, DomainProvenance,
-    DomainRelation, SchemaProjection, Signature, StructuredUnit, DOMAIN_TIER_INFERRED,
-    normalize_id,
+    AdmissionEvidence, Concept, DOMAIN_TIER_INFERRED, DomainCandidate, DomainFact, DomainLaw,
+    DomainProvenance, DomainRelation, SchemaProjection, Signature, StructuredUnit, normalize_id,
 };
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,10 +98,31 @@ fn raw_name_tokens(name: &str) -> Vec<String> {
 
 fn name_tokens(name: &str) -> Vec<String> {
     const GENERIC: &[&str] = &[
-        "law", "laws", "legal", "logic", "formal", "mathematics", "math", "theory",
-        "system", "systems", "book", "volume", "guide", "learning", "introduction",
-        "essentials", "principles", "practice", "studies", "common", "general",
-        "basic", "basics", "advanced", "analysis",
+        "law",
+        "laws",
+        "legal",
+        "logic",
+        "formal",
+        "mathematics",
+        "math",
+        "theory",
+        "system",
+        "systems",
+        "book",
+        "volume",
+        "guide",
+        "learning",
+        "introduction",
+        "essentials",
+        "principles",
+        "practice",
+        "studies",
+        "common",
+        "general",
+        "basic",
+        "basics",
+        "advanced",
+        "analysis",
     ];
     raw_name_tokens(name)
         .into_iter()
@@ -131,13 +151,17 @@ pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
     if left_specific.is_empty() || right_specific.is_empty() {
         let left_all = raw_name_tokens(left);
         let right_all = raw_name_tokens(right);
-        return left_all
-            .iter()
-            .any(|left| right_all.iter().any(|right| token_family_match(left, right)));
+        return left_all.iter().any(|left| {
+            right_all
+                .iter()
+                .any(|right| token_family_match(left, right))
+        });
     }
-    left_specific
-        .iter()
-        .any(|left| right_specific.iter().any(|right| token_family_match(left, right)))
+    left_specific.iter().any(|left| {
+        right_specific
+            .iter()
+            .any(|right| token_family_match(left, right))
+    })
 }
 
 pub fn plan_auto_admission(
@@ -296,8 +320,8 @@ pub fn verify_admission(evidence: &AdmissionEvidence) -> Result<(), String> {
     if evidence.held_out_blocks == 0 || evidence.held_out_matched == 0 {
         return Err("held-out validation was not checked".to_string());
     }
-    let held_out_bps = (evidence.held_out_matched as u64 * 10_000
-        / evidence.held_out_blocks as u64) as u32;
+    let held_out_bps =
+        (evidence.held_out_matched as u64 * 10_000 / evidence.held_out_blocks as u64) as u32;
     if held_out_bps < MIN_HELD_OUT_BPS {
         return Err(format!(
             "held-out prediction {held_out_bps} bps < {MIN_HELD_OUT_BPS}"
@@ -390,8 +414,12 @@ fn syntax_lead_token(text: &str) -> Option<String> {
         .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
         .next()
         .unwrap_or("");
-    (token.len() >= 2 && token.chars().next().is_some_and(|ch| ch.is_ascii_lowercase()))
-        .then(|| token.to_ascii_lowercase())
+    (token.len() >= 2
+        && token
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_lowercase()))
+    .then(|| token.to_ascii_lowercase())
 }
 
 #[derive(Default)]
@@ -451,7 +479,8 @@ impl Builder {
         if let Some(existing) = self.concepts.get(&name) {
             if existing.kind != kind {
                 self.conflict = true;
-                self.notes.push(format!("{name}: {} vs {kind}", existing.kind));
+                self.notes
+                    .push(format!("{name}: {} vs {kind}", existing.kind));
             }
             return;
         }
@@ -478,7 +507,11 @@ impl Builder {
         let kind = normalize_id(kind);
         let from = normalize_id(from);
         let to = normalize_id(to);
-        if kind.is_empty() || from.is_empty() || to.is_empty() || self.relations.len() >= MAX_RELATIONS {
+        if kind.is_empty()
+            || from.is_empty()
+            || to.is_empty()
+            || self.relations.len() >= MAX_RELATIONS
+        {
             return;
         }
         self.relations.insert(
@@ -529,7 +562,8 @@ impl Builder {
         if let Some(existing) = self.concepts.get(&name) {
             if existing.kind != kind {
                 self.conflict = true;
-                self.notes.push(format!("{name}: {} vs {kind}", existing.kind));
+                self.notes
+                    .push(format!("{name}: {} vs {kind}", existing.kind));
             }
             return;
         }
@@ -539,8 +573,7 @@ impl Builder {
     fn add_contract_contribution(&mut self, name: &str, line: usize) {
         if self.contributions.len() >= 32
             || self.contributions.iter().any(|contribution| {
-                contribution.relation == "implements_contract"
-                    && contribution.term == name
+                contribution.relation == "implements_contract" && contribution.term == name
             })
         {
             return;
@@ -894,7 +927,8 @@ pub(crate) fn replay_unit(unit: &StructuredUnit, lines: &[&str]) -> bool {
         }
         "attribute" => {
             let raw = unit.role.trim_start_matches('-').to_ascii_lowercase();
-            !raw.is_empty() && (lower.contains(&raw) || normalize_id(&block).contains(&normalize_id(&raw)))
+            !raw.is_empty()
+                && (lower.contains(&raw) || normalize_id(&block).contains(&normalize_id(&raw)))
         }
         "signature" | "recipe" | "element" => {
             let norm = normalize_id(&block);
@@ -1126,10 +1160,7 @@ fn reference_element_at(line: &str, following: Option<&str>) -> Option<String> {
     let tag = line.trim();
     if tag.len() < 2
         || tag.len() > 24
-        || !tag
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_lowercase())
+        || !tag.chars().next().is_some_and(|ch| ch.is_ascii_lowercase())
         || !tag
             .chars()
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
@@ -1150,10 +1181,7 @@ fn reference_element_at(line: &str, following: Option<&str>) -> Option<String> {
     }
 }
 
-fn structural_counts(
-    outline: &crate::doc_outline::Outline,
-    lines: &[&str],
-) -> StructuralCounts {
+fn structural_counts(outline: &crate::doc_outline::Outline, lines: &[&str]) -> StructuralCounts {
     let mut counts = StructuralCounts {
         declarations: 0,
         prompts: 0,
@@ -1256,9 +1284,17 @@ fn detect_schema(
     let counts = structural_counts(outline, lines);
     let markdown_book =
         outline.markdown_headings.len() >= MIN_LANGUAGE_HEADINGS && outline.has_fences();
-    if !["markup", "language", "shell", "logic", "mathematics", "law", "system"]
-        .iter()
-        .any(|schema| schema_supported(schema, recipes, markdown_book, &counts, outline))
+    if ![
+        "markup",
+        "language",
+        "shell",
+        "logic",
+        "mathematics",
+        "law",
+        "system",
+    ]
+    .iter()
+    .any(|schema| schema_supported(schema, recipes, markdown_book, &counts, outline))
     {
         return None;
     }
@@ -1412,12 +1448,7 @@ fn apply_detection(mut extraction: BookExtraction, detection: &Detection) -> Boo
 
 /// Detect and extract a structured book. `None` means no structured schema
 /// matched; existing prose extraction remains in charge.
-pub fn ingest_book(
-    text: &str,
-    key: &str,
-    hash: &str,
-    source_kind: &str,
-) -> Option<BookExtraction> {
+pub fn ingest_book(text: &str, key: &str, hash: &str, source_kind: &str) -> Option<BookExtraction> {
     ingest_book_with_proposals(text, key, hash, source_kind, None)
 }
 
@@ -1510,11 +1541,7 @@ fn extract_page_language_book(
     let mut heading_lines: Vec<(usize, String)> = Vec::new();
     for (line, title) in &headings {
         let term = normalize_id(title);
-        if term.is_empty()
-            || term.len() > 80
-            || term == builder.head
-            || reserved_term(&term)
-        {
+        if term.is_empty() || term.len() > 80 || term == builder.head || reserved_term(&term) {
             continue;
         }
         let kind = tech_heading_kind(title, "language");
@@ -1582,14 +1609,25 @@ fn extract_page_language_book(
             }
         }
     }
-    let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?").unwrap();
-    let func_re = Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
-    let function_re = Regex::new(r"^\s*(?:(?:export|default|async)\s+)*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
+    let fn_re =
+        Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_:<>]+))?")
+            .unwrap();
+    let func_re =
+        Regex::new(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)").unwrap();
+    let function_re = Regex::new(
+        r"^\s*(?:(?:export|default|async)\s+)*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)",
+    )
+    .unwrap();
     // Local `let`/`var` bindings are implementation names, not domain terms;
     // keeping them caused false kind conflicts with functions/types of the
     // same book (for example a local `let result` vs a `type Result`).
-    let variable_re = Regex::new(r"^\s*(?:(?:export|default)\s+)*(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=").unwrap();
-    let type_re = Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+    let variable_re = Regex::new(
+        r"^\s*(?:(?:export|default)\s+)*(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=",
+    )
+    .unwrap();
+    let type_re =
+        Regex::new(r"^\s*(?:pub\s+)?(?:struct|enum|type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)")
+            .unwrap();
     let package_re = Regex::new(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let mut decls: BTreeSet<String> = BTreeSet::new();
     for (index, raw) in lines.iter().enumerate() {
@@ -1625,7 +1663,10 @@ fn extract_page_language_book(
                 && decls.insert(name.clone())
                 && builder.signatures.len() < 80
             {
-                let output = caps.get(3).map(|m| m.as_str().to_string()).unwrap_or_else(|| "unit".to_string());
+                let output = caps
+                    .get(3)
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_else(|| "unit".to_string());
                 let inputs: Vec<String> = caps
                     .get(2)
                     .map(|m| {
@@ -1747,15 +1788,8 @@ fn extend_with_rust_listing_effects(builder: &mut Builder, lines: &[&str]) {
                 "code_listing",
                 witness.code_line,
             );
-            if let (Some(line), Some(name)) = (witness.prose_line, witness.prose_name.as_deref())
-            {
-                builder.add_unit(
-                    "effect",
-                    name,
-                    witness.effect_kind,
-                    "code_listing",
-                    line,
-                );
+            if let (Some(line), Some(name)) = (witness.prose_line, witness.prose_name.as_deref()) {
+                builder.add_unit("effect", name, witness.effect_kind, "code_listing", line);
             }
             added = true;
         }
@@ -1773,7 +1807,9 @@ fn extend_with_rust_listing_effects(builder: &mut Builder, lines: &[&str]) {
         },
         DomainLaw {
             name: "provides_role".to_string(),
-            formula: "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role).".to_string(),
+            formula:
+                "provides_role(?x, ?role) :- has_effect(?x, ?effect), effect_role(?effect, ?role)."
+                    .to_string(),
             kind: "rule".to_string(),
         },
     ] {
@@ -1789,12 +1825,11 @@ fn extend_with_rust_listing_effects(builder: &mut Builder, lines: &[&str]) {
 
 pub(crate) fn identifier_from_text(text: &str) -> String {
     const STOP: &[&str] = &[
-        "a", "an", "the", "this", "that", "these", "those", "it", "is", "are", "was",
-        "were", "be", "been", "being", "of", "to", "in", "on", "for", "from", "by",
-        "with", "as", "at", "or", "and", "if", "when", "then", "than", "so", "we",
-        "let", "all", "every", "each", "some", "any", "no", "not", "but", "which",
-        "who", "whose", "where", "there", "here", "into", "over", "under", "between",
-        "through", "during", "before", "after", "above", "below",
+        "a", "an", "the", "this", "that", "these", "those", "it", "is", "are", "was", "were", "be",
+        "been", "being", "of", "to", "in", "on", "for", "from", "by", "with", "as", "at", "or",
+        "and", "if", "when", "then", "than", "so", "we", "let", "all", "every", "each", "some",
+        "any", "no", "not", "but", "which", "who", "whose", "where", "there", "here", "into",
+        "over", "under", "between", "through", "during", "before", "after", "above", "below",
     ];
     let mut picked: Vec<String> = Vec::new();
     for token in text
@@ -1854,7 +1889,11 @@ pub(crate) fn theory_block_identifier(
     }
     if matches!(block.kind.as_str(), "article" | "chapter" | "part") && !block.label.is_empty() {
         let name = normalize_id(&format!("{}_{}", block.kind, block.label));
-        return if reserved_term(&name) { String::new() } else { name };
+        return if reserved_term(&name) {
+            String::new()
+        } else {
+            name
+        };
     }
     let start = block.line.min(lines.len().saturating_add(1));
     let end = block.end_line.min(lines.len().saturating_add(1));
@@ -1914,11 +1953,7 @@ fn extract_outline_theory_book(
             continue;
         }
         let term = theory_block_identifier(block, &lines);
-        if term.is_empty()
-            || term.len() > 80
-            || term == builder.head
-            || reserved_term(&term)
-        {
+        if term.is_empty() || term.len() > 80 || term == builder.head || reserved_term(&term) {
             continue;
         }
         let kind = theory_concept_kind(schema, &block.kind);
@@ -2014,7 +2049,11 @@ fn extract_outline_theory_book(
                 continue;
             }
             let name = identifier_from_text(raw);
-            if name.is_empty() || name.len() > 96 || reserved_term(&name) || !form_claims.insert(name.clone()) {
+            if name.is_empty()
+                || name.len() > 96
+                || reserved_term(&name)
+                || !form_claims.insert(name.clone())
+            {
                 continue;
             }
             let kind = theory_concept_kind(schema, form);
@@ -2071,9 +2110,9 @@ pub fn ingest_book_with_proposals_and_shape(
         "markup" if outline.recipes.len() >= MIN_MARKUP_RECIPES => {
             extract_recipe_book(head, route, key, hash, license, source_kind, &outline)
         }
-        "markup" => extract_markup_reference_book(
-            head, route, key, hash, license, source_kind, &outline,
-        ),
+        "markup" => {
+            extract_markup_reference_book(head, route, key, hash, license, source_kind, &outline)
+        }
         "language" if outline.markdown_headings.len() >= 2 && outline.has_fences() => {
             extract_markdown_book(head, route, key, hash, license, &lines, source_kind)
         }
@@ -2143,8 +2182,16 @@ fn supported_proposal_kind(kind: &str) -> bool {
 fn is_claim_unit_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "claim" | "proposition" | "theorem" | "lemma" | "corollary" | "axiom" | "rule"
-            | "conditional" | "equation" | "law"
+        "claim"
+            | "proposition"
+            | "theorem"
+            | "lemma"
+            | "corollary"
+            | "axiom"
+            | "rule"
+            | "conditional"
+            | "equation"
+            | "law"
     )
 }
 
@@ -2170,7 +2217,13 @@ pub(crate) fn apply_structured_units(
         .candidate
         .relations
         .iter()
-        .map(|relation| (relation.kind.clone(), relation.from.clone(), relation.to.clone()))
+        .map(|relation| {
+            (
+                relation.kind.clone(),
+                relation.from.clone(),
+                relation.to.clone(),
+            )
+        })
         .collect();
     let mut signatures: BTreeMap<String, Signature> = extraction
         .candidate
@@ -2186,7 +2239,12 @@ pub(crate) fn apply_structured_units(
         if !supported_proposal_kind(&unit.kind)
             || unit.name.contains('.')
             || unit.name.contains('/')
-            || unit.name.chars().filter(|ch| !ch.is_alphanumeric() && *ch != '_').count() > 0
+            || unit
+                .name
+                .chars()
+                .filter(|ch| !ch.is_alphanumeric() && *ch != '_')
+                .count()
+                > 0
             || unit.role.trim().is_empty()
             || !replay_unit(unit, lines)
         {
@@ -2197,14 +2255,11 @@ pub(crate) fn apply_structured_units(
         if unit.source_hash.trim().is_empty() {
             unit.source_hash = hash.to_string();
         }
-        let duplicate = evidence
-            .units
-            .iter()
-            .any(|existing| {
-                existing.kind == unit.kind
-                    && existing.name == unit.name
-                    && existing.locator == unit.locator
-            });
+        let duplicate = evidence.units.iter().any(|existing| {
+            existing.kind == unit.kind
+                && existing.name == unit.name
+                && existing.locator == unit.locator
+        });
         if duplicate {
             continue;
         }
@@ -2212,17 +2267,9 @@ pub(crate) fn apply_structured_units(
             name: unit.name.clone(),
             kind: unit.role.clone(),
         });
-        relations.insert((
-            "has_component".to_string(),
-            head.clone(),
-            unit.name.clone(),
-        ));
+        relations.insert(("has_component".to_string(), head.clone(), unit.name.clone()));
         if is_claim_unit_kind(&unit.kind) {
-            relations.insert((
-                "asserts".to_string(),
-                head.clone(),
-                unit.name.clone(),
-            ));
+            relations.insert(("asserts".to_string(), head.clone(), unit.name.clone()));
             added_claims = true;
             evidence.claims += 1;
         }
@@ -2238,10 +2285,12 @@ pub(crate) fn apply_structured_units(
     }
     if text_free_ok {
         if added_claims {
-            concepts.entry("asserted_claim".to_string()).or_insert(Concept {
-                name: "asserted_claim".to_string(),
-                kind: "relation".to_string(),
-            });
+            concepts
+                .entry("asserted_claim".to_string())
+                .or_insert(Concept {
+                    name: "asserted_claim".to_string(),
+                    kind: "relation".to_string(),
+                });
             if !extraction
                 .candidate
                 .laws
@@ -2345,19 +2394,20 @@ fn extract_markup_reference_book(
         .iter()
         .enumerate()
         .filter_map(|(index, raw)| {
-            reference_element_at(raw, lines.get(index + 1).copied())
-                .map(|tag| (index + 1, tag))
+            reference_element_at(raw, lines.get(index + 1).copied()).map(|tag| (index + 1, tag))
         })
         .collect();
     let attributes: Vec<(usize, String)> = lines
         .iter()
         .enumerate()
         .filter_map(|(index, raw)| {
-            reference_attribute_at(raw, lines.get(index + 1).copied())
-                .map(|attr| (index + 1, attr))
+            reference_attribute_at(raw, lines.get(index + 1).copied()).map(|attr| (index + 1, attr))
         })
         .collect();
-    let first_element_line = elements.first().map(|(line, _)| *line).unwrap_or(usize::MAX);
+    let first_element_line = elements
+        .first()
+        .map(|(line, _)| *line)
+        .unwrap_or(usize::MAX);
     let mut sections: BTreeSet<String> = elements
         .iter()
         .map(|(_, tag)| normalize_id(tag))
@@ -2415,9 +2465,7 @@ fn extract_markup_reference_book(
         if !attributes_seen.insert(attr_name.clone()) {
             continue;
         }
-        if section == "global_attributes"
-            && builder.normative_sections.insert(section.clone())
-        {
+        if section == "global_attributes" && builder.normative_sections.insert(section.clone()) {
             builder.add_concept(&section, "structure");
             builder.add_relation("has_component", &head_for_section, &section);
         }
@@ -2445,7 +2493,14 @@ fn extract_recipe_book(
 ) -> BookExtraction {
     let lines: Vec<&str> = outline.lines.iter().map(String::as_str).collect();
     let recipes = &outline.recipes;
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
     let recipe_sections: BTreeSet<String> = recipes
         .iter()
         .filter_map(|recipe| {
@@ -2482,7 +2537,12 @@ fn extract_recipe_book(
         for (line_no, raw) in &recipe.solution_lines {
             for caps in tag_re.captures_iter(raw) {
                 let tag = caps[1].to_ascii_lowercase();
-                if tag.len() < 2 || tag.len() > 24 || !tag.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-') {
+                if tag.len() < 2
+                    || tag.len() > 24
+                    || !tag
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+                {
                     continue;
                 }
                 let line = *line_no;
@@ -2509,10 +2569,17 @@ fn extract_recipe_book(
                 if let Some(attr_caps) = &caps.get(2) {
                     for ac in attr_re.captures_iter(attr_caps.as_str()) {
                         let attr = ac[1].to_ascii_lowercase();
-                        if attr.is_empty() || attr.len() > 32 || attr.contains('.') || attr.starts_with("data-") && attr.len() > 32 {
+                        if attr.is_empty()
+                            || attr.len() > 32
+                            || attr.contains('.')
+                            || attr.starts_with("data-") && attr.len() > 32
+                        {
                             continue;
                         }
-                        if !attr.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':')) {
+                        if !attr
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':'))
+                        {
                             continue;
                         }
                         attrs.entry(attr.clone()).or_insert(line);
@@ -2561,9 +2628,7 @@ fn shell_heading_parts(heading_re: &Regex, raw: &str) -> Option<(String, String,
     }
     let first = title.chars().next().unwrap_or(' ');
     let lower = title.to_ascii_lowercase();
-    if !first.is_uppercase()
-        && !(title.split_whitespace().count() <= 3 || lower.contains('/'))
-    {
+    if !first.is_uppercase() && !(title.split_whitespace().count() <= 3 || lower.contains('/')) {
         return None;
     }
     let term = normalize_id(title);
@@ -2576,9 +2641,18 @@ fn shell_heading_parts(heading_re: &Regex, raw: &str) -> Option<(String, String,
 
 fn shell_heading_excluded(title: &str) -> bool {
     let lower = title.to_ascii_lowercase();
-    ["example", "examples", "exercise", "exercises", "questions", "preface", "acknowledgments", "bugs"]
-        .iter()
-        .any(|cue| lower.contains(cue))
+    [
+        "example",
+        "examples",
+        "exercise",
+        "exercises",
+        "questions",
+        "preface",
+        "acknowledgments",
+        "bugs",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue))
 }
 
 fn extract_shell_book(
@@ -2590,7 +2664,14 @@ fn extract_shell_book(
     lines: &[&str],
     source_kind: &str,
 ) -> BookExtraction {
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
     builder.add_role("command", "operation");
     let heading_re = Regex::new(r"^(\d+(?:\.\d+)+|[A-Z]\.\d+)\.?\s+(.+)$").unwrap();
     let prompt_re = Regex::new(r"^\$\s+([A-Za-z_][A-Za-z0-9_.-]*)").unwrap();
@@ -2620,7 +2701,11 @@ fn extract_shell_book(
             continue;
         }
         if let Some(caps) = prompt_re.captures(line) {
-            let cmd = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_ascii_lowercase();
+            let cmd = caps
+                .get(1)
+                .map(|m| m.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             if cmd.is_empty() || cmd.starts_with('-') || cmd.len() > 32 {
                 continue;
             }
@@ -2634,7 +2719,9 @@ fn extract_shell_book(
                 builder.add_relation("has_component", &builder.head.clone(), &cmd_term);
                 builder.add_unit("signature", &cmd_term, "command", "prompt", index + 1);
             }
-            if builder.signatures.len() < MAX_SIGNATURES && !builder.signatures.contains_key(&cmd_term) {
+            if builder.signatures.len() < MAX_SIGNATURES
+                && !builder.signatures.contains_key(&cmd_term)
+            {
                 builder.signatures.insert(
                     cmd_term.clone(),
                     Signature {
@@ -2667,10 +2754,20 @@ fn extract_markdown_book(
     lines: &[&str],
     source_kind: &str,
 ) -> BookExtraction {
-    let mut builder = Builder::new(head, route, key.to_string(), hash.to_string(), license, source_kind);
+    let mut builder = Builder::new(
+        head,
+        route,
+        key.to_string(),
+        hash.to_string(),
+        license,
+        source_kind,
+    );
     let heading_re = Regex::new(r"^(#{1,6})\s+(.+?)\s*#*\s*$").unwrap();
-    let bullet_re = Regex::new(r"^[-*]\s+(?:\*\*)?`([^`]+)`(?:\*\*)?(?:\s*[-:—]\s*|\s+)(.+)$").unwrap();
-    let fn_re = Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_<>]+))?").unwrap();
+    let bullet_re =
+        Regex::new(r"^[-*]\s+(?:\*\*)?`([^`]+)`(?:\*\*)?(?:\s*[-:—]\s*|\s+)(.+)$").unwrap();
+    let fn_re =
+        Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([A-Za-z0-9_<>]+))?")
+            .unwrap();
     let mut scanned_section = String::new();
     let mut markdown_sections: BTreeSet<String> = BTreeSet::new();
     {
@@ -2751,7 +2848,7 @@ fn extract_markdown_book(
                 if terms.insert(name.clone()) && terms.len() <= MAX_TERMS {
                     builder.add_concept(&name, "function");
                     let head = builder.head.clone();
-                builder.add_relation("has_component", &head, &name);
+                    builder.add_relation("has_component", &head, &name);
                     builder.add_unit("signature", &name, "function", &code_section, index + 1);
                 }
             }
@@ -2768,7 +2865,10 @@ fn extract_markdown_book(
             while stack.last().is_some_and(|(depth, _)| *depth >= level) {
                 stack.pop();
             }
-            let parent = stack.last().map(|(_, term)| term.clone()).unwrap_or_else(|| builder.head.clone());
+            let parent = stack
+                .last()
+                .map(|(_, term)| term.clone())
+                .unwrap_or_else(|| builder.head.clone());
             if level <= 2 {
                 current_section = term.clone();
             }
@@ -2811,7 +2911,10 @@ fn extract_markdown_book(
                 builder.add_concept(&term, &kind);
                 builder.add_relation(
                     "has_component",
-                    &stack.last().map(|(_, term)| term.clone()).unwrap_or_else(|| builder.head.clone()),
+                    &stack
+                        .last()
+                        .map(|(_, term)| term.clone())
+                        .unwrap_or_else(|| builder.head.clone()),
                     &term,
                 );
                 builder.add_unit("term", &term, &kind, &current_section, index + 1);
@@ -2848,7 +2951,10 @@ fn license_hint(text: &str) -> String {
     for (needle, label) in [
         ("bsd-3-clause", "BSD-3-Clause"),
         ("cc by-nc-sa 4.0", "CC BY-NC-SA 4.0"),
-        ("attribution noncommercial sharealike 4.0", "CC BY-NC-SA 4.0"),
+        (
+            "attribution noncommercial sharealike 4.0",
+            "CC BY-NC-SA 4.0",
+        ),
         ("cc by 4.0", "CC BY 4.0"),
         ("creative commons attribution 4.0", "CC BY 4.0"),
         ("project gutenberg", "Project Gutenberg (public domain)"),
@@ -2909,10 +3015,42 @@ pub(crate) fn reserved_term(name: &str) -> bool {
 
 fn title_token(text: &str) -> Option<String> {
     const GENERIC: [&str; 36] = [
-        "the", "a", "an", "of", "and", "or", "for", "to", "in", "on", "with", "by", "learning",
-        "cookbook", "book", "guide", "handbook", "manual", "edition", "volume", "vol", "tour",
-        "introduction", "principles", "practice", "programming", "language", "shell", "comprehensive",
-        "modern", "practical", "essential", "essentials", "table", "reference", "pocket",
+        "the",
+        "a",
+        "an",
+        "of",
+        "and",
+        "or",
+        "for",
+        "to",
+        "in",
+        "on",
+        "with",
+        "by",
+        "learning",
+        "cookbook",
+        "book",
+        "guide",
+        "handbook",
+        "manual",
+        "edition",
+        "volume",
+        "vol",
+        "tour",
+        "introduction",
+        "principles",
+        "practice",
+        "programming",
+        "language",
+        "shell",
+        "comprehensive",
+        "modern",
+        "practical",
+        "essential",
+        "essentials",
+        "table",
+        "reference",
+        "pocket",
     ];
     let tokens: Vec<String> = text
         .split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -2930,17 +3068,15 @@ fn title_token(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{load_domain_model, train_domains_with_seeds, DomainAnswer};
+    use crate::domain::{DomainAnswer, load_domain_model, train_domains_with_seeds};
     use crate::learn::TrainInput;
     use rheo_reason::domain_pack::DomainPack;
     use std::fs;
     use std::path::{Path, PathBuf};
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-domain-induct-{tag}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-domain-induct-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -3078,16 +3214,20 @@ mod tests {
         assert!(book.evidence.normative_blocks >= 3);
         assert!(book.evidence.signatures >= 2);
         assert!(book.evidence.held_out_blocks > 0);
-        assert_eq!(book.evidence.held_out_matched, book.evidence.held_out_blocks);
+        assert_eq!(
+            book.evidence.held_out_matched,
+            book.evidence.held_out_blocks
+        );
         assert_eq!(book.evidence.held_out_precision_bps, 10_000);
         assert_eq!(book.evidence.held_out_recall_bps, 10_000);
         assert!(book.evidence.replay_matched == book.evidence.replay_checked);
         assert!(router_expectation(&book.candidate, &book.evidence).is_some());
-        assert!(book
-            .candidate
-            .concepts
-            .iter()
-            .any(|concept| concept.name == "type" && concept.kind == "type"));
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "type" && concept.kind == "type")
+        );
 
         let dir = scratch("md");
         let models = dir.join("models");
@@ -3128,10 +3268,28 @@ mod tests {
         let zorp = model.domains.iter().find(|d| d.name == "zorp").unwrap();
         assert_eq!(blorp.kind, "markup_language");
         assert_eq!(zorp.kind, "shell");
-        assert!(blorp.concepts.iter().any(|c| c.name == "widget" && c.kind == "element"));
-        assert!(blorp.concepts.iter().any(|c| c.name == "kind" && c.kind == "attribute"));
-        assert!(zorp.concepts.iter().any(|c| c.name == "command" && c.kind == "operation"));
-        assert!(zorp.concepts.iter().any(|c| c.name == "opt_fast" && c.kind == "option"));
+        assert!(
+            blorp
+                .concepts
+                .iter()
+                .any(|c| c.name == "widget" && c.kind == "element")
+        );
+        assert!(
+            blorp
+                .concepts
+                .iter()
+                .any(|c| c.name == "kind" && c.kind == "attribute")
+        );
+        assert!(
+            zorp.concepts
+                .iter()
+                .any(|c| c.name == "command" && c.kind == "operation")
+        );
+        assert!(
+            zorp.concepts
+                .iter()
+                .any(|c| c.name == "opt_fast" && c.kind == "option")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3255,9 +3413,11 @@ mod tests {
                 book.candidate.concepts
             );
         }
-        assert!(book.candidate.concepts.iter().any(|item| {
-            item.name == "command_line_arguments" && item.kind == "input_effect"
-        }));
+        assert!(
+            book.candidate.concepts.iter().any(|item| {
+                item.name == "command_line_arguments" && item.kind == "input_effect"
+            })
+        );
         assert!(book.candidate.relations.iter().any(|relation| {
             relation.kind == "has_effect"
                 && relation.from == "env_args"
@@ -3267,8 +3427,18 @@ mod tests {
             fact.pred == "effect_role"
                 && fact.args == ["command_line_arguments", "effect_role_input"]
         }));
-        assert!(book.candidate.laws.iter().any(|law| law.name == "provides_role"));
-        assert!(book.candidate.laws.iter().any(|law| law.name == "uses_effect"));
+        assert!(
+            book.candidate
+                .laws
+                .iter()
+                .any(|law| law.name == "provides_role")
+        );
+        assert!(
+            book.candidate
+                .laws
+                .iter()
+                .any(|law| law.name == "uses_effect")
+        );
         assert!(
             book.evidence
                 .units
@@ -3308,7 +3478,11 @@ mod tests {
         let text = page_language_book();
         let book = ingest_book(&text, "library:zap.txt", "hash-zap", "library").unwrap();
         assert_eq!(book.candidate.name, "zap");
-        assert_eq!(book.candidate.kind, "programming_language", "{:?}", book.evidence.cause);
+        assert_eq!(
+            book.candidate.kind, "programming_language",
+            "{:?}",
+            book.evidence.cause
+        );
         assert_eq!(book.evidence.schema, "language");
         assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
         assert!(book.evidence.signatures >= 4, "{:?}", book.evidence);
@@ -3324,15 +3498,28 @@ mod tests {
             .find(|projection| projection.schema == "shell")
             .expect("shell projection");
         assert_eq!(shell.components.get("prompts"), Some(&1));
-        assert!(shell.components.contains_key("structural_density_bps"), "{shell:?}");
-        assert!(book.candidate.concepts.iter().any(|c| c.name == "type" && c.kind == "type"));
+        assert!(
+            shell.components.contains_key("structural_density_bps"),
+            "{shell:?}"
+        );
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|c| c.name == "type" && c.kind == "type")
+        );
         let dir = scratch("page-lang");
         let models = dir.join("models");
         let report = train_book(&dir, &models, "zap.txt", &text);
         assert_eq!(report.auto_admitted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        assert!(model.domains.iter().any(|d| d.name == "zap" && d.kind == "programming_language"));
+        assert!(
+            model
+                .domains
+                .iter()
+                .any(|d| d.name == "zap" && d.kind == "programming_language")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3646,7 +3833,10 @@ mod tests {
         let book = ingest_book(&text, "library:zorch.md", "hash-zorch", "library").unwrap();
         assert_eq!(book.evidence.schema, "language");
         assert!(!book.evidence.admitted);
-        assert_eq!(book.evidence.cause.as_deref(), Some("below_precision_target"));
+        assert_eq!(
+            book.evidence.cause.as_deref(),
+            Some("below_precision_target")
+        );
         assert!(book.evidence.held_out_blocks > 0);
         assert_eq!(book.evidence.held_out_matched, 0);
         assert_eq!(book.evidence.held_out_precision_bps, 0);
@@ -3700,12 +3890,14 @@ mod tests {
         )
         .unwrap();
         let shape = crate::model::load(&models).unwrap().unwrap();
-        assert!(shape
-            .sections
-            .iter()
-            .any(|section| section.source == "library:zcalc.txt"
-                && section.source_hash == hash
-                && section.has_domain_form()));
+        assert!(
+            shape
+                .sections
+                .iter()
+                .any(|section| section.source == "library:zcalc.txt"
+                    && section.source_hash == hash
+                    && section.has_domain_form())
+        );
         let report = train_book(&dir, &models, "zcalc.txt", &text);
         assert!(report.guided_sections > 0, "{report:?}");
         assert!(
@@ -3728,23 +3920,25 @@ mod tests {
         assert!(!manifest.exchanges.is_empty());
         let ledger = crate::ledger::load(&models).unwrap().unwrap();
         ledger.verify().unwrap();
-        assert!(ledger
-            .events
-            .iter()
-            .any(|record| matches!(record.event, crate::ledger::LearningEvent::Exchange { .. })));
+        assert!(
+            ledger.events.iter().any(|record| matches!(
+                record.event,
+                crate::ledger::LearningEvent::Exchange { .. }
+            ))
+        );
         assert_eq!(manifest.exchanges, ledger.exchanges(Some("domain-model")));
-        let domain_model = crate::domain::load_domain_model(&models)
-            .unwrap()
-            .unwrap();
+        let domain_model = crate::domain::load_domain_model(&models).unwrap().unwrap();
         ledger
             .verify_domain_projection(&domain_model, &manifest)
             .unwrap();
-        assert!(report
-            .exploration
-            .ablations
-            .iter()
-            .any(|ablation| ablation.kind == "domain_claim_extraction"
-                || ablation.kind == "schema_routing"));
+        assert!(
+            report
+                .exploration
+                .ablations
+                .iter()
+                .any(|ablation| ablation.kind == "domain_claim_extraction"
+                    || ablation.kind == "schema_routing")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3786,20 +3980,19 @@ mod tests {
         assert!(book.evidence.claims >= 5, "{:?}", book.evidence);
         assert_eq!(book.evidence.recipes, 0);
         assert_eq!(book.evidence.signatures, 0);
-        assert!(book
-            .evidence
-            .units
-            .iter()
-            .any(|unit| unit.locator.contains('-') && unit.kind == "definition"));
+        assert!(
+            book.evidence
+                .units
+                .iter()
+                .any(|unit| unit.locator.contains('-') && unit.kind == "definition")
+        );
         assert_eq!(
-            book.evidence.held_out_precision_bps,
-            10_000,
+            book.evidence.held_out_precision_bps, 10_000,
             "{:?}",
             book.evidence
         );
         assert_eq!(
-            book.evidence.held_out_recall_bps,
-            10_000,
+            book.evidence.held_out_recall_bps, 10_000,
             "{:?}",
             book.evidence
         );
@@ -3812,7 +4005,11 @@ mod tests {
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
         let findings = model.findings();
-        assert!(findings.iter().all(|finding| finding.id.starts_with("finding_")));
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.id.starts_with("finding_"))
+        );
         assert!(findings.iter().all(|finding| !finding.spans.is_empty()));
         let function = model
             .lookup_findings("what is a function?")
@@ -3822,9 +4019,11 @@ mod tests {
         assert_eq!(function.form, "term");
         assert_eq!(function.key, "function");
         assert!(!function.spans.is_empty());
-        assert!(findings
-            .iter()
-            .any(|finding| finding.form == "claim" && finding.key.starts_with("claim(")));
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.form == "claim" && finding.key.starts_with("claim("))
+        );
         assert!(model.lookup_findings("what is absent?").is_empty());
         let mut shape_model = crate::model::ShapeModel::empty();
         for (scheme, sources) in [
@@ -3871,7 +4070,10 @@ mod tests {
         assert!(pack.derives("uses", &["zcalc", "functions"]));
         assert!(pack.derives("asserted_claim", &["zcalc", "function_maps_each_input"]));
         let model_text = fs::read_to_string(models.join("domain-model.rheom")).unwrap();
-        assert!(!model_text.contains("vertical line intersects"), "{model_text}");
+        assert!(
+            !model_text.contains("vertical line intersects"),
+            "{model_text}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3915,8 +4117,9 @@ mod tests {
         let claim = before
             .fingerprints
             .iter()
-            .find(|fingerprint| fingerprint.kind == "claim"
-                && fingerprint.template.contains("function_codomain"))
+            .find(|fingerprint| {
+                fingerprint.kind == "claim" && fingerprint.template.contains("function_codomain")
+            })
             .expect("function codomain claim fingerprint");
         assert_eq!(claim.support, 1);
         assert_eq!(claim.spans.len(), 1);
@@ -3944,18 +4147,24 @@ mod tests {
         assert_eq!(merged.support, 2);
         assert_eq!(merged.sources.len(), 2);
         assert_eq!(merged.spans.len(), 2);
-        assert!(merged
-            .sources
-            .iter()
-            .any(|source| source == "library:zcalc-a.txt"));
-        assert!(merged
-            .sources
-            .iter()
-            .any(|source| source == "library:zcalc-b.txt"));
-        assert!(after
-            .fingerprints
-            .iter()
-            .any(|fingerprint| fingerprint.kind == "rule" && fingerprint.support >= 2));
+        assert!(
+            merged
+                .sources
+                .iter()
+                .any(|source| source == "library:zcalc-a.txt")
+        );
+        assert!(
+            merged
+                .sources
+                .iter()
+                .any(|source| source == "library:zcalc-b.txt")
+        );
+        assert!(
+            after
+                .fingerprints
+                .iter()
+                .any(|fingerprint| fingerprint.kind == "rule" && fingerprint.support >= 2)
+        );
         let stats = after.ledger_stats();
         assert!(stats.terms > 0);
         assert!(stats.fingerprints >= 2);
@@ -4044,26 +4253,39 @@ mod tests {
     #[test]
     fn code_region_language_detection_accepts_bun_and_rejects_examples_and_math_prose() {
         assert!(is_page_language_declaration("export function alpha(x) {"));
-        assert!(is_page_language_declaration("const server = Bun.serve({});"));
-        assert!(!is_page_language_declaration("function f (x) = x + 1 in math prose"));
-        assert!(!is_page_language_declaration("const is a keyword in JavaScript prose"));
+        assert!(is_page_language_declaration(
+            "const server = Bun.serve({});"
+        ));
+        assert!(!is_page_language_declaration(
+            "function f (x) = x + 1 in math prose"
+        ));
+        assert!(!is_page_language_declaration(
+            "const is a keyword in JavaScript prose"
+        ));
 
         let text = js_page_language_book();
         let book = ingest_book(&text, "library:bun.txt", "hash-bun", "library").unwrap();
         assert_eq!(book.evidence.schema, "language", "{:?}", book.evidence);
         assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
         assert!(book.evidence.signatures >= 3, "{:?}", book.evidence);
-        assert!(book
-            .candidate
-            .concepts
-            .iter()
-            .any(|concept| concept.name == "server" && concept.kind == "component"));
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "server" && concept.kind == "component")
+        );
 
         let cookbook = recipe_book().replace(
             "Problem\nYou want to create a widget for a page.\nSolution\n<widget kind=\"aurora\">",
             "Problem\nYou want to animate a widget with JavaScript.\nSolution\nfunction play() { var audio = 1; }\n<widget kind=\"aurora\">",
         );
-        let markup = ingest_book(&cookbook, "library:cookbook.txt", "hash-cookbook", "library").unwrap();
+        let markup = ingest_book(
+            &cookbook,
+            "library:cookbook.txt",
+            "hash-cookbook",
+            "library",
+        )
+        .unwrap();
         assert_eq!(markup.evidence.schema, "markup", "{:?}", markup.evidence);
 
         let math = [
@@ -4128,9 +4350,11 @@ mod tests {
         if let Some(row) = bad_manifest.sources.values_mut().next() {
             row.ledger_event = Some("event_missing".to_string());
         }
-        assert!(first_ledger
-            .verify_domain_projection(&first, &bad_manifest)
-            .is_err());
+        assert!(
+            first_ledger
+                .verify_domain_projection(&first, &bad_manifest)
+                .is_err()
+        );
         let mut tampered = first_ledger.clone();
         if let crate::ledger::LearningEvent::Observe { observe } = &mut tampered.events[0].event {
             observe.source = "tampered".to_string();
@@ -4217,7 +4441,9 @@ mod tests {
     fn duplicate_auto_candidate_links_covered_by_without_overwriting_gold() {
         let dir = scratch("covered-by");
         let models = dir.join("models");
-        let first_text = markdown_book().replace("# Zorch", "# Wgsl").replace("Zorch", "Wgsl");
+        let first_text = markdown_book()
+            .replace("# Zorch", "# Wgsl")
+            .replace("Zorch", "Wgsl");
         let second_text = format!("{first_text}\nExtra note line for a different source hash.\n");
         let first_path = dir.join("wgsl.md");
         let second_path = dir.join("wgsl2.md");
@@ -4267,10 +4493,7 @@ mod tests {
             .find(|contribution| contribution.relation == "covered_by")
             .expect("covered_by contribution");
         assert_eq!(covered.target_domain, target.id);
-        assert_eq!(
-            covered.evidence.as_deref(),
-            candidate.admission.as_deref()
-        );
+        assert_eq!(covered.evidence.as_deref(), candidate.admission.as_deref());
         assert_eq!(
             covered.source_hash,
             after.evidence[covered.evidence.as_ref().unwrap()].source_hash
@@ -4354,23 +4577,34 @@ mod tests {
     #[test]
     fn markup_reference_books_extract_elements_and_attributes_without_recipes() {
         let text = markup_reference_book();
-        let book = ingest_book(&text, "library:html5_ref.txt", "hash-html5-ref", "library").unwrap();
+        let book =
+            ingest_book(&text, "library:html5_ref.txt", "hash-html5-ref", "library").unwrap();
         assert_eq!(book.candidate.name, "html5");
-        assert_eq!(book.candidate.kind, "markup_language", "{:?}", book.evidence);
+        assert_eq!(
+            book.candidate.kind, "markup_language",
+            "{:?}",
+            book.evidence
+        );
         assert_eq!(book.evidence.schema, "markup");
         assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
-        assert!(book.evidence.references >= MIN_MARKUP_REFERENCES, "{:?}", book.evidence);
+        assert!(
+            book.evidence.references >= MIN_MARKUP_REFERENCES,
+            "{:?}",
+            book.evidence
+        );
         assert_eq!(book.evidence.recipes, 0);
-        assert!(book
-            .candidate
-            .concepts
-            .iter()
-            .any(|concept| concept.name == "article" && concept.kind == "element"));
-        assert!(book
-            .candidate
-            .concepts
-            .iter()
-            .any(|concept| concept.name == "class" && concept.kind == "attribute"));
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "article" && concept.kind == "element")
+        );
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "class" && concept.kind == "attribute")
+        );
         assert_eq!(book.evidence.replay_matched, book.evidence.replay_checked);
         assert_eq!(book.evidence.held_out_precision_bps, 10_000);
         assert_eq!(book.evidence.held_out_recall_bps, 10_000);
@@ -4380,10 +4614,12 @@ mod tests {
         assert_eq!(report.auto_admitted, 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        assert!(model
-            .domains
-            .iter()
-            .any(|domain| domain.name == "html5" && domain.kind == "markup_language"));
+        assert!(
+            model
+                .domains
+                .iter()
+                .any(|domain| domain.name == "html5" && domain.kind == "markup_language")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4417,23 +4653,30 @@ mod tests {
         assert!(report.contributions_added >= 1, "{report:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
         model.verify().unwrap();
-        assert!(model
-            .contributions
-            .iter()
-            .any(|contribution| contribution.relation == "example_instance"
-                && contribution.scope == "recipe"
-                && contribution.term == "widget"));
+        assert!(
+            model
+                .contributions
+                .iter()
+                .any(|contribution| contribution.relation == "example_instance"
+                    && contribution.scope == "recipe"
+                    && contribution.term == "widget")
+        );
         let target = model
             .domains
             .iter()
             .find(|domain| domain.name == "blorp")
             .expect("markup target");
-        assert!(!target.pack_text.contains("example_instance") || target.pack_text.contains("has_attribute"));
-        assert!(model
-            .contributions
-            .iter()
-            .filter(|c| c.relation == "example_instance")
-            .all(|c| c.target_domain == target.id));
+        assert!(
+            !target.pack_text.contains("example_instance")
+                || target.pack_text.contains("has_attribute")
+        );
+        assert!(
+            model
+                .contributions
+                .iter()
+                .filter(|c| c.relation == "example_instance")
+                .all(|c| c.target_domain == target.id)
+        );
 
         let dir2 = scratch("contrib-contract");
         let models2 = dir2.join("models");
@@ -4462,22 +4705,28 @@ mod tests {
         assert_eq!(report.covered_by_added, 1, "{report:?}");
         let model = load_domain_model(&models2).unwrap().unwrap();
         model.verify().unwrap();
-        assert!(model
-            .contributions
-            .iter()
-            .any(|contribution| contribution.relation == "implements_contract"
-                && contribution.scope == "signature"
-                && contribution.kind == "function"));
+        assert!(
+            model
+                .contributions
+                .iter()
+                .any(
+                    |contribution| contribution.relation == "implements_contract"
+                        && contribution.scope == "signature"
+                        && contribution.kind == "function"
+                )
+        );
         let target = model
             .domains
             .iter()
             .find(|domain| domain.name == "zap")
             .expect("language target");
-        assert!(model
-            .contributions
-            .iter()
-            .filter(|c| c.relation == "implements_contract")
-            .all(|c| c.target_domain == target.id));
+        assert!(
+            model
+                .contributions
+                .iter()
+                .filter(|c| c.relation == "implements_contract")
+                .all(|c| c.target_domain == target.id)
+        );
         let mut retracted = model.clone();
         retracted.retract(&target.id, "fixture retraction").unwrap();
         assert!(retracted.active_contributions().is_empty());
@@ -4525,8 +4774,7 @@ mod tests {
             end_line: lines.len(),
             forms: BTreeMap::from([("conditional".to_string(), 2)]),
         };
-        let plain =
-            ingest_book(&text, "library:zhint.txt", "hash-zhint", "library").unwrap();
+        let plain = ingest_book(&text, "library:zhint.txt", "hash-zhint", "library").unwrap();
         let guided = ingest_book_with_proposals_and_shape(
             &text,
             "library:zhint.txt",
@@ -4536,14 +4784,24 @@ mod tests {
             &[section],
         )
         .unwrap();
-        assert_eq!(guided.evidence.schema, "mathematics", "{:?}", guided.evidence);
+        assert_eq!(
+            guided.evidence.schema, "mathematics",
+            "{:?}",
+            guided.evidence
+        );
         assert!(guided.evidence.admitted, "{:?}", guided.evidence.cause);
-        assert!(guided.evidence.claims > plain.evidence.claims, "{:?}", guided.evidence);
-        assert!(guided
-            .evidence
-            .units
-            .iter()
-            .any(|unit| unit.kind == "conditional"));
+        assert!(
+            guided.evidence.claims > plain.evidence.claims,
+            "{:?}",
+            guided.evidence
+        );
+        assert!(
+            guided
+                .evidence
+                .units
+                .iter()
+                .any(|unit| unit.kind == "conditional")
+        );
         assert_eq!(
             guided.evidence.schema_projections[0]
                 .components
@@ -4552,7 +4810,10 @@ mod tests {
             "{:?}",
             guided.evidence.schema_projections
         );
-        assert_eq!(guided.evidence.replay_matched, guided.evidence.replay_checked);
+        assert_eq!(
+            guided.evidence.replay_matched,
+            guided.evidence.replay_checked
+        );
         assert_eq!(guided.evidence.held_out_recall_bps, 10_000);
     }
 
@@ -4571,7 +4832,11 @@ mod tests {
             .iter()
             .find(|term| term.name == "function")
             .expect("canonical function term");
-        assert!(function.aliases.iter().any(|alias| alias == "functions"), "{:?}", function);
+        assert!(
+            function.aliases.iter().any(|alias| alias == "functions"),
+            "{:?}",
+            function
+        );
         assert_eq!(function.kind, "function");
         assert_eq!(function.support, function.sources.len());
         assert!(!function.sources.is_empty());
@@ -4586,7 +4851,9 @@ mod tests {
         let first = train_book(&dir, &models, "zorch.md", &text);
         assert_eq!(first.auto_admitted, 1, "{first:?}");
         let model = load_domain_model(&models).unwrap().unwrap();
-        let mut manifest = crate::domain::load_domain_manifest(&models).unwrap().unwrap();
+        let mut manifest = crate::domain::load_domain_manifest(&models)
+            .unwrap()
+            .unwrap();
         manifest.extractor = "stale-extractor".to_string();
         crate::domain::save_domain_model(&models, &model, &manifest).unwrap();
         let second = train_book(&dir, &models, "zorch.md", &text);
@@ -4594,7 +4861,12 @@ mod tests {
         let after = load_domain_model(&models).unwrap().unwrap();
         after.verify().unwrap();
         assert!(after.domains.iter().any(|domain| domain.name == "zorch"));
-        assert!(!after.retracted.iter().any(|r| r.domain_id == after.domains[0].id));
+        assert!(
+            !after
+                .retracted
+                .iter()
+                .any(|r| r.domain_id == after.domains[0].id)
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4608,16 +4880,22 @@ mod tests {
             r#"[{"kind":"term","name":"numeric","role":"type","locator":"line:7","section":"types"}]"#,
         )
         .unwrap();
-        let book =
-            ingest_book_with_proposals(&text, "library:zorch.md", "hash-zorch", "library", Some(&good))
-                .unwrap();
+        let book = ingest_book_with_proposals(
+            &text,
+            "library:zorch.md",
+            "hash-zorch",
+            "library",
+            Some(&good),
+        )
+        .unwrap();
         assert!(book.evidence.admitted, "{:?}", book.evidence.cause);
         assert_eq!(book.candidate.tier, "Inferred");
-        assert!(book
-            .candidate
-            .concepts
-            .iter()
-            .any(|concept| concept.name == "numeric" && concept.kind == "type"));
+        assert!(
+            book.candidate
+                .concepts
+                .iter()
+                .any(|concept| concept.name == "numeric" && concept.kind == "type")
+        );
         let bad = dir.join("bad.proposals.json");
         fs::write(
             &bad,

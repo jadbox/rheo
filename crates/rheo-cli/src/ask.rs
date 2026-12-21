@@ -1339,9 +1339,9 @@ pub(crate) fn read_only_refusal(question: &str) -> Option<&'static str> {
         crate::route::Request::Repair { .. } => {
             Some("repair mutates files; use the `fix` route through `move`")
         }
-        crate::route::Request::Construct { .. } | crate::route::Request::Action { .. } => {
-            Some("construction/action requests may mutate or execute; use `move`, `edit`, or `change`")
-        }
+        crate::route::Request::Construct { .. } | crate::route::Request::Action { .. } => Some(
+            "construction/action requests may mutate or execute; use `move`, `edit`, or `change`",
+        ),
         crate::route::Request::Unsupported { .. } => {
             Some("code/action requests are outside read-only `ask`; use a write tool")
         }
@@ -2113,9 +2113,7 @@ fn abductive_probe_json(probe: &rheo_reason::abduction::AbductiveProbe) -> plugi
     ])
 }
 
-fn abductive_probes_json(
-    probes: &[rheo_reason::abduction::AbductiveProbe],
-) -> plugin_api::Json {
+fn abductive_probes_json(probes: &[rheo_reason::abduction::AbductiveProbe]) -> plugin_api::Json {
     plugin_api::Json::array(probes.iter().map(abductive_probe_json).collect())
 }
 
@@ -2179,10 +2177,7 @@ fn emit_propositional_answer(options: &Options, text: &str, statement: &str) -> 
                                 .collect(),
                         ),
                     ),
-                    (
-                        "abductive_probes",
-                        abductive_probes_json(&outcome.probes),
-                    ),
+                    ("abductive_probes", abductive_probes_json(&outcome.probes)),
                 ]);
                 let envelope = rheo_effect::Envelope::rows(
                     Some(options.document.clone()),

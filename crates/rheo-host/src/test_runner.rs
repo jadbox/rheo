@@ -4,9 +4,9 @@
 use crate::ocr::{self, OcrOptions};
 use rheo_code::test_plan::{
     Action, Assertion, CaseResult, CaseStatus, FileObservation, FrameCheck, FrameObservation,
-    HttpObservation, InputEvent, MatchOutcome, Observation, OcrObservation, Probe,
-    LawReplayReport, ProcessObservation, SqliteObservation, StepResult, TestPlan, TestReport,
-    ToolVersion, match_assertion, observation_json, json_pointer,
+    HttpObservation, InputEvent, LawReplayReport, MatchOutcome, Observation, OcrObservation, Probe,
+    ProcessObservation, SqliteObservation, StepResult, TestPlan, TestReport, ToolVersion,
+    json_pointer, match_assertion, observation_json,
 };
 use rheo_reason::learned::derive_facts;
 use serde_json::{Value, json};
@@ -58,19 +58,37 @@ impl TestRunner {
                     let version = probe_program("bash", &["--version"]).map_err(|_| {
                         "capability_unavailable: bash is required by `shell`".to_string()
                     })?;
-                    tools.insert("bash".to_string(), ToolVersion { name: "bash".to_string(), version });
+                    tools.insert(
+                        "bash".to_string(),
+                        ToolVersion {
+                            name: "bash".to_string(),
+                            version,
+                        },
+                    );
                 }
                 "sqlite" => {
                     let version = probe_program("sqlite3", &["--version"]).map_err(|_| {
                         "capability_unavailable: sqlite3 is required by `sqlite`".to_string()
                     })?;
-                    tools.insert("sqlite3".to_string(), ToolVersion { name: "sqlite3".to_string(), version });
+                    tools.insert(
+                        "sqlite3".to_string(),
+                        ToolVersion {
+                            name: "sqlite3".to_string(),
+                            version,
+                        },
+                    );
                 }
                 "http" => {
                     let version = probe_program("curl", &["--version"]).map_err(|_| {
                         "capability_unavailable: curl is required by `http`".to_string()
                     })?;
-                    tools.insert("curl".to_string(), ToolVersion { name: "curl".to_string(), version });
+                    tools.insert(
+                        "curl".to_string(),
+                        ToolVersion {
+                            name: "curl".to_string(),
+                            version,
+                        },
+                    );
                 }
                 "ocr" => {
                     if !self.ocr_script.is_file() {
@@ -91,7 +109,10 @@ impl TestRunner {
                     for case in &plan.cases {
                         for step in &case.steps {
                             for assertion in &step.expect {
-                                if let Assertion::OcrText { lang: Some(lang), .. } = assertion {
+                                if let Assertion::OcrText {
+                                    lang: Some(lang), ..
+                                } = assertion
+                                {
                                     required.push(lang.clone());
                                 }
                             }
@@ -104,7 +125,13 @@ impl TestRunner {
                             ));
                         }
                     }
-                    tools.insert("tesseract".to_string(), ToolVersion { name: "tesseract".to_string(), version });
+                    tools.insert(
+                        "tesseract".to_string(),
+                        ToolVersion {
+                            name: "tesseract".to_string(),
+                            version,
+                        },
+                    );
                 }
                 "display" => {
                     for (program, args) in [
@@ -116,13 +143,20 @@ impl TestRunner {
                         let version = probe_program(program, args).map_err(|_| {
                             format!("capability_unavailable: {program} is required by `display`")
                         })?;
-                        tools.insert(program.to_ascii_lowercase(), ToolVersion {
-                            name: program.to_ascii_lowercase(),
-                            version,
-                        });
+                        tools.insert(
+                            program.to_ascii_lowercase(),
+                            ToolVersion {
+                                name: program.to_ascii_lowercase(),
+                                version,
+                            },
+                        );
                     }
                 }
-                other => return Err(format!("capability_unavailable: unknown capability `{other}`")),
+                other => {
+                    return Err(format!(
+                        "capability_unavailable: unknown capability `{other}`"
+                    ));
+                }
             }
         }
         Ok(tools.into_values().collect())
@@ -137,9 +171,7 @@ impl TestRunner {
             cases.push(self.run_case(plan, &plan_id, case, &binary)?);
         }
         let law_replay = plan.learned_laws.as_ref().map(|laws| {
-            let all_matched = cases
-                .iter()
-                .all(|case| case.status == CaseStatus::Matched);
+            let all_matched = cases.iter().all(|case| case.status == CaseStatus::Matched);
             let mut facts = laws.facts.clone();
             for case in &cases {
                 facts.push(format!("executed(program,{})", case.id));
@@ -182,8 +214,8 @@ impl TestRunner {
         let dir = self.root.join(".rheo").join("reports");
         fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let path = dir.join(format!("{}.json", report.plan_id));
-        let text = serde_json::to_string_pretty(&report.to_json())
-            .map_err(|error| error.to_string())?;
+        let text =
+            serde_json::to_string_pretty(&report.to_json()).map_err(|error| error.to_string())?;
         fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
         Ok(path)
     }
@@ -211,7 +243,10 @@ impl TestRunner {
             }
         }
         if !target.is_file() {
-            return Err(format!("build_failed: target binary not found: {}", target.display()));
+            return Err(format!(
+                "build_failed: target binary not found: {}",
+                target.display()
+            ));
         }
         Ok(target)
     }
@@ -227,7 +262,13 @@ impl TestRunner {
         let safe_case: String = case
             .id
             .chars()
-            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let dir = std::env::temp_dir().join(format!(
             "rheo-test-{}-{}-{}-{}",
@@ -245,9 +286,10 @@ impl TestRunner {
         vars.insert("binary".to_string(), binary.display().to_string());
         vars.insert("port".to_string(), port.to_string());
         vars.insert("base_url".to_string(), format!("http://127.0.0.1:{port}"));
-        let needs_display = case.steps.iter().any(|step| {
-            matches!(step.action, Action::Input { .. } | Action::Capture { .. })
-        });
+        let needs_display = case
+            .steps
+            .iter()
+            .any(|step| matches!(step.action, Action::Input { .. } | Action::Capture { .. }));
         let mut context = CaseContext {
             dir: dir.clone(),
             vars,
@@ -261,7 +303,9 @@ impl TestRunner {
         if needs_display {
             match start_display(&dir) {
                 Ok((display, child)) => {
-                    context.vars.insert("display".to_string(), format!(":{display}"));
+                    context
+                        .vars
+                        .insert("display".to_string(), format!(":{display}"));
                     context.display = Some(DisplaySession { display, child });
                 }
                 Err(error) => {
@@ -305,7 +349,9 @@ impl TestRunner {
                 let outcome = match_assertion(assertion, &observed);
                 if matches!(outcome, MatchOutcome::Mismatch { .. }) {
                     status = CaseStatus::Failed;
-                } else if matches!(outcome, MatchOutcome::Refused(_)) && status == CaseStatus::Matched {
+                } else if matches!(outcome, MatchOutcome::Refused(_))
+                    && status == CaseStatus::Matched
+                {
                     status = CaseStatus::Refused;
                 }
                 assertion_results.push(rheo_code::test_plan::AssertionResult {
@@ -349,11 +395,20 @@ impl TestRunner {
         ctx: &mut CaseContext,
     ) -> Result<Observation, String> {
         match action {
-            Action::Process { argv, stdin, env, cwd, timeout_ms } => {
+            Action::Process {
+                argv,
+                stdin,
+                env,
+                cwd,
+                timeout_ms,
+            } => {
                 if argv.is_empty() {
                     return Err("process action has empty argv".to_string());
                 }
-                let argv: Vec<String> = argv.iter().map(|value| substitute(value, &ctx.vars)).collect();
+                let argv: Vec<String> = argv
+                    .iter()
+                    .map(|value| substitute(value, &ctx.vars))
+                    .collect();
                 let mut command = Command::new(&argv[0]);
                 command.args(&argv[1..]);
                 command.current_dir(resolve_cwd(cwd.as_deref(), ctx)?);
@@ -383,9 +438,7 @@ impl TestRunner {
                     let data = substitute(stdin, &ctx.vars);
                     let _ = pipe.write_all(data.as_bytes());
                 }
-                let timeout = Duration::from_millis(
-                    timeout_ms.unwrap_or(plan.timeout_ms).max(1),
-                );
+                let timeout = Duration::from_millis(timeout_ms.unwrap_or(plan.timeout_ms).max(1));
                 Ok(Observation::Process(run_child(child, timeout)?))
             }
             Action::Shell { script, env, cwd } => {
@@ -393,21 +446,30 @@ impl TestRunner {
                 command.arg("-c").arg(substitute(script, &ctx.vars));
                 command.current_dir(resolve_cwd(cwd.as_deref(), ctx)?);
                 apply_env(&mut command, env, ctx);
-                command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
                 command.process_group(0);
-                let child = command
-                    .spawn()
-                    .map_err(|error| format!("bash: {error}"))?;
+                let child = command.spawn().map_err(|error| format!("bash: {error}"))?;
                 Ok(Observation::Process(run_child(
                     child,
                     Duration::from_millis(plan.timeout_ms.max(1)),
                 )?))
             }
-            Action::StartService { id, command, env, ready } => {
+            Action::StartService {
+                id,
+                command,
+                env,
+                ready,
+            } => {
                 if command.is_empty() {
                     return Err("start_service has empty command".to_string());
                 }
-                let argv: Vec<String> = command.iter().map(|value| substitute(value, &ctx.vars)).collect();
+                let argv: Vec<String> = command
+                    .iter()
+                    .map(|value| substitute(value, &ctx.vars))
+                    .collect();
                 let log_path = ctx.dir.join(format!("service-{id}.log"));
                 let log = OpenOptions::new()
                     .create(true)
@@ -419,7 +481,9 @@ impl TestRunner {
                 cmd.current_dir(&ctx.dir);
                 apply_env(&mut cmd, env, ctx);
                 cmd.stdin(Stdio::null());
-                cmd.stdout(Stdio::from(log.try_clone().map_err(|error| error.to_string())?));
+                cmd.stdout(Stdio::from(
+                    log.try_clone().map_err(|error| error.to_string())?,
+                ));
                 cmd.stderr(Stdio::from(log));
                 cmd.process_group(0);
                 let child = cmd
@@ -427,7 +491,8 @@ impl TestRunner {
                     .map_err(|error| format!("{}: {error}", argv[0]))?;
                 ctx.services.insert(id.clone(), Service { child });
                 if let Some(probe) = ready {
-                    let deadline = Instant::now() + Duration::from_millis(plan.timeout_ms.clamp(1, 15_000));
+                    let deadline =
+                        Instant::now() + Duration::from_millis(plan.timeout_ms.clamp(1, 15_000));
                     loop {
                         if let Some(service) = ctx.services.get_mut(id)
                             && let Ok(Some(status)) = service.child.try_wait()
@@ -472,16 +537,33 @@ impl TestRunner {
                     std::thread::sleep(Duration::from_millis(50));
                 }
             }
-            Action::Http { method, url, headers, body, timeout_ms } => {
+            Action::Http {
+                method,
+                url,
+                headers,
+                body,
+                timeout_ms,
+            } => {
                 let url = substitute(url, &ctx.vars);
-                let method = if method.trim().is_empty() { "GET" } else { method.as_str() };
+                let method = if method.trim().is_empty() {
+                    "GET"
+                } else {
+                    method.as_str()
+                };
                 let headers: Vec<(String, String)> = headers
                     .iter()
                     .map(|(key, value)| (key.clone(), substitute(value, &ctx.vars)))
                     .collect();
                 let body = body.as_ref().map(|value| substitute(value, &ctx.vars));
                 let timeout = timeout_ms.unwrap_or(plan.timeout_ms).max(1);
-                Ok(Observation::Http(http_request(method, &url, &headers, body.as_deref(), timeout, &ctx.dir)?))
+                Ok(Observation::Http(http_request(
+                    method,
+                    &url,
+                    &headers,
+                    body.as_deref(),
+                    timeout,
+                    &ctx.dir,
+                )?))
             }
             Action::Input { events, target } => {
                 let display = ctx
@@ -560,7 +642,13 @@ impl TestRunner {
                 let sql = substitute(sql, &ctx.vars);
                 Observation::Sqlite(sqlite_query(&full, &sql))
             }
-            Assertion::OcrText { capture, region, lang, psm, .. } => {
+            Assertion::OcrText {
+                capture,
+                region,
+                lang,
+                psm,
+                ..
+            } => {
                 let Some(path) = ctx.captures.get(capture).cloned() else {
                     return Observation::Ocr(OcrObservation {
                         engine: "tesseract".to_string(),
@@ -619,7 +707,11 @@ impl TestRunner {
                 ctx.ocr_cache.insert(key, observation.clone());
                 Observation::Ocr(observation)
             }
-            Assertion::FrameRegion { capture, region, check } => {
+            Assertion::FrameRegion {
+                capture,
+                region,
+                check,
+            } => {
                 let Some(path) = ctx.captures.get(capture).cloned() else {
                     return Observation::Frame(FrameObservation {
                         digest: String::new(),
@@ -633,7 +725,8 @@ impl TestRunner {
                     .as_ref()
                     .and_then(|name| ctx.captures.get(name))
                     .cloned();
-                match frame_observation(&path, Some(*region), check, previous.as_deref(), &ctx.dir) {
+                match frame_observation(&path, Some(*region), check, previous.as_deref(), &ctx.dir)
+                {
                     Ok(obs) => Observation::Frame(obs),
                     Err(error) => Observation::Frame(FrameObservation {
                         digest: String::new(),
@@ -731,7 +824,10 @@ fn probe_program(program: &str, args: &[&str]) -> Result<String, ()> {
 
 fn free_port() -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    listener.local_addr().map(|addr| addr.port()).map_err(|error| error.to_string())
+    listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .map_err(|error| error.to_string())
 }
 
 fn start_display(dir: &Path) -> Result<(u32, Child), String> {
@@ -801,16 +897,15 @@ fn send_input(display: u32, event: &InputEvent) -> Result<(), String> {
     }
 }
 
-fn run_child(
-    mut child: Child,
-    timeout: Duration,
-) -> Result<ProcessObservation, String> {
-    let stdout = child.stdout.take().map(|pipe| {
-        std::thread::spawn(move || read_captured(pipe))
-    });
-    let stderr = child.stderr.take().map(|pipe| {
-        std::thread::spawn(move || read_captured(pipe))
-    });
+fn run_child(mut child: Child, timeout: Duration) -> Result<ProcessObservation, String> {
+    let stdout = child
+        .stdout
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_captured(pipe)));
+    let stderr = child
+        .stderr
+        .take()
+        .map(|pipe| std::thread::spawn(move || read_captured(pipe)));
     let start = Instant::now();
     let mut timed_out = false;
     let exit_code = loop {
@@ -902,13 +997,18 @@ fn probe_ready(probe: &Probe, vars: &BTreeMap<String, String>) -> Result<bool, S
             let Ok(mut addrs) = std::net::ToSocketAddrs::to_socket_addrs(&address) else {
                 return Ok(false);
             };
-            let Some(addr) = addrs.next() else { return Ok(false) };
+            let Some(addr) = addrs.next() else {
+                return Ok(false);
+            };
             Ok(TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok())
         }
         Probe::WindowAppears { name } => {
             let Ok(status) = Command::new("xdotool")
                 .args(["search", "--name", name])
-                .env("DISPLAY", vars.get("display").map(String::as_str).unwrap_or(""))
+                .env(
+                    "DISPLAY",
+                    vars.get("display").map(String::as_str).unwrap_or(""),
+                )
                 .status()
             else {
                 return Ok(false);
@@ -934,7 +1034,12 @@ fn probe_ready(probe: &Probe, vars: &BTreeMap<String, String>) -> Result<bool, S
             Ok(output
                 .ok()
                 .filter(|output| output.status.success())
-                .and_then(|output| String::from_utf8_lossy(&output.stdout).trim().parse::<u16>().ok())
+                .and_then(|output| {
+                    String::from_utf8_lossy(&output.stdout)
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                })
                 .is_some_and(|code| code != 0))
         }
     }
@@ -970,12 +1075,18 @@ fn http_request(
         command.arg("-H").arg(format!("{name}: {value}"));
     }
     if let Some(body) = body {
-        fs::write(&request_path, body).map_err(|error| format!("{}: {error}", request_path.display()))?;
-        command.arg("--data-binary").arg(format!("@{}", request_path.display()));
+        fs::write(&request_path, body)
+            .map_err(|error| format!("{}: {error}", request_path.display()))?;
+        command
+            .arg("--data-binary")
+            .arg(format!("@{}", request_path.display()));
     }
     command.arg(url);
     let output = command.output().map_err(|error| format!("curl: {error}"))?;
-    let status = String::from_utf8_lossy(&output.stdout).trim().parse::<u16>().unwrap_or(0);
+    let status = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u16>()
+        .unwrap_or(0);
     let mut response_headers = BTreeMap::new();
     if let Ok(text) = fs::read_to_string(&header_path) {
         for line in text.lines() {
@@ -987,15 +1098,22 @@ fn http_request(
             }
         }
     }
-    let body = fs::read_to_string(&body_path).unwrap_or_else(|_| {
-        String::from_utf8_lossy(&output.stderr).into_owned()
-    });
-    Ok(HttpObservation { status, headers: response_headers, body })
+    let body = fs::read_to_string(&body_path)
+        .unwrap_or_else(|_| String::from_utf8_lossy(&output.stderr).into_owned());
+    Ok(HttpObservation {
+        status,
+        headers: response_headers,
+        body,
+    })
 }
 
 fn file_observation(path: &Path) -> FileObservation {
     let Ok(metadata) = fs::metadata(path) else {
-        return FileObservation { exists: false, non_empty: false, content: None };
+        return FileObservation {
+            exists: false,
+            non_empty: false,
+            content: None,
+        };
     };
     let exists = metadata.is_file();
     let non_empty = exists && metadata.len() > 0;
@@ -1004,7 +1122,11 @@ fn file_observation(path: &Path) -> FileObservation {
     } else {
         None
     };
-    FileObservation { exists, non_empty, content }
+    FileObservation {
+        exists,
+        non_empty,
+        content,
+    }
 }
 
 fn sqlite_query(db: &Path, sql: &str) -> SqliteObservation {
@@ -1016,7 +1138,10 @@ fn sqlite_query(db: &Path, sql: &str) -> SqliteObservation {
     let output = match output {
         Ok(output) => output,
         Err(error) => {
-            return SqliteObservation { rows: Vec::new(), error: Some(format!("sqlite3: {error}")) };
+            return SqliteObservation {
+                rows: Vec::new(),
+                error: Some(format!("sqlite3: {error}")),
+            };
         }
     };
     if !output.status.success() {
@@ -1028,12 +1153,18 @@ fn sqlite_query(db: &Path, sql: &str) -> SqliteObservation {
     let text = String::from_utf8_lossy(&output.stdout);
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return SqliteObservation { rows: Vec::new(), error: None };
+        return SqliteObservation {
+            rows: Vec::new(),
+            error: None,
+        };
     }
     let value: Value = match serde_json::from_str(trimmed) {
         Ok(value) => value,
         Err(error) => {
-            return SqliteObservation { rows: Vec::new(), error: Some(format!("sqlite3 JSON: {error}")) };
+            return SqliteObservation {
+                rows: Vec::new(),
+                error: Some(format!("sqlite3 JSON: {error}")),
+            };
         }
     };
     let rows = value
@@ -1059,10 +1190,17 @@ fn sqlite_query(db: &Path, sql: &str) -> SqliteObservation {
     SqliteObservation { rows, error: None }
 }
 
-fn crop_capture(path: &Path, region: rheo_code::test_plan::Rect, dir: &Path) -> Result<PathBuf, String> {
+fn crop_capture(
+    path: &Path,
+    region: rheo_code::test_plan::Rect,
+    dir: &Path,
+) -> Result<PathBuf, String> {
     let stamp = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let target = dir.join(format!("crop-{stamp}.png"));
-    let geometry = format!("{}x{}+{}+{}", region.width, region.height, region.x, region.y);
+    let geometry = format!(
+        "{}x{}+{}+{}",
+        region.width, region.height, region.x, region.y
+    );
     let output = Command::new("convert")
         .arg(path)
         .args(["-crop", &geometry, "+repage"])
@@ -1078,7 +1216,11 @@ fn crop_capture(path: &Path, region: rheo_code::test_plan::Rect, dir: &Path) -> 
     Ok(target)
 }
 
-fn frame_rgb(path: &Path, region: Option<rheo_code::test_plan::Rect>, dir: &Path) -> Result<(Vec<u8>, u32, u32), String> {
+fn frame_rgb(
+    path: &Path,
+    region: Option<rheo_code::test_plan::Rect>,
+    dir: &Path,
+) -> Result<(Vec<u8>, u32, u32), String> {
     let source = if let Some(region) = region {
         crop_capture(path, region, dir)?
     } else {
@@ -1090,19 +1232,31 @@ fn frame_rgb(path: &Path, region: Option<rheo_code::test_plan::Rect>, dir: &Path
         .output()
         .map_err(|error| format!("identify: {error}"))?;
     if !dimensions.status.success() {
-        return Err(format!("identify failed: {}", String::from_utf8_lossy(&dimensions.stderr).trim()));
+        return Err(format!(
+            "identify failed: {}",
+            String::from_utf8_lossy(&dimensions.stderr).trim()
+        ));
     }
     let dims = String::from_utf8_lossy(&dimensions.stdout);
     let mut parts = dims.split_whitespace();
-    let width: u32 = parts.next().and_then(|v| v.parse().ok()).ok_or("identify width")?;
-    let height: u32 = parts.next().and_then(|v| v.parse().ok()).ok_or("identify height")?;
+    let width: u32 = parts
+        .next()
+        .and_then(|v| v.parse().ok())
+        .ok_or("identify width")?;
+    let height: u32 = parts
+        .next()
+        .and_then(|v| v.parse().ok())
+        .ok_or("identify height")?;
     let raw = Command::new("convert")
         .arg(&source)
         .args(["-depth", "8", "rgb:-"])
         .output()
         .map_err(|error| format!("convert: {error}"))?;
     if !raw.status.success() {
-        return Err(format!("convert failed: {}", String::from_utf8_lossy(&raw.stderr).trim()));
+        return Err(format!(
+            "convert failed: {}",
+            String::from_utf8_lossy(&raw.stderr).trim()
+        ));
     }
     Ok((raw.stdout, width, height))
 }
@@ -1159,7 +1313,12 @@ fn frame_observation(
     } else {
         None
     };
-    Ok(FrameObservation { digest, mean, changed_pixels, error: None })
+    Ok(FrameObservation {
+        digest,
+        mean,
+        changed_pixels,
+        error: None,
+    })
 }
 
 fn tail(text: &str) -> String {
@@ -1248,7 +1407,10 @@ mod tests {
                         cwd: None,
                         timeout_ms: None,
                     },
-                    vec![Assertion::ExitCode(0), Assertion::StdoutContains("hello".to_string())],
+                    vec![
+                        Assertion::ExitCode(0),
+                        Assertion::StdoutContains("hello".to_string()),
+                    ],
                 )],
             )],
         )
@@ -1262,14 +1424,22 @@ mod tests {
         let runner = TestRunner::new(&dir);
         let plan = script_plan(&dir, "echo hello");
         let report = runner.run(&plan).expect("run");
-        assert_eq!(report.status(), CaseStatus::Matched, "{}", report.render_text());
+        assert_eq!(
+            report.status(),
+            CaseStatus::Matched,
+            "{}",
+            report.render_text()
+        );
         assert!(report.render_text().contains("1 matched"));
         let bad = script_plan(&dir, "echo goodbye; exit 2");
         let report = runner.run(&bad).expect("run bad");
         assert_eq!(report.status(), CaseStatus::Failed);
         let text = report.render_text();
         assert!(text.contains("expected: exit code 0"), "{text}");
-        assert!(text.contains("goodbye") || text.contains("exit Some(2)"), "{text}");
+        assert!(
+            text.contains("goodbye") || text.contains("exit Some(2)"),
+            "{text}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1294,8 +1464,15 @@ mod tests {
         let report = runner.run(&plan).expect("run");
         let replay = report.law_replay.as_ref().expect("law replay");
         assert!(replay.matched, "{replay:?}");
-        assert!(replay.derived.contains(&"sound(program)".to_string()), "{replay:?}");
-        assert!(report.render_text().contains("law replay: matched"), "{}", report.render_text());
+        assert!(
+            replay.derived.contains(&"sound(program)".to_string()),
+            "{replay:?}"
+        );
+        assert!(
+            report.render_text().contains("law replay: matched"),
+            "{}",
+            report.render_text()
+        );
 
         let bad = script_plan(&dir, "echo goodbye; exit 2").with_learned_laws(laws);
         let report = runner.run(&bad).expect("run bad");
@@ -1308,12 +1485,14 @@ mod tests {
 
     #[test]
     fn missing_capability_tool_refuses_before_running() {
-        let dir = std::env::temp_dir().join(format!("rheo-test-runner-{}-probe", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-test-runner-{}-probe", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("dir");
         let runner = TestRunner::new(&dir);
         let mut plan = script_plan(&dir, "echo hello");
-        plan.required_capabilities.push("does-not-exist".to_string());
+        plan.required_capabilities
+            .push("does-not-exist".to_string());
         let error = runner.run(&plan).expect_err("refuse");
         assert!(error.contains("capability_unavailable"), "{error}");
         let _ = fs::remove_dir_all(&dir);
@@ -1327,7 +1506,8 @@ mod tests {
             eprintln!("skip: python3 or curl unavailable");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rheo-test-runner-{}-http", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-test-runner-{}-http", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("dir");
         let mut plan = script_plan(&dir, "echo unused");
@@ -1340,10 +1520,7 @@ mod tests {
                 Step::new(
                     Action::StartService {
                         id: "kv-http".to_string(),
-                        command: vec![
-                            "python3".to_string(),
-                            "{root}/server.py".to_string(),
-                        ],
+                        command: vec!["python3".to_string(), "{root}/server.py".to_string()],
                         env: BTreeMap::from([("PORT".to_string(), "{port}".to_string())]),
                         ready: Some(Probe::HttpReady {
                             method: "GET".to_string(),
@@ -1356,13 +1533,19 @@ mod tests {
                     Action::Http {
                         method: "POST".to_string(),
                         url: "{base_url}/items".to_string(),
-                        headers: BTreeMap::from([("Content-Type".to_string(), "application/json".to_string())]),
+                        headers: BTreeMap::from([(
+                            "Content-Type".to_string(),
+                            "application/json".to_string(),
+                        )]),
                         body: Some(r#"{"id":"a","value":"hello"}"#.to_string()),
                         timeout_ms: Some(5_000),
                     },
                     vec![
                         Assertion::HttpStatus(201),
-                        Assertion::HttpJsonPointer { pointer: "$.value".to_string(), equals: json!("hello") },
+                        Assertion::HttpJsonPointer {
+                            pointer: "$.value".to_string(),
+                            equals: json!("hello"),
+                        },
                     ],
                 ),
                 Step::new(
@@ -1375,11 +1558,22 @@ mod tests {
                     },
                     vec![
                         Assertion::HttpStatus(200),
-                        Assertion::HttpHeaderContains { name: "content-type".to_string(), value: "json".to_string() },
-                        Assertion::HttpJsonPointer { pointer: "$.value".to_string(), equals: json!("hello") },
+                        Assertion::HttpHeaderContains {
+                            name: "content-type".to_string(),
+                            value: "json".to_string(),
+                        },
+                        Assertion::HttpJsonPointer {
+                            pointer: "$.value".to_string(),
+                            equals: json!("hello"),
+                        },
                     ],
                 ),
-                Step::new(Action::StopService { id: "kv-http".to_string() }, vec![]),
+                Step::new(
+                    Action::StopService {
+                        id: "kv-http".to_string(),
+                    },
+                    vec![],
+                ),
             ],
         )];
         fs::write(
@@ -1409,8 +1603,17 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
         .expect("server");
         let runner = TestRunner::new(&dir);
         let report = runner.run(&plan).expect("run http plan");
-        assert_eq!(report.status(), CaseStatus::Matched, "{}", report.render_text());
-        assert!(report.render_text().contains("1 matched"), "{}", report.render_text());
+        assert_eq!(
+            report.status(),
+            CaseStatus::Matched,
+            "{}",
+            report.render_text()
+        );
+        assert!(
+            report.render_text().contains("1 matched"),
+            "{}",
+            report.render_text()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1425,7 +1628,8 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
             eprintln!("skip: Xvfb/xdotool/import/convert/tesseract/xmessage unavailable");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rheo-test-runner-{}-display", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-test-runner-{}-display", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("dir");
         let hud = dir.join("hud.png");
@@ -1474,7 +1678,9 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
                                 "{root}/hud.png".to_string(),
                             ],
                             env: BTreeMap::new(),
-                            ready: Some(Probe::WindowAppears { name: "hud".to_string() }),
+                            ready: Some(Probe::WindowAppears {
+                                name: "hud".to_string(),
+                            }),
                         },
                         vec![],
                     ),
@@ -1486,32 +1692,57 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
                         vec![],
                     ),
                     Step::new(
-                        Action::Capture { name: "hud".to_string(), region: None },
+                        Action::Capture {
+                            name: "hud".to_string(),
+                            region: None,
+                        },
                         vec![Assertion::OcrText {
                             capture: "hud".to_string(),
                             region: None,
                             lang: Some("eng".to_string()),
                             psm: Some(11),
-                            check: rheo_code::test_plan::OcrCheck::ContainsNormalized(expected.to_string()),
+                            check: rheo_code::test_plan::OcrCheck::ContainsNormalized(
+                                expected.to_string(),
+                            ),
                         }],
                     ),
-                    Step::new(Action::StopService { id: "hud".to_string() }, vec![]),
+                    Step::new(
+                        Action::StopService {
+                            id: "hud".to_string(),
+                        },
+                        vec![],
+                    ),
                 ],
             )];
             plan
         };
         let runner = TestRunner::new(&dir);
         let report = runner.run(&make_plan("SCORE 42")).expect("run display");
-        assert_eq!(report.status(), CaseStatus::Matched, "{}", report.render_text());
+        assert_eq!(
+            report.status(),
+            CaseStatus::Matched,
+            "{}",
+            report.render_text()
+        );
         let report = runner.run(&make_plan("SCORE 99")).expect("run mutant");
-        assert_eq!(report.status(), CaseStatus::Failed, "{}", report.render_text());
-        assert!(report.render_text().contains("SCORE 99"), "{}", report.render_text());
+        assert_eq!(
+            report.status(),
+            CaseStatus::Failed,
+            "{}",
+            report.render_text()
+        );
+        assert!(
+            report.render_text().contains("SCORE 99"),
+            "{}",
+            report.render_text()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn bounded_loop_revises_code_and_stops_at_three_passes() {
-        let dir = std::env::temp_dir().join(format!("rheo-test-runner-{}-loop", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-test-runner-{}-loop", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("dir");
         let runner = TestRunner::new(&dir);
@@ -1539,7 +1770,10 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
         .expect("bounded loop");
         assert_eq!(result.iterations, 3);
         assert_eq!(result.report.status(), CaseStatus::Failed);
-        assert_eq!(revisions, 2, "revision only runs between passes, never after pass three");
+        assert_eq!(
+            revisions, 2,
+            "revision only runs between passes, never after pass three"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

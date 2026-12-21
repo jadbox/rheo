@@ -17,12 +17,88 @@ const MAX_GREP_FILES: usize = 2000;
 const MAX_OUTLINE: usize = 80;
 const MAX_INLINE_CHECK_BYTES: usize = 128 * 1024;
 const MAX_COMMON_IMPACT_FILES: usize = 40;
+const MAX_BATCH_READS: usize = 32;
+const MAX_CODE_META_CACHE: usize = 32;
 
 #[derive(Clone, Debug, Default)]
 pub struct ReadOptions {
     pub start_line: Option<usize>,
     pub end_line: Option<usize>,
     pub function: Option<String>,
+    pub meta_only: bool,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct ReadBatchItem {
+    pub path: String,
+    #[serde(default)]
+    pub start_line: Option<usize>,
+    #[serde(default)]
+    pub end_line: Option<usize>,
+    #[serde(default)]
+    pub function: Option<String>,
+    #[serde(default)]
+    pub meta_only: bool,
+}
+
+#[derive(Clone)]
+struct CachedCodeMeta {
+    digest: String,
+    line_index: Vec<usize>,
+    slice_ranges: std::collections::BTreeMap<String, (usize, usize)>,
+}
+
+fn code_meta_cache() -> &'static std::sync::Mutex<Vec<(PathBuf, CachedCodeMeta)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<(PathBuf, CachedCodeMeta)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn cached_code_meta(
+    target: &Path,
+    digest: &str,
+    language: Language,
+    source: &str,
+    can_read: bool,
+) -> (
+    Vec<usize>,
+    std::collections::BTreeMap<String, (usize, usize)>,
+) {
+    if let Ok(mut guard) = code_meta_cache().lock()
+        && let Some(pos) = guard
+            .iter()
+            .position(|(path, entry)| path == target && entry.digest == digest)
+    {
+        let (path, entry) = guard.remove(pos);
+        let result = (entry.line_index.clone(), entry.slice_ranges.clone());
+        guard.push((path, entry));
+        return result;
+    }
+    let line_index = line_starts(source);
+    let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> = if can_read {
+        code_reader::reader(language)
+            .symbol_slices(source)
+            .into_iter()
+            .map(|(name, start, end)| (name, (start, end)))
+            .collect()
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    if let Ok(mut guard) = code_meta_cache().lock() {
+        guard.retain(|(path, _)| path != target);
+        if guard.len() >= MAX_CODE_META_CACHE {
+            guard.remove(0);
+        }
+        guard.push((
+            target.to_path_buf(),
+            CachedCodeMeta {
+                digest: digest.to_string(),
+                line_index: line_index.clone(),
+                slice_ranges: slice_ranges.clone(),
+            },
+        ));
+    }
+    (line_index, slice_ranges)
 }
 
 #[derive(Clone, Debug)]
@@ -382,8 +458,94 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
 /// Read a file or directory with structural insight attached.
 pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
-    let target = resolve_path(&root, path)?;
-    let relative_path = relative(&root, &target);
+    let mut file_cache = std::collections::BTreeMap::new();
+    read_report_with_cache(&root, path, options, &mut file_cache)
+}
+
+/// Read multiple files or line sections in one call, deduplicating file bytes,
+/// digests, and parsed code metadata per canonical path. Individual item errors
+/// are returned inline instead of aborting the whole batch.
+pub fn read_batch_report(root: &Path, items: &[ReadBatchItem]) -> Result<Value, String> {
+    if items.is_empty() {
+        return Err("`reads` (or `sections`) must contain at least one item".to_string());
+    }
+    if items.len() > MAX_BATCH_READS {
+        return Err(format!(
+            "batch read accepts at most {MAX_BATCH_READS} items per call (got {})",
+            items.len()
+        ));
+    }
+    let root = canonical_root(root)?;
+    let mut file_cache: std::collections::BTreeMap<PathBuf, (String, String)> =
+        std::collections::BTreeMap::new();
+    let mut results = Vec::with_capacity(items.len());
+    let mut expect_hashes = serde_json::Map::new();
+    let mut ok_count = 0usize;
+    let mut error_count = 0usize;
+    for item in items {
+        let options = ReadOptions {
+            start_line: item.start_line,
+            end_line: item.end_line,
+            function: item.function.clone(),
+            meta_only: item.meta_only,
+        };
+        match read_report_with_cache(&root, &item.path, &options, &mut file_cache) {
+            Ok(report) => {
+                if let (Some(path), Some(hash)) = (
+                    report.get("path").and_then(Value::as_str),
+                    report.get("hash").and_then(Value::as_str),
+                ) {
+                    expect_hashes.insert(path.to_string(), json!(hash));
+                    if let Some(hashes) = report.get("function_hashes").and_then(Value::as_object) {
+                        for (name, digest) in hashes {
+                            expect_hashes.insert(format!("{path}:{name}"), digest.clone());
+                        }
+                    }
+                }
+                ok_count += 1;
+                results.push(report);
+            }
+            Err(error) => {
+                error_count += 1;
+                results.push(json!({
+                    "status": "error",
+                    "path": item.path,
+                    "start_line": item.start_line,
+                    "end_line": item.end_line,
+                    "function": item.function,
+                    "meta_only": item.meta_only,
+                    "error": error,
+                }));
+            }
+        }
+    }
+    let status = if error_count == 0 {
+        "ok"
+    } else if ok_count == 0 {
+        "error"
+    } else {
+        "partial"
+    };
+    Ok(json!({
+        "status": status,
+        "batch": true,
+        "root": root.display().to_string(),
+        "count": items.len(),
+        "ok": ok_count,
+        "errors": error_count,
+        "expect_hashes": expect_hashes,
+        "results": results,
+    }))
+}
+
+fn read_report_with_cache(
+    root: &Path,
+    path: &str,
+    options: &ReadOptions,
+    file_cache: &mut std::collections::BTreeMap<PathBuf, (String, String)>,
+) -> Result<Value, String> {
+    let target = resolve_path(root, path)?;
+    let relative_path = relative(root, &target);
     if target.is_dir() {
         let mut entries: Vec<String> = std::fs::read_dir(&target)
             .map_err(|error| format!("{}: {error}", target.display()))?
@@ -426,13 +588,21 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
             "next": next,
         }));
     }
-    let source = read_text_file(&target)?;
+    let (source, file_digest) =
+        if let Some((cached_source, cached_digest)) = file_cache.get(&target) {
+            (cached_source.clone(), cached_digest.clone())
+        } else {
+            let loaded = read_text_file(&target)?;
+            let digest = content_digest(loaded.as_bytes());
+            file_cache.insert(target.clone(), (loaded.clone(), digest.clone()));
+            (loaded, digest)
+        };
     let total = line_count(&source);
     let adapter = code_reader::adapter_for(&target);
     if options.function.is_some() && (options.start_line.is_some() || options.end_line.is_some()) {
         return Err("use either `function` or `start_line`/`end_line`, not both".to_string());
     }
-    let (start, end, content) = if let Some(function) = &options.function {
+    let (start, end, raw_content) = if let Some(function) = &options.function {
         let Some(adapter) = adapter else {
             return Err(format!(
                 "`{relative_path}` is not a source file with an adapter"
@@ -472,14 +642,28 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
             raw_start
         };
         let lines: Vec<&str> = source.split_inclusive('\n').collect();
-        let selected = lines
-            .get(start.saturating_sub(1)..end.min(lines.len()))
-            .map(|slice| slice.concat())
-            .unwrap_or_default();
-        (start, end, selected)
+        let content = if options.meta_only {
+            String::new()
+        } else {
+            lines
+                .get(start.saturating_sub(1)..end.min(lines.len()))
+                .map(|slice| slice.concat())
+                .unwrap_or_default()
+        };
+        (start, end, content)
     } else {
-        selected_range(&source, options)?
+        let (start, end, selected) = selected_range(&source, options)?;
+        (
+            start,
+            end,
+            if options.meta_only {
+                String::new()
+            } else {
+                selected
+            },
+        )
     };
+    let content = raw_content;
     let kind = classify_kind(&target, adapter);
     let language = adapter.and_then(|adapter| adapter.language.map(|language| language.name()));
     let mut outline = Vec::new();
@@ -490,17 +674,13 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
     if let Some(adapter) = adapter {
         let language = adapter.language;
         if let Some(language) = language {
-            let line_index = line_starts(&source);
-            let slice_ranges: std::collections::BTreeMap<String, (usize, usize)> =
-                if adapter.has(Verb::Read) {
-                    code_reader::reader(language)
-                        .symbol_slices(&source)
-                        .into_iter()
-                        .map(|(name, start, end)| (name, (start, end)))
-                        .collect()
-                } else {
-                    std::collections::BTreeMap::new()
-                };
+            let (line_index, slice_ranges) = cached_code_meta(
+                &target,
+                &file_digest,
+                language,
+                &source,
+                adapter.has(Verb::Read),
+            );
             let audit = if adapter.has(Verb::Read) {
                 if let Some(function) = &options.function {
                     let sentence = code_reader::explain(language, &source, function);
@@ -586,9 +766,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                             Some((overlap, function.line, function.name.clone()))
                         })
                         .max_by(|left, right| {
-                            left.0
-                                .cmp(&right.0)
-                                .then_with(|| right.1.cmp(&left.1))
+                            left.0.cmp(&right.0).then_with(|| right.1.cmp(&left.1))
                         })
                         .map(|(_, _, name)| name)
                 }
@@ -642,7 +820,11 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 let scoped = options.function.is_some()
                     || options.start_line.is_some()
                     || options.end_line.is_some();
-                let inline = scoped || source.len() <= MAX_INLINE_CHECK_BYTES;
+                let inline = if options.meta_only && source.len() > MAX_INLINE_CHECK_BYTES {
+                    false
+                } else {
+                    scoped || source.len() <= MAX_INLINE_CHECK_BYTES
+                };
                 if !inline {
                     insights.push(json!({
                         "kind": "consideration",
@@ -767,14 +949,11 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     insights.push(json!({"kind": "risk", "line": line, "text": risk}));
                 }
                 let impact_value =
-                    impact_for_symbol(&root, &relative_path, name, Some((start, end)));
+                    impact_for_symbol(root, &relative_path, name, Some((start, end)));
                 let impact_ambiguous = impact_value["ambiguous"].as_bool().unwrap_or(false);
                 if !impact_ambiguous && language == Language::Rust {
                     let bare = name.rsplit(['.', ':']).next().unwrap_or(name);
-                    let covered = impact_value["counts"]["tests"]
-                        .as_u64()
-                        .unwrap_or(0)
-                        > 0;
+                    let covered = impact_value["counts"]["tests"].as_u64().unwrap_or(0) > 0;
                     insights.push(json!({
                         "kind": "coverage",
                         "line": line,
@@ -828,10 +1007,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     ("docs", "docs"),
                     ("references", "references"),
                 ] {
-                    let locations = impact_value[key]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default();
+                    let locations = impact_value[key].as_array().cloned().unwrap_or_default();
                     let shown = locations
                         .iter()
                         .take(3)
@@ -990,8 +1166,9 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         "root": root.display().to_string(),
         "line_count": total,
         "span": {"start_line": start, "end_line": end},
+        "meta_only": options.meta_only,
         "content": content,
-        "hash": content_digest(source.as_bytes()),
+        "hash": file_digest,
         "function_hashes": function_hashes,
         "outline": outline,
         "impact": impact,
@@ -1253,10 +1430,7 @@ fn candidate_files(
     Ok((all, "walk"))
 }
 
-fn identifier_candidates(
-    root: &Path,
-    token: &str,
-) -> Result<(Vec<PathBuf>, &'static str), String> {
+fn identifier_candidates(root: &Path, token: &str) -> Result<(Vec<PathBuf>, &'static str), String> {
     let options = GrepOptions {
         path: None,
         regex: false,
@@ -1447,9 +1621,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
                         language
                             .and_then(|language| {
                                 let sentence = code_reader::explain(language, &text, name).ok()?;
-                                Some(code_reader::contract_line(
-                                    language, &text, name, &sentence,
-                                ))
+                                Some(code_reader::contract_line(language, &text, name, &sentence))
                             })
                             .unwrap_or_else(|| summary.clone())
                     })
@@ -1704,8 +1876,13 @@ pub fn render_read(report: &Value) -> String {
             Some(format!("lines {start}-{end} of {total}"))
         })
         .unwrap_or_default();
+    let meta_tag = if report.get("meta_only").and_then(Value::as_bool) == Some(true) {
+        ", meta_only"
+    } else {
+        ""
+    };
     out.push_str(&format!(
-        "\n--- rheo insight: {path} ({kind}{language}, {span_text}) ---\n"
+        "\n--- rheo insight: {path} ({kind}{language}, {span_text}{meta_tag}) ---\n"
     ));
     if let Some(hash) = report.get("hash").and_then(Value::as_str) {
         out.push_str(&format!("hash: {hash}\n"));
@@ -1775,6 +1952,50 @@ pub fn render_read(report: &Value) -> String {
             "next: {tool} {} — {why}\n",
             serde_json::to_string(&args).unwrap_or_default()
         ));
+    }
+    out
+}
+
+/// Human-readable rendering of a batched read report for CLI and MCP text output.
+pub fn render_read_batch(report: &Value) -> String {
+    let mut out = String::new();
+    let results = report
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    for (index, item) in results.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        if item.get("status").and_then(Value::as_str) == Some("error") {
+            let path = item.get("path").and_then(Value::as_str).unwrap_or("?");
+            let error = item
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown read error");
+            out.push_str(&format!(
+                "--- rheo read error: {path} ---\nerror: {error}\n"
+            ));
+        } else {
+            out.push_str(&render_read(item));
+        }
+    }
+    let ok = report.get("ok").and_then(Value::as_u64).unwrap_or(0);
+    let errors = report.get("errors").and_then(Value::as_u64).unwrap_or(0);
+    if results.len() > 1 {
+        out.push_str(&format!(
+            "\n--- rheo batch read: {ok} ok, {errors} error(s) of {} ---\n",
+            results.len()
+        ));
+        if let Some(hashes) = report.get("expect_hashes").and_then(Value::as_object)
+            && !hashes.is_empty()
+        {
+            out.push_str(&format!(
+                "expect_hashes: {}\n",
+                serde_json::to_string(&Value::Object(hashes.clone())).unwrap_or_default()
+            ));
+        }
     }
     out
 }
@@ -1980,13 +2201,13 @@ mod tests {
             "[package]\nname = \"common_impact\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )
         .unwrap();
-        std::fs::write(dir.join("src/lib.rs"), "pub fn validate() -> i64 {\n    1\n}\n").unwrap();
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn validate() -> i64 {\n    1\n}\n",
+        )
+        .unwrap();
         for index in 0..45 {
-            std::fs::write(
-                dir.join(format!("src/other{index}.rs")),
-                "// validate\n",
-            )
-            .unwrap();
+            std::fs::write(dir.join(format!("src/other{index}.rs")), "// validate\n").unwrap();
         }
         let report = read_report(
             &dir,
@@ -2150,7 +2371,10 @@ mod tests {
         assert_eq!(report["impact"]["symbol"], "total", "{report}");
         assert_eq!(report["impact"]["method"], "identifier-scan", "{report}");
         assert!(
-            report["impact"]["counts"]["references"].as_u64().unwrap_or(0) >= 1,
+            report["impact"]["counts"]["references"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 1,
             "{report}"
         );
         assert!(
@@ -2277,7 +2501,10 @@ mod tests {
             "{focused}"
         );
         assert!(
-            focused["content"].as_str().unwrap_or("").contains("#[test]"),
+            focused["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("#[test]"),
             "focused test read keeps its attribute: {focused}"
         );
         assert!(
@@ -2312,8 +2539,7 @@ mod tests {
         let sibling_dir = parent.join("notes");
         std::fs::create_dir_all(&root).expect("root");
         std::fs::create_dir_all(&sibling_dir).expect("sibling dir");
-        std::fs::write(sibling_dir.join("book.md"), "# Book\n\ncontact matrix\n")
-            .expect("book");
+        std::fs::write(sibling_dir.join("book.md"), "# Book\n\ncontact matrix\n").expect("book");
 
         let read = read_report(&root, "../notes/book.md", &ReadOptions::default())
             .expect("read outside root");
@@ -2325,19 +2551,105 @@ mod tests {
             "{read}"
         );
 
-        let grep_file = grep_report(&root, "contact matrix", &GrepOptions {
-            path: Some("../notes/book.md".to_string()),
-            ..GrepOptions::default()
-        })
+        let grep_file = grep_report(
+            &root,
+            "contact matrix",
+            &GrepOptions {
+                path: Some("../notes/book.md".to_string()),
+                ..GrepOptions::default()
+            },
+        )
         .expect("grep file outside root");
         assert_eq!(grep_file["total_matches"], 1, "{grep_file}");
 
-        let grep_dir = grep_report(&root, "contact matrix", &GrepOptions {
-            path: Some("../notes".to_string()),
-            ..GrepOptions::default()
-        })
+        let grep_dir = grep_report(
+            &root,
+            "contact matrix",
+            &GrepOptions {
+                path: Some("../notes".to_string()),
+                ..GrepOptions::default()
+            },
+        )
         .expect("grep dir outside root");
         assert_eq!(grep_dir["total_matches"], 1, "{grep_dir}");
         let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn read_batch_and_meta_only_dedup_and_isolate_errors() {
+        let dir = std::env::temp_dir().join(format!("rheo-read-batch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).expect("src");
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "pub fn alpha(x: i32) -> i32 { x + 1 }\npub fn beta(x: i32) -> i32 { x * 2 }\n",
+        )
+        .expect("lib.rs");
+        std::fs::write(dir.join("notes.md"), "# Title\n\nline one\nline two\n").expect("notes.md");
+
+        let meta = read_report(
+            &dir,
+            "src/lib.rs",
+            &ReadOptions {
+                meta_only: true,
+                ..ReadOptions::default()
+            },
+        )
+        .expect("meta_only read");
+        assert_eq!(meta["meta_only"], true);
+        assert_eq!(meta["content"], "");
+        assert_eq!(meta["line_count"], 2);
+        assert!(meta["hash"].as_str().is_some_and(|h| !h.is_empty()));
+        assert!(meta["function_hashes"]["alpha"].is_string());
+        let rendered_meta = render_read(&meta);
+        assert!(rendered_meta.contains("meta_only"), "{rendered_meta}");
+        assert!(rendered_meta.contains("expect_hashes:"), "{rendered_meta}");
+
+        let batch = read_batch_report(
+            &dir,
+            &[
+                ReadBatchItem {
+                    path: "src/lib.rs".to_string(),
+                    start_line: Some(1),
+                    end_line: Some(1),
+                    function: None,
+                    meta_only: false,
+                },
+                ReadBatchItem {
+                    path: "src/lib.rs".to_string(),
+                    start_line: Some(2),
+                    end_line: Some(2),
+                    function: None,
+                    meta_only: false,
+                },
+                ReadBatchItem {
+                    path: "notes.md".to_string(),
+                    start_line: Some(10),
+                    end_line: Some(2),
+                    function: None,
+                    meta_only: false,
+                },
+            ],
+        )
+        .expect("batch read");
+        assert_eq!(batch["status"], "partial");
+        assert_eq!(batch["batch"], true);
+        assert_eq!(batch["ok"], 2);
+        assert_eq!(batch["errors"], 1);
+        assert!(batch["expect_hashes"]["src/lib.rs"].is_string());
+        assert_eq!(
+            batch["results"][0]["content"],
+            "pub fn alpha(x: i32) -> i32 { x + 1 }\n"
+        );
+        assert_eq!(
+            batch["results"][1]["content"],
+            "pub fn beta(x: i32) -> i32 { x * 2 }\n"
+        );
+        assert_eq!(batch["results"][2]["status"], "error");
+        let rendered = render_read_batch(&batch);
+        assert!(rendered.contains("2 ok, 1 error(s) of 3"), "{rendered}");
+        assert!(rendered.contains("rheo read error: notes.md"), "{rendered}");
+        assert!(rendered.contains("expect_hashes:"), "{rendered}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

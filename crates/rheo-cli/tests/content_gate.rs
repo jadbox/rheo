@@ -175,7 +175,10 @@ fn a_test_that_passes_on_the_reverted_production_refuses() {
     assert!(output.contains("test: cargo test"), "{output}");
     assert!(output.contains("oracle command:"), "{output}");
     assert!(output.contains("oracle cwd:"), "{output}");
-    assert!(output.contains("oracle staging: detached git worktree"), "{output}");
+    assert!(
+        output.contains("oracle staging: detached git worktree"),
+        "{output}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         before
@@ -213,7 +216,10 @@ fn optional_red_before_writes_a_weak_oracle_with_a_warning() {
     assert!(text.contains("status: written"), "{text}");
     assert!(text.contains("red-before: weak"), "{text}");
     assert!(text.contains("warnings: weak_oracle"), "{text}");
-    assert!(text.contains("no covering test witnesses this change"), "{text}");
+    assert!(
+        text.contains("no covering test witnesses this change"),
+        "{text}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         after
@@ -281,7 +287,10 @@ fn a_dirty_tree_applies_with_explicit_snapshot_files_and_refuses_without_them() 
     let written: serde_json::Value = serde_json::from_str(&stdout).expect("json");
     assert_eq!(written["status"], "written", "{written}");
     assert_eq!(written["tree"]["state"], "dirty-snapshot", "{written}");
-    assert_eq!(written["tree"]["snapshot_files"][0], "src/extra.rs", "{written}");
+    assert_eq!(
+        written["tree"]["snapshot_files"][0], "src/extra.rs",
+        "{written}"
+    );
     assert!(written["oracle"]["command"].as_str().is_some(), "{written}");
     assert!(written["oracle"]["cwd"].as_str().is_some(), "{written}");
     assert!(written["oracle"]["staging"].as_str().is_some(), "{written}");
@@ -327,7 +336,8 @@ fn a_goal_less_preview_does_not_report_a_doc_claim_as_an_unread_goal() {
 fn a_new_markdown_paper_is_written_and_re_read() {
     let dir = repo("prose-new", "pub fn f() -> i64 { 1 }\n");
     let paper = dir.join("papers/clifford.md");
-    let proposal = "Clifford algebra is an associative algebra.\nThe geometric product combines vectors.\n";
+    let proposal =
+        "Clifford algebra is an associative algebra.\nThe geometric product combines vectors.\n";
     let after = dir.join("after.md");
     fs::write(&after, proposal).expect("after");
     let output = Command::new(binary())
@@ -352,7 +362,10 @@ fn a_new_markdown_paper_is_written_and_re_read() {
         return;
     }
     assert_eq!(output.status.code(), Some(0), "{text}");
-    assert!(text.contains("intent: short Clifford algebra paper"), "{text}");
+    assert!(
+        text.contains("intent: short Clifford algebra paper"),
+        "{text}"
+    );
     assert!(text.contains("claims: 1 parsed"), "{text}");
     assert!(text.contains("library comparison:"), "{text}");
     assert!(
@@ -369,7 +382,10 @@ fn a_new_markdown_paper_is_written_and_re_read() {
         .expect("receipt line");
     let receipt: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(receipt).expect("receipt")).expect("json");
-    assert_eq!(receipt["intent"], "short Clifford algebra paper", "{receipt}");
+    assert_eq!(
+        receipt["intent"], "short Clifford algebra paper",
+        "{receipt}"
+    );
     assert_eq!(fs::read_to_string(&paper).expect("paper"), proposal);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -632,8 +648,14 @@ fn prose_goal_uses_the_shared_goal_check() {
     let text = String::from_utf8_lossy(&negative.stdout).into_owned()
         + &String::from_utf8_lossy(&negative.stderr);
     assert_eq!(negative.status.code(), Some(2), "{text}");
-    assert!(text.contains("contradicted") || text.contains("denies the goal"), "{text}");
-    assert_eq!(fs::read_to_string(&doc).expect("doc"), "The door is open.\n");
+    assert!(
+        text.contains("contradicted") || text.contains("denies the goal"),
+        "{text}"
+    );
+    assert_eq!(
+        fs::read_to_string(&doc).expect("doc"),
+        "The door is open.\n"
+    );
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&scratch);
 }
@@ -681,8 +703,8 @@ fn a_document_verification_command_gates_the_write() {
         ])
         .output()
         .expect("heal");
-    let text = String::from_utf8_lossy(&fail.stdout).into_owned()
-        + &String::from_utf8_lossy(&fail.stderr);
+    let text =
+        String::from_utf8_lossy(&fail.stdout).into_owned() + &String::from_utf8_lossy(&fail.stderr);
     if text.contains("no WordNet found") {
         if std::env::var_os("RHEO_REQUIRE_INPUTS").is_some() {
             panic!("doc oracle: {text}");
@@ -706,8 +728,8 @@ fn a_document_verification_command_gates_the_write() {
         ])
         .output()
         .expect("heal");
-    let text = String::from_utf8_lossy(&pass.stdout).into_owned()
-        + &String::from_utf8_lossy(&pass.stderr);
+    let text =
+        String::from_utf8_lossy(&pass.stdout).into_owned() + &String::from_utf8_lossy(&pass.stderr);
     assert_eq!(pass.status.code(), Some(0), "{text}");
     assert!(text.contains("status: written"), "{text}");
     assert_eq!(fs::read_to_string(&doc).expect("doc"), "# Notes\nnew\n");
@@ -724,9 +746,9 @@ fn a_document_verification_command_gates_the_write() {
         "{receipt}"
     );
     assert!(
-        receipt["checks"]
-            .as_array()
-            .is_some_and(|checks| checks.iter().any(|check| check["name"] == "internal_contradictions")),
+        receipt["checks"].as_array().is_some_and(|checks| checks
+            .iter()
+            .any(|check| check["name"] == "internal_contradictions")),
         "{receipt}"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -785,8 +807,14 @@ fn a_struct_field_change_writes_after_an_assert_red() {
     );
     let receipt = newest_receipt(&dir);
     assert_eq!(receipt["red"], "assert", "{receipt}");
-    assert_eq!(receipt["worktree_witness"]["red_compile"], false, "{receipt}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        receipt["worktree_witness"]["red_compile"], false,
+        "{receipt}"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -890,7 +918,8 @@ fn a_changed_test_is_always_in_the_narrowed_suite() {
 #[test]
 fn a_python_function_change_is_written_after_green_and_red() {
     let before = "def total(values):\n    return len(values)\n";
-    let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
+    let after =
+        "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
     let test = "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
     let dir = python_repo(
         "python-behavior",
@@ -912,7 +941,10 @@ fn a_python_function_change_is_written_after_green_and_red() {
         output.contains("test: python3 -B -m unittest discover -s tests -p 'test*.py'"),
         "{output}"
     );
-    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("mathx.py")).expect("read"),
+        after
+    );
     let receipt = newest_receipt(&dir);
     assert_eq!(receipt["kind"], "python", "{receipt}");
     assert_eq!(receipt["red"], "assert", "{receipt}");
@@ -945,7 +977,10 @@ fn a_python_bare_test_function_is_a_witness() {
     );
     assert_eq!(code, Some(0), "{output}");
     assert!(output.contains("red-before: assert"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("mathx.py")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -967,7 +1002,10 @@ fn a_python_weak_test_is_refused() {
     );
     assert_eq!(code, Some(1), "{output}");
     assert!(output.contains("UnknownWeakOracle"), "{output}");
-    assert_eq!(fs::read_to_string(dir.join("mathx.py")).expect("read"), before);
+    assert_eq!(
+        fs::read_to_string(dir.join("mathx.py")).expect("read"),
+        before
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1020,7 +1058,8 @@ fn a_typescript_function_change_is_written_after_green_and_red() {
 #[test]
 fn a_python_goal_is_checked_against_the_body() {
     let before = "def total(values):\n    return len(values)\n";
-    let after = "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
+    let after =
+        "def total(values):\n    \"\"\"Return the sum of values.\"\"\"\n    return sum(values)\n";
     let test = "import unittest\nfrom mathx import total\n\n\nclass TestMathx(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([1, 2, 3]), 6)\n";
     let dir = python_repo(
         "python-goal",
@@ -1121,7 +1160,9 @@ fn an_untracked_existing_file_is_refused_with_the_bootstrap_route() {
     assert!(text.contains("not tracked in HEAD"), "{text}");
     assert!(text.contains("native editor"), "{text}");
     assert!(
-        fs::read_to_string(&extra).expect("extra").contains("    1\n"),
+        fs::read_to_string(&extra)
+            .expect("extra")
+            .contains("    1\n"),
         "{text}"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -1158,19 +1199,31 @@ fn top_level_const_and_doc_edits_are_content_witnesses() {
     let dir = repo("top-level-doc", before);
     let (code, output) = heal(&dir, after, "doc note", true);
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert!(
+        output.contains("status: written (content witness; suite green)"),
+        "{output}"
+    );
     assert!(output.contains("accepted: content witness"), "{output}");
     let receipt = newest_receipt(&dir);
     assert_eq!(receipt["red"], "none (content witness)", "{receipt}");
     assert_eq!(receipt["content_witness"], true, "{receipt}");
-    assert_eq!(fs::read_to_string(dir.join("src/lib.rs")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        after
+    );
 
     let after_const = after
         .replace("pub const LIMIT: i64 = 1;", "pub const LIMIT: i64 = 2;")
-        .replace("assert_eq!(super::limit(), 1);", "assert_eq!(super::limit(), 2);");
+        .replace(
+            "assert_eq!(super::limit(), 1);",
+            "assert_eq!(super::limit(), 2);",
+        );
     let (code, output) = heal(&dir, &after_const, "updates the limit", true);
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
+    assert!(
+        output.contains("status: written (content witness; suite green)"),
+        "{output}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         after_const
@@ -1191,12 +1244,21 @@ fn a_python_config_list_change_uses_the_short_source_check() {
         true,
     );
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
-    assert!(output.contains("test=python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(
+        output.contains("status: written (content witness; suite green)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("test=python3 -B -m py_compile 'script.py'"),
+        "{output}"
+    );
     assert!(!output.contains("importlib.util"), "{output}");
     let receipt = newest_receipt(&dir);
     assert_eq!(receipt["content_witness"], true, "{receipt}");
-    assert_eq!(fs::read_to_string(dir.join("script.py")).expect("read"), after);
+    assert_eq!(
+        fs::read_to_string(dir.join("script.py")).expect("read"),
+        after
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1217,8 +1279,14 @@ fn a_python_script_with_only_unrelated_tests_uses_the_short_source_check() {
         true,
     );
     assert_eq!(code, Some(0), "{output}");
-    assert!(output.contains("status: written (content witness; suite green)"), "{output}");
-    assert!(output.contains("test=python3 -B -m py_compile 'script.py'"), "{output}");
+    assert!(
+        output.contains("status: written (content witness; suite green)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("test=python3 -B -m py_compile 'script.py'"),
+        "{output}"
+    );
     assert!(!output.contains("importlib.util"), "{output}");
     let receipt = newest_receipt(&dir);
     assert_eq!(receipt["diff_summary"]["added"], 1, "{receipt}");
@@ -1337,7 +1405,10 @@ fn a_dirty_target_is_auto_snapshotted_without_extra_flags() {
     let written: serde_json::Value = serde_json::from_str(&stdout).expect("json");
     assert_eq!(written["status"], "written", "{written}");
     assert_eq!(written["tree"]["state"], "dirty-snapshot", "{written}");
-    assert_eq!(written["tree"]["snapshot_files"][0], "src/lib.rs", "{written}");
+    assert_eq!(
+        written["tree"]["snapshot_files"][0], "src/lib.rs",
+        "{written}"
+    );
     assert_eq!(
         fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
         SUM

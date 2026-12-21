@@ -70,7 +70,11 @@ fn a_plain_description_is_skipped_and_counted() {
     assert_eq!(report.skipped, 1, "{report:?}");
     // The skipped doc carries an assessed disposition, not a bare count.
     assert_eq!(report.skipped_docs.len(), 1, "{report:?}");
-    assert_eq!(report.skipped_causes.values().sum::<usize>(), 1, "{report:?}");
+    assert_eq!(
+        report.skipped_causes.values().sum::<usize>(),
+        1,
+        "{report:?}"
+    );
     assert!(!report.skipped_docs[0].next.is_empty(), "{report:?}");
     assert!(!report.skipped_docs[0].role.is_empty(), "{report:?}");
     assert!(!report.skipped_docs[0].flow.is_empty(), "{report:?}");
@@ -94,7 +98,10 @@ fn capitalized_returns_prose_is_decomposed_by_extraction() {
     );
     let report = docdrift::report(&dir);
     assert_eq!(report.findings.len(), 1, "{report:?}");
-    assert!(report.findings[0].derivation.contains("missing"), "{report:?}");
+    assert!(
+        report.findings[0].derivation.contains("missing"),
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -114,7 +121,10 @@ fn prose_condition_compares_against_the_body_predicate() {
     );
     let report = docdrift::report(&dir);
     assert_eq!(report.findings.len(), 1, "{report:?}");
-    assert!(report.findings[0].derivation.contains("pressure"), "{report:?}");
+    assert!(
+        report.findings[0].derivation.contains("pressure"),
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -294,12 +304,17 @@ fn skipped_cause_census_on_crates() {
     for doc in &report.skipped_docs {
         *roles.entry(doc.role).or_default() += 1;
     }
-    let mut role_rows: Vec<(&str, usize)> = roles.iter().map(|(role, count)| (*role, *count)).collect();
+    let mut role_rows: Vec<(&str, usize)> =
+        roles.iter().map(|(role, count)| (*role, *count)).collect();
     role_rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     for (role, count) in &role_rows {
         eprintln!("ROLE {role} {count}");
     }
-    assert_eq!(report.skipped_docs.len(), report.skipped, "one disposition per skipped doc");
+    assert_eq!(
+        report.skipped_docs.len(),
+        report.skipped,
+        "one disposition per skipped doc"
+    );
     assert!(
         report.skipped_docs.iter().all(|doc| !doc.next.is_empty()),
         "every disposition names a next step"

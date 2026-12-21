@@ -17,10 +17,7 @@ pub struct TransformIntent {
 }
 
 pub fn parse(text: &str) -> Result<TransformIntent, Refusal> {
-    let body = text
-        .trim()
-        .strip_prefix("replace ")
-        .ok_or_else(shape)?;
+    let body = text.trim().strip_prefix("replace ").ok_or_else(shape)?;
     let (left, right) = body.split_once(" with ").ok_or_else(shape)?;
     let (right, path) = right.rsplit_once(" in ").ok_or_else(shape)?;
     let find = unquote(left).ok_or_else(shape)?;
@@ -99,8 +96,8 @@ mod tests {
 
     #[test]
     fn a_write_suffix_is_explicit_and_not_part_of_the_path() {
-        let intent = parse("replace \"dogs\" with \"cats\" in notes.md and overwrite")
-            .expect("intent");
+        let intent =
+            parse("replace \"dogs\" with \"cats\" in notes.md and overwrite").expect("intent");
         assert_eq!(intent.path, PathBuf::from("notes.md"));
         assert!(intent.write);
     }
@@ -113,7 +110,11 @@ mod tests {
 
     #[test]
     fn a_malformed_request_refuses_by_name() {
-        for text in ["replace dogs with cats", "replace \"dogs\" cats in a.md", "hello"] {
+        for text in [
+            "replace dogs with cats",
+            "replace \"dogs\" cats in a.md",
+            "hello",
+        ] {
             assert_eq!(parse(text).unwrap_err().code, "intent_shape", "{text}");
         }
     }

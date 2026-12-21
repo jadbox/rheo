@@ -7,13 +7,14 @@
 //! `shape-model.manifest.json` caches which source files were trained at which
 //! content hash so `rheo train` can skip already analyzed documents.
 
+use crate::learn::{
+    self, SectionRecord, canonical_json, is_code_path, is_doc_path, line_form_kind, section_index,
+    short_digest,
+};
 use rheo_reason::core_ir::{Atom as CoreAtom, CoreIR, Node as CoreNode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use crate::learn::{
-    self, SectionRecord, canonical_json, is_code_path, is_doc_path, line_form_kind, section_index, short_digest,
-};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -199,13 +200,11 @@ impl ShapeModel {
                     &right.locator,
                 ))
             });
-            shape
-                .provenance
-                .dedup_by(|left, right| {
-                    left.source == right.source
-                        && left.source_hash == right.source_hash
-                        && left.kind == right.kind
-                });
+            shape.provenance.dedup_by(|left, right| {
+                left.source == right.source
+                    && left.source_hash == right.source_hash
+                    && left.kind == right.kind
+            });
             shape.id = shape.compute_id();
         }
         self.shapes.sort_by(|left, right| left.id.cmp(&right.id));
@@ -442,10 +441,8 @@ impl ShapeModel {
                 );
             }
             for (form, count) in &section.forms {
-                if !matches!(
-                    form.as_str(),
-                    "rule" | "law" | "equation" | "conditional"
-                ) || *count == 0
+                if !matches!(form.as_str(), "rule" | "law" | "equation" | "conditional")
+                    || *count == 0
                 {
                     return Err(format!(
                         "shape model: section index entry has unknown form `{form}`"
@@ -729,16 +726,12 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache.hit(
-            &manifest.sources,
-            &input.key,
-            &hash,
-            &input.kind,
-        ) && manifest
-            .sources
-            .get(&input.key)
-            .and_then(|row| row.ledger_event.as_deref())
-            .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
+        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind)
+            && manifest
+                .sources
+                .get(&input.key)
+                .and_then(|row| row.ledger_event.as_deref())
+                .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
         {
             report.skipped += 1;
             continue;
@@ -766,8 +759,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         let mut grouped: BTreeMap<String, (ShapeRecord, BTreeSet<(String, String)>)> =
             BTreeMap::new();
         for shape in extracted {
-            let (prepared, bindings) =
-                shape.into_provenance(&input.key, &hash, &input.kind);
+            let (prepared, bindings) = shape.into_provenance(&input.key, &hash, &input.kind);
             let id = prepared.id.clone();
             if let Some((_, known_bindings)) = grouped.get_mut(&id) {
                 // One source contributes one representative witness per shape;
@@ -826,7 +818,8 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             held_out_matched: 0,
             admitted: true,
         };
-        let (observe_id, added) = ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
+        let (observe_id, added) =
+            ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
         if added {
             ledger_dirty = true;
         }
@@ -848,8 +841,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         let generalized = generalize_usage_shapes(&mut model)?;
         let construction_generalized = generalize_construction_shapes(&mut model)?;
         let family_generalized = generalize_family_shapes(&mut model)?;
-        report.shapes_generalized =
-            generalized + construction_generalized + family_generalized;
+        report.shapes_generalized = generalized + construction_generalized + family_generalized;
         model.normalize();
         let new_id = model.compute_id();
         model.model_id = new_id.clone();
@@ -895,8 +887,8 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
 
 fn domain_unit_form(kind: &str) -> Option<&'static str> {
     match kind {
-        "definition" | "theorem" | "lemma" | "proposition" | "corollary" | "axiom"
-        | "rule" | "conditional" | "equation" | "proof" => Some(match kind {
+        "definition" | "theorem" | "lemma" | "proposition" | "corollary" | "axiom" | "rule"
+        | "conditional" | "equation" | "proof" => Some(match kind {
             "definition" => "definition",
             "theorem" => "theorem",
             "lemma" => "lemma",
@@ -918,9 +910,8 @@ fn domain_unit_form(kind: &str) -> Option<&'static str> {
 }
 
 fn domain_form_slots(form: &str) -> BTreeMap<String, String> {
-    crate::shape_schema::slots(form).unwrap_or_else(|| {
-        BTreeMap::from([("claim".to_string(), "clause".to_string())])
-    })
+    crate::shape_schema::slots(form)
+        .unwrap_or_else(|| BTreeMap::from([("claim".to_string(), "clause".to_string())]))
 }
 
 /// Flow domain-discovered document forms back into the domain-neutral shape
@@ -951,7 +942,11 @@ pub fn absorb_domain_forms(
     let mut changed = 0usize;
     let mut absorbed_sources: BTreeSet<String> = BTreeSet::new();
     let mut form_sources: BTreeSet<String> = BTreeSet::new();
-    for evidence in domain.evidence.values().filter(|evidence| evidence.admitted) {
+    for evidence in domain
+        .evidence
+        .values()
+        .filter(|evidence| evidence.admitted)
+    {
         for unit in &evidence.units {
             let Some(form) = domain_unit_form(&unit.kind) else {
                 continue;
@@ -1009,9 +1004,7 @@ pub fn absorb_domain_forms(
             true,
             true,
         );
-        ledger.append_once(crate::ledger::LearningEvent::Exchange {
-            record,
-        });
+        ledger.append_once(crate::ledger::LearningEvent::Exchange { record });
         manifest.exchanges = ledger.exchanges(Some("shape-model"));
         crate::ledger::repair_domain_projection(dir, &mut ledger)?;
         crate::ledger::append_shape_projection(&mut ledger, &model)?;
@@ -1034,17 +1027,12 @@ pub fn absorb_domain_forms(
         "domain_forms_to_shape",
         "shape_model.domain_forms",
         changed,
-        &format!(
-            "absorbed={changed};sources={}",
-            absorbed_sources.len()
-        ),
+        &format!("absorbed={changed};sources={}", absorbed_sources.len()),
         absorbed_sources.into_iter().collect(),
         true,
         true,
     );
-    ledger.append_once(crate::ledger::LearningEvent::Exchange {
-        record,
-    });
+    ledger.append_once(crate::ledger::LearningEvent::Exchange { record });
     manifest.exchanges = ledger.exchanges(Some("shape-model"));
     crate::ledger::repair_domain_projection(dir, &mut ledger)?;
     crate::ledger::append_shape_projection(&mut ledger, &model)?;
@@ -1400,8 +1388,17 @@ fn generalize_construction_shapes(model: &mut ShapeModel) -> Result<usize, Strin
 }
 
 const FAMILY_GENERALIZE_SCHEMES: &[&str] = &[
-    "operation", "claim", "argument", "definition", "contrast", "example", "query",
-    "conditional", "rule", "law", "equation",
+    "operation",
+    "claim",
+    "argument",
+    "definition",
+    "contrast",
+    "example",
+    "query",
+    "conditional",
+    "rule",
+    "law",
+    "equation",
 ];
 
 /// Generalize pairs of same-scheme prose/form shapes with the shared LGG law.
@@ -1466,10 +1463,21 @@ fn generalize_family_shapes(model: &mut ShapeModel) -> Result<usize, String> {
                 model.upsert(candidate);
                 for parent in [left, right] {
                     for (kind, from, to, witness) in [
-                        ("generalizes", id.clone(), parent.id.clone(), format!("lgg:{}", parent.id)),
-                        ("specializes", parent.id.clone(), id.clone(), format!("specialize:{}", parent.id)),
+                        (
+                            "generalizes",
+                            id.clone(),
+                            parent.id.clone(),
+                            format!("lgg:{}", parent.id),
+                        ),
+                        (
+                            "specializes",
+                            parent.id.clone(),
+                            id.clone(),
+                            format!("specialize:{}", parent.id),
+                        ),
                     ] {
-                        let edge = json!({"from": from, "kind": kind, "to": to, "witness": witness});
+                        let edge =
+                            json!({"from": from, "kind": kind, "to": to, "witness": witness});
                         if !model.relations.contains(&edge) {
                             model.relations.push(edge);
                         }
@@ -1845,10 +1853,7 @@ fn program_drafts(text: &str) -> Vec<ShapeDraft> {
             pattern,
             format!("line:{}", listing.start_line),
         );
-        draft.constraints = vec![
-            "phases_sequential".to_string(),
-            "state_shared".to_string(),
-        ];
+        draft.constraints = vec!["phases_sequential".to_string(), "state_shared".to_string()];
         for witness in &witnesses {
             draft
                 .bindings
@@ -2452,16 +2457,9 @@ fn extract_code(path: &Path, text: &str) -> Result<Vec<ShapeDraft>, String> {
             Ok(sentence) => match rheo_reason::spec::project_prose("shape", &sentence) {
                 Ok(spec) if !spec.effects.is_empty() => {
                     let (pattern, slots) = effect_pattern(&spec);
-                    let mut draft = ShapeDraft::simple(
-                        "operation",
-                        slots,
-                        pattern,
-                        format!("line:{line}"),
-                    );
-                    let declaration = text
-                        .lines()
-                        .nth(line.saturating_sub(1))
-                        .unwrap_or("");
+                    let mut draft =
+                        ShapeDraft::simple("operation", slots, pattern, format!("line:{line}"));
+                    let declaration = text.lines().nth(line.saturating_sub(1)).unwrap_or("");
                     attach_surface_cues(&mut draft, "operation", declaration);
                     drafts.push(draft);
                 }
@@ -2544,8 +2542,13 @@ fn attach_surface_cues(draft: &mut ShapeDraft, scheme: &str, text: &str) {
     let lower = text.to_ascii_lowercase();
     for (role, surface) in crate::shape_schema::surface_cues(scheme) {
         let cue = surface.trim().to_ascii_lowercase();
-        if !cue.is_empty() && lower.contains(&cue) && !draft.bindings.iter().any(|(_, seen)| *seen == *surface) {
-            draft.bindings.push((role.to_string(), surface.trim().to_string()));
+        if !cue.is_empty()
+            && lower.contains(&cue)
+            && !draft.bindings.iter().any(|(_, seen)| *seen == *surface)
+        {
+            draft
+                .bindings
+                .push((role.to_string(), surface.trim().to_string()));
         }
     }
 }
@@ -2598,7 +2601,6 @@ impl ShapeDraft {
         (record, self.bindings)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -3038,7 +3040,11 @@ Listing 1-2: Listening with a thread.\n";
                 .iter()
                 .any(|shape| shape.scheme == "construction"),
             "{:?}",
-            model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+            model
+                .shapes
+                .iter()
+                .map(|shape| &shape.scheme)
+                .collect::<Vec<_>>()
         );
         assert!(
             model
@@ -3055,12 +3061,13 @@ Listing 1-2: Listening with a thread.\n";
                 .collect::<Vec<_>>()
         );
         assert!(
+            model.shapes.iter().any(|shape| shape.scheme == "operation"),
+            "{:?}",
             model
                 .shapes
                 .iter()
-                .any(|shape| shape.scheme == "operation"),
-            "{:?}",
-            model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+                .map(|shape| &shape.scheme)
+                .collect::<Vec<_>>()
         );
         assert!(
             model.surface_bindings.iter().any(|binding| {
@@ -3081,10 +3088,9 @@ Listing 1-2: Listening with a thread.\n";
         );
         // Every learned listing shape carries a source line witness.
         assert!(model.shapes.iter().any(|shape| {
-            shape
-                .provenance
-                .iter()
-                .any(|provenance| provenance.kind == "library" && provenance.locator.starts_with("line:"))
+            shape.provenance.iter().any(|provenance| {
+                provenance.kind == "library" && provenance.locator.starts_with("line:")
+            })
         }));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -3172,7 +3178,11 @@ Listing 1-2: Listening with a thread.\n";
             assert!(
                 model.shapes.iter().any(|shape| shape.scheme == scheme),
                 "missing {scheme}: {:?}",
-                model.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+                model
+                    .shapes
+                    .iter()
+                    .map(|shape| &shape.scheme)
+                    .collect::<Vec<_>>()
             );
         }
         assert!(!model.sections.is_empty(), "{:?}", model.sections);
@@ -3270,7 +3280,11 @@ Listing 1-2: Listening with a thread.\n";
             assert!(
                 updated.shapes.iter().any(|shape| shape.scheme == scheme),
                 "missing {scheme}: {:?}",
-                updated.shapes.iter().map(|shape| &shape.scheme).collect::<Vec<_>>()
+                updated
+                    .shapes
+                    .iter()
+                    .map(|shape| &shape.scheme)
+                    .collect::<Vec<_>>()
             );
         }
         let text = fs::read_to_string(model_paths(&model_dir).0).unwrap();
@@ -3279,13 +3293,17 @@ Listing 1-2: Listening with a thread.\n";
         assert!(!text.contains("DomainRecord"));
         let manifest = load_manifest(&model_dir).unwrap().unwrap();
         manifest.verify().unwrap();
-        assert!(manifest.exchanges.iter().any(|exchange| {
-            exchange.teacher == "domain-model"
-                && exchange.student == "shape-model"
-                && exchange.kind == "domain_forms_to_shape"
-                && exchange.domain_neutral
-                && exchange.evidence_gated
-        }), "{:?}", manifest.exchanges);
+        assert!(
+            manifest.exchanges.iter().any(|exchange| {
+                exchange.teacher == "domain-model"
+                    && exchange.student == "shape-model"
+                    && exchange.kind == "domain_forms_to_shape"
+                    && exchange.domain_neutral
+                    && exchange.evidence_gated
+            }),
+            "{:?}",
+            manifest.exchanges
+        );
         let ledger = crate::ledger::load(&model_dir).unwrap().unwrap();
         ledger.verify().unwrap();
         assert!(ledger.events.iter().any(|record| matches!(
@@ -3301,7 +3319,10 @@ Listing 1-2: Listening with a thread.\n";
             crate::ledger::load(&model_dir).unwrap().unwrap().ledger_id,
             ledger_id
         );
-        assert_eq!(load(&model_dir).unwrap().unwrap().model_id, updated.model_id);
+        assert_eq!(
+            load(&model_dir).unwrap().unwrap().model_id,
+            updated.model_id
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3361,11 +3382,10 @@ Listing 1-2: Listening with a thread.\n";
         let model = load(&model_dir).unwrap().unwrap();
         model.verify().unwrap();
         assert!(!model.surface_bindings.is_empty(), "no surface bindings");
-        assert!(model
-            .surface_bindings
-            .iter()
-            .any(|binding| binding.get("role").and_then(Value::as_str) == Some("conclusion")
-                && binding.get("surface").and_then(Value::as_str) == Some("then")));
+        assert!(model.surface_bindings.iter().any(|binding| {
+            binding.get("role").and_then(Value::as_str) == Some("conclusion")
+                && binding.get("surface").and_then(Value::as_str) == Some("then")
+        }));
         let conditional = model
             .shapes
             .iter()
@@ -3385,20 +3405,27 @@ Listing 1-2: Listening with a thread.\n";
             Some("predicate")
         );
         let support = model.support_by_scheme();
-        assert!(support["conditional"]["surface_bindings"] >= 1, "{support:?}");
+        assert!(
+            support["conditional"]["surface_bindings"] >= 1,
+            "{support:?}"
+        );
         assert!(support["conditional"]["sources"] >= 1, "{support:?}");
         let manifest = load_manifest(&model_dir).unwrap().unwrap();
         let ledger = crate::ledger::load(&model_dir).unwrap().unwrap();
         ledger.verify().unwrap();
-        assert!(ledger
-            .observations(Some("shape-model"))
-            .iter()
-            .any(|observe| observe.source == "doc:rules" && observe.units > 0));
-        assert!(manifest
-            .sources
-            .get("doc:rules")
-            .and_then(|row| row.ledger_event.as_deref())
-            .is_some());
+        assert!(
+            ledger
+                .observations(Some("shape-model"))
+                .iter()
+                .any(|observe| observe.source == "doc:rules" && observe.units > 0)
+        );
+        assert!(
+            manifest
+                .sources
+                .get("doc:rules")
+                .and_then(|row| row.ledger_event.as_deref())
+                .is_some()
+        );
         ledger.verify_shape_projection(&manifest).unwrap();
         ledger.verify_shape_model_projection(&model).unwrap();
         assert_eq!(
@@ -3441,12 +3468,8 @@ Listing 1-2: Listening with a thread.\n";
                     locator: "line:1".to_string(),
                 })
                 .collect();
-            let mut shape = ShapeRecord::new(
-                scheme,
-                BTreeMap::new(),
-                json!({"form": scheme}),
-                provenance,
-            );
+            let mut shape =
+                ShapeRecord::new(scheme, BTreeMap::new(), json!({"form": scheme}), provenance);
             shape.id = shape.compute_id();
             shape
         };
@@ -3524,7 +3547,10 @@ Listing 1-2: Listening with a thread.\n";
             .iter()
             .position(|shape| shape.scheme == "rule")
             .expect("ranked rule");
-        assert!(conditional_at < rule_at, "conditional should outrank single-source rule");
+        assert!(
+            conditional_at < rule_at,
+            "conditional should outrank single-source rule"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -3698,12 +3724,15 @@ Listing 1-2: Listening with a thread.\n";
         model.verify().unwrap();
         assert!(model.relations.iter().any(|relation| {
             relation["kind"] == "generalizes"
-                && relation["witness"].as_str().is_some_and(|witness| witness.starts_with("lgg:"))
+                && relation["witness"]
+                    .as_str()
+                    .is_some_and(|witness| witness.starts_with("lgg:"))
         }));
         assert!(model.relations.iter().any(|relation| {
             relation["kind"] == "specializes"
-                && relation["witness"].as_str().is_some_and(|witness| witness.starts_with("specialize:"))
+                && relation["witness"]
+                    .as_str()
+                    .is_some_and(|witness| witness.starts_with("specialize:"))
         }));
     }
-
 }

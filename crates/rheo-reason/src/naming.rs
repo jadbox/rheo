@@ -62,7 +62,9 @@ fn threshold(doc: &str) -> Option<(&'static str, i64)> {
 
 /// `(parameter, body expression)` of a one-argument boolean function.
 fn bool_signature(slice: &str, name: &str) -> Option<(String, String)> {
-    let header = slice.lines().find(|line| line.contains(&format!("fn {name}(")))?;
+    let header = slice
+        .lines()
+        .find(|line| line.contains(&format!("fn {name}(")))?;
     let params = header.split_once('(')?.1.split_once(')')?.0.trim();
     if params.contains(',') || !header.contains("-> bool") {
         return None;
@@ -93,12 +95,7 @@ fn evaluate(body: &str, param: &str, value: i64) -> Option<bool> {
 
 /// The first comparison flipped: the seeded mutant.
 fn mutant(body: &str) -> Option<String> {
-    for (from, to) in [
-        (">=", ">"),
-        ("<=", "<"),
-        (">", ">="),
-        ("<", "<="),
-    ] {
+    for (from, to) in [(">=", ">"), ("<=", "<"), (">", ">="), ("<", "<=")] {
         if let Some(at) = body.find(from) {
             let mut out = body.to_string();
             out.replace_range(at..at + from.len(), to);
@@ -146,7 +143,9 @@ impl Relation {
 
 /// `pub fn f(text: &str) -> bool { text.<relation>("literal") }`.
 fn string_signature(slice: &str, name: &str) -> Option<(Relation, String)> {
-    let header = slice.lines().find(|line| line.contains(&format!("fn {name}(")))?;
+    let header = slice
+        .lines()
+        .find(|line| line.contains(&format!("fn {name}(")))?;
     let params = header.split_once('(')?.1.split_once(')')?.0.trim();
     if !params.ends_with(": &str") || params.contains(',') || !header.contains("-> bool") {
         return None;
@@ -195,9 +194,7 @@ fn from_string_contract(slice: &str, doc: &str, name: &str) -> Option<NamingTest
     }
     let assertions: Vec<String> = cases
         .iter()
-        .map(|(text, expected)| {
-            format!("assert_eq!({name}({text:?}), {expected});")
-        })
+        .map(|(text, expected)| format!("assert_eq!({name}({text:?}), {expected});"))
         .collect();
     let source = format!(
         "#[test]
@@ -254,9 +251,7 @@ pub fn from_contract(slice: &str, doc: &str, name: &str) -> Option<NamingTest> {
     let assertions: Vec<String> = cases
         .iter()
         .map(|(value, expected)| {
-            format!(
-                "assert_eq!({name}({value}), {expected}, \"{name} at {value}\");"
-            )
+            format!("assert_eq!({name}({value}), {expected}, \"{name} at {value}\");")
         })
         .collect();
     let source = format!(

@@ -252,7 +252,10 @@ fn report_names_the_surface_findings() {
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.contains("surface findings: 3"), "{stdout}");
     // The guide repeats `tool`, but repetition is one atom with many spans.
-    assert!(!stdout.contains("the guide promises `tool` more than once"), "{stdout}");
+    assert!(
+        !stdout.contains("the guide promises `tool` more than once"),
+        "{stdout}"
+    );
     assert!(stdout.contains("duplicate: src/main.rs:"), "{stdout}");
     assert!(
         stdout.contains("the program answers `tool` more than once"),

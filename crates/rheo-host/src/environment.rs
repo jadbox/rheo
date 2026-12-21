@@ -62,7 +62,10 @@ pub fn answer(question: &str, root: Option<&Path>) -> Option<String> {
             .map(|count| count.get())
             .unwrap_or(1);
         lines.push(match model {
-            Some(model) => format!("cpu: {model} ({}, {cores} logical cores)", env::consts::ARCH),
+            Some(model) => format!(
+                "cpu: {model} ({}, {cores} logical cores)",
+                env::consts::ARCH
+            ),
             None => format!("cpu: {} ({cores} logical cores)", env::consts::ARCH),
         });
     }
@@ -375,7 +378,10 @@ mod tests {
         let host = answer("what is my hostname?", Some(root)).expect("hostname");
         assert!(host.starts_with("hostname: "), "{host}");
         let time = answer("what time is it?", Some(root)).expect("time");
-        assert!(time.starts_with("time: ") && time.ends_with(" local time"), "{time}");
+        assert!(
+            time.starts_with("time: ") && time.ends_with(" local time"),
+            "{time}"
+        );
         let date = answer("what is today's date?", Some(root)).expect("date");
         assert!(date.starts_with("date: "), "{date}");
         let short_os = answer("what is my OS?", Some(root)).expect("short os");

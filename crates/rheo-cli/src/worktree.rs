@@ -116,8 +116,7 @@ impl Worktree {
                 .filter(|text| !text.is_empty());
             let reset = git(&dir, &["reset", "--hard", base.as_deref().unwrap_or(rev)])
                 .is_ok_and(|output| output.status.success());
-            let clean = git(&dir, &["clean", "-fdq"])
-                .is_ok_and(|output| output.status.success());
+            let clean = git(&dir, &["clean", "-fdq"]).is_ok_and(|output| output.status.success());
             if reset && clean {
                 return Ok(Some(Self {
                     root: root.to_path_buf(),
@@ -380,8 +379,7 @@ mod tests {
 
     #[test]
     fn warm_worktree_resets_to_the_repository_head() {
-        let root =
-            std::env::temp_dir().join(format!("rheo-worktree-head-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rheo-worktree-head-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src")).expect("src");
         fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 1 }\n").expect("one");

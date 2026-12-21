@@ -40,7 +40,10 @@ fn main() {
     match found {
         Ok(found) => {
             std::fs::write(&file, &found.source).expect("the repair writes");
-            println!("repaired: {} after {} run(s) of {} candidates", found.label, tried, found.tried);
+            println!(
+                "repaired: {} after {} run(s) of {} candidates",
+                found.label, tried, found.tried
+            );
         }
         Err(refusal) => {
             std::fs::write(&file, &source).expect("the original restores");

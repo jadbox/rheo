@@ -20,17 +20,18 @@ fn feature(claim: &str) -> rheo_code::feature_spec::FeatureSpec {
 }
 
 fn scratch(tag: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "rheo-breakout-core-{tag}-{}",
-        std::process::id()
-    ));
+    let root =
+        std::env::temp_dir().join(format!("rheo-breakout-core-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("scratch root");
     root
 }
 
 fn test_count(source: &str) -> usize {
-    source.lines().filter(|line| line.trim() == "#[test]").count()
+    source
+        .lines()
+        .filter(|line| line.trim() == "#[test]")
+        .count()
 }
 
 fn body_count(source: &str) -> usize {
@@ -56,7 +57,12 @@ fn the_paddle_ball_brick_core_is_generated_and_gated_by_its_own_tests() {
 
     let name_only = generate_feature(&feature("a 20x20 breakout with score"));
     assert!(!name_only.ready());
-    assert!(name_only.gap.as_deref().is_some_and(|gap| gap.contains("motion")));
+    assert!(
+        name_only
+            .gap
+            .as_deref()
+            .is_some_and(|gap| gap.contains("motion"))
+    );
 
     let root = scratch("named");
     let applied = apply_generation(&root, &named).expect("apply breakout core");

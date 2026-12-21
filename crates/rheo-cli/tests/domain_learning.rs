@@ -530,10 +530,12 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "{refused_json}"
     );
     assert!(
-        refused_json["next"].as_array().is_some_and(|next| next.len() == 1
-            && next[0]
-                .as_str()
-                .is_some_and(|text| text.contains("latent form(s)") && !text.contains("activate "))),
+        refused_json["next"].as_array().is_some_and(|next| {
+            next.len() == 1
+                && next[0].as_str().is_some_and(|text| {
+                    text.contains("latent form(s)") && !text.contains("activate ")
+                })
+        }),
         "{refused_json}"
     );
     let ledger_after = run(
@@ -631,7 +633,9 @@ fn domains_promote_through_expectations_and_answer_without_source_text() {
         "{movement_json}"
     );
     let forms = movement_json["denominators"]["forms"].as_u64().unwrap();
-    let laws = movement_json["denominators"]["laws_active"].as_u64().unwrap();
+    let laws = movement_json["denominators"]["laws_active"]
+        .as_u64()
+        .unwrap();
     assert!(forms > 0 && laws >= 2, "{movement_json}");
     assert_eq!(
         movement_json["denominators"]["surfaces"], 9,
@@ -1039,7 +1043,10 @@ fn model_verify_checks_cross_links_between_shape_and_domain_models() {
     );
     let missing_json = json(&missing);
     assert_eq!(missing_json["links"], 1, "{missing_json}");
-    assert_eq!(missing_json["snapshot_digest"], verified_json["snapshot_digest"]);
+    assert_eq!(
+        missing_json["snapshot_digest"],
+        verified_json["snapshot_digest"]
+    );
     assert_eq!(
         missing_json["holomovement_digest"],
         verified_json["holomovement_digest"]

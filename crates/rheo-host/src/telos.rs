@@ -48,9 +48,14 @@ fn bare(name: &str) -> &str {
 /// f(a, Path::new(...))` names `new` without comparing anything (measured: the
 /// loose test reported 38 false oracles).
 fn is_comparison(line: &str) -> bool {
-    ["assert_eq!(", "assert_ne!(", "debug_assert_eq!(", "debug_assert_ne!("]
-        .iter()
-        .any(|marker| line.contains(marker))
+    [
+        "assert_eq!(",
+        "assert_ne!(",
+        "debug_assert_eq!(",
+        "debug_assert_ne!(",
+    ]
+    .iter()
+    .any(|marker| line.contains(marker))
         || line.contains(" == ")
         || line.contains(" != ")
 }
@@ -307,10 +312,7 @@ pub fn morphology_findings(graph: &OperationGraph) -> Vec<MorphologyFinding> {
                 .filter(|c| {
                     !crate::docdrift::is_import(&c.detail)
                         && matches!(
-                            call_usage(
-                                &c.detail,
-                                op.name.rsplit('.').next().unwrap_or(&op.name)
-                            ),
+                            call_usage(&c.detail, op.name.rsplit('.').next().unwrap_or(&op.name)),
                             Usage::Discard | Usage::Unwrap
                         )
                 })
@@ -344,10 +346,7 @@ pub fn partition(graph: &OperationGraph) -> Partition {
             continue;
         }
         let status = status(op, graph);
-        *partition
-            .counts
-            .entry(status.label())
-            .or_default() += 1;
+        *partition.counts.entry(status.label()).or_default() += 1;
         partition.total += 1;
         partition
             .rows
@@ -377,11 +376,7 @@ pub enum Verdict {
 /// Classify one function. `chosen` is the realization `feature::choose`
 /// selected, when the caller ran it; `None` means no cheaper candidate was
 /// offered. The function itself never invents a candidate.
-pub fn classify(
-    op: &OperationNode,
-    graph: &OperationGraph,
-    chosen: Option<&str>,
-) -> Verdict {
+pub fn classify(op: &OperationNode, graph: &OperationGraph, chosen: Option<&str>) -> Verdict {
     if let Some(reference) = differential_reference(op, graph) {
         return Verdict::OracleRefused(reference);
     }
@@ -486,7 +481,10 @@ fn signature_key(source: &str, name: &str) -> Option<SignatureKey> {
         if part.is_empty() || part.starts_with("&self") || part.starts_with("self") {
             continue;
         }
-        let ty = part.split_once(':').map(|(_, ty)| ty.trim()).unwrap_or(part);
+        let ty = part
+            .split_once(':')
+            .map(|(_, ty)| ty.trim())
+            .unwrap_or(part);
         types.push(collapse_space(ty));
     }
     Some((types, ret))
@@ -695,7 +693,9 @@ fn requirement_tokens(lower_line: &str) -> Vec<String> {
         // and any punctuation, then take the next token.
         let rest = rest.trim_start_matches(|ch: char| ch.is_alphanumeric());
         let rest = rest.trim_start_matches(|ch: char| !is_token_char(ch));
-        let end = rest.find(|ch: char| !is_token_char(ch)).unwrap_or(rest.len());
+        let end = rest
+            .find(|ch: char| !is_token_char(ch))
+            .unwrap_or(rest.len());
         let token = &rest[..end];
         (token.len() >= 3).then(|| token.to_string())
     }
@@ -734,17 +734,21 @@ pub fn retired_dependency_misfits(
                     let names_it = code_lower
                         .split(|ch: char| !(ch.is_alphanumeric() || ch == '-' || ch == '_'))
                         .any(|token| token == dependency);
-                    let retires_it = ["is gone", "was retired", "retired:", "no longer", "is retired"]
-                        .iter()
-                        .any(|marker| code_lower.contains(marker));
+                    let retires_it = [
+                        "is gone",
+                        "was retired",
+                        "retired:",
+                        "no longer",
+                        "is retired",
+                    ]
+                    .iter()
+                    .any(|marker| code_lower.contains(marker));
                     if names_it && retires_it {
                         out.push(GuideMisfit {
                             dependency: dependency.clone(),
                             guide_cite: format!("{}:{}", guide_path.display(), line_index + 1),
                             code_cite: format!("{}:{}", path.display(), code_index + 1),
-                            derivation: format!(
-                                "guide requires `{dependency}`; code retires it"
-                            ),
+                            derivation: format!("guide requires `{dependency}`; code retires it"),
                         });
                     }
                 }
@@ -837,11 +841,7 @@ mod tests {
         let mut plan = node("plan", "a.rs");
         plan.callers = vec![cite("call", "b.rs:1", "plan(x)")];
         let mut edit_plan = node("edit_plan", "a.rs");
-        edit_plan.tests = vec![cite(
-            "test",
-            "a.rs:90",
-            "assert!(edit_plan(x).is_some());",
-        )];
+        edit_plan.tests = vec![cite("test", "a.rs:90", "assert!(edit_plan(x).is_some());")];
         // A call in a `let` is not a comparison, even when a production `new`
         // is called in its arguments.
         let mut construct = node("extract_constants", "a.rs");
@@ -874,7 +874,10 @@ mod tests {
         // A public function is not a private reference.
         assert!(private_reference(source, "fast").is_none());
         // A constructor with a different signature is not a reference.
-        let mismatched = source.replace("pub fn fast(x: i32) -> i32 {", "pub fn fast(x: i64) -> i64 {");
+        let mismatched = source.replace(
+            "pub fn fast(x: i32) -> i32 {",
+            "pub fn fast(x: i64) -> i64 {",
+        );
         assert!(private_reference(&mismatched, "slow_reference").is_none());
         // rustfmt puts each call on its own line inside one assertion.
         let wrapped = source.replace(
@@ -929,7 +932,11 @@ mod tests {
             "assert_eq!(parse(x), reference(x));",
         )];
         let mut reference = node("reference", "tests.rs");
-        reference.tests = vec![cite("test", "tests.rs:9", "assert_eq!(parse(x), reference(x));")];
+        reference.tests = vec![cite(
+            "test",
+            "tests.rs:9",
+            "assert_eq!(parse(x), reference(x));",
+        )];
         let graph = OperationGraph {
             operations: vec![used.clone(), reference],
         };
@@ -1004,11 +1011,7 @@ mod tests {
              let msg = \"--solver was retired: the native front-end is the only builder (COLMAP is gone)\";"
                 .to_string(),
         )];
-        let misfits = retired_dependency_misfits(
-            std::path::Path::new("README.md"),
-            guide,
-            &code,
-        );
+        let misfits = retired_dependency_misfits(std::path::Path::new("README.md"), guide, &code);
         assert_eq!(misfits.len(), 1, "{misfits:?}");
         assert_eq!(misfits[0].dependency, "colmap");
         assert_eq!(misfits[0].guide_cite, "README.md:1");
@@ -1088,7 +1091,9 @@ mod tests {
         ];
         assert_eq!(morphology(&parse), Morphology::Collapsed);
         // One handled branch makes it coherent.
-        parse.callers.push(cite("call", "src/c.rs:2", "match parse(u) {"));
+        parse
+            .callers
+            .push(cite("call", "src/c.rs:2", "match parse(u) {"));
         assert_eq!(morphology(&parse), Morphology::Observed);
     }
 
@@ -1097,17 +1102,23 @@ mod tests {
     #[test]
     fn a_test_assertion_observes_the_value() {
         let mut add = membrane("add_signed_spec", "bool");
-        add.callers = vec![cite("call", "src/read.rs:410", "program.add_signed_spec(spec);")];
+        add.callers = vec![cite(
+            "call",
+            "src/read.rs:410",
+            "program.add_signed_spec(spec);",
+        )];
         add.tests = vec![cite(
             "test",
             "src/lib.rs:1212",
             "assert!(program.add_signed_spec(&spec));",
         )];
         assert_eq!(morphology(&add), Morphology::Observed);
-        assert!(morphology_findings(&OperationGraph {
-            operations: vec![add],
-        })
-        .is_empty());
+        assert!(
+            morphology_findings(&OperationGraph {
+                operations: vec![add],
+            })
+            .is_empty()
+        );
     }
 
     /// A value passed to an outer call is consumed, not discarded.

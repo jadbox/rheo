@@ -25,10 +25,7 @@ pub(crate) struct PatchFile {
 impl PatchFile {
     /// The path the receipt reports: the new side, else the old side.
     pub fn path(&self) -> &str {
-        self.new
-            .as_deref()
-            .or(self.old.as_deref())
-            .unwrap_or("")
+        self.new.as_deref().or(self.old.as_deref()).unwrap_or("")
     }
 }
 
@@ -229,8 +226,8 @@ mod tests {
 
     #[test]
     fn a_new_file_has_no_old_side_and_a_delete_has_no_new_side() {
-        let add = parse("--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+fn new() {}\n")
-            .expect("add");
+        let add =
+            parse("--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+fn new() {}\n").expect("add");
         assert_eq!(add.files[0].old, None);
         assert_eq!(add.files[0].new.as_deref(), Some("src/new.rs"));
         let delete = parse("--- a/src/old.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-fn old() {}\n")
@@ -241,8 +238,8 @@ mod tests {
 
     #[test]
     fn a_path_outside_the_root_is_refused() {
-        let error = parse("--- a/../secret\n+++ b/../secret\n@@ -1 +1 @@\n-a\n+b\n")
-            .expect_err("escape");
+        let error =
+            parse("--- a/../secret\n+++ b/../secret\n@@ -1 +1 @@\n-a\n+b\n").expect_err("escape");
         assert!(error.contains("not a path under the root"), "{error}");
     }
 

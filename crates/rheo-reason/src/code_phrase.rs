@@ -465,7 +465,6 @@ fn name_only(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-
 /// A plain English singular for a regular plural: `names` → `name`,
 /// `bodies` → `body`, `classes` → `class`. The collection names one element
 /// when the phrase joins it.

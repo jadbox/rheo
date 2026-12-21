@@ -2637,9 +2637,7 @@ fn map_count_guards() -> egraph::Guards {
 }
 
 fn is_pure_map_expr(expr: &str) -> bool {
-    if expr.trim().is_empty()
-        || expr.contains([';', '{', '}', '=', '"', '\''])
-    {
+    if expr.trim().is_empty() || expr.contains([';', '{', '}', '=', '"', '\'']) {
         return false;
     }
     let bytes = expr.as_bytes();
@@ -2653,7 +2651,10 @@ fn is_pure_map_expr(expr: &str) -> bool {
             return false;
         }
         if !(byte.is_ascii_alphanumeric()
-            || matches!(*byte, b'_' | b' ' | b'+' | b'-' | b'*' | b'/' | b'%' | b'.' | b'(' | b')'))
+            || matches!(
+                *byte,
+                b'_' | b' ' | b'+' | b'-' | b'*' | b'/' | b'%' | b'.' | b'(' | b')'
+            ))
         {
             return false;
         }
@@ -2777,25 +2778,34 @@ fn prove_map_count() -> Option<MapCountCertificate> {
         "&[0, 1, -1]".to_string(),
         "&[1, 2, 3]".to_string(),
     ];
-    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference,
-        candidate,
-        input: "&[i32]",
-        output: "usize",
-        cases: &cases,
-    });
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference,
+            candidate,
+            input: "&[i32]",
+            output: "usize",
+            cases: &cases,
+        },
+    );
     let cases_checked = match live {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
     };
-    let mutant = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference,
-        candidate: "x.iter().skip(1).count()",
-        input: "&[i32]",
-        output: "usize",
-        cases: &cases,
-    });
-    let mutants = matches!(mutant, crate::text_oracle::Verdict::UnknownWeakOracle { .. }) as usize;
+    let mutant = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference,
+            candidate: "x.iter().skip(1).count()",
+            input: "&[i32]",
+            output: "usize",
+            cases: &cases,
+        },
+    );
+    let mutants = matches!(
+        mutant,
+        crate::text_oracle::Verdict::UnknownWeakOracle { .. }
+    ) as usize;
     (cases_checked > 0 && mutants >= 1).then_some(MapCountCertificate {
         cases: cases_checked,
         mutants,
@@ -2857,10 +2867,7 @@ pub fn fold_pair_site(text: &str) -> Option<(crate::core_ir::CoreIR, egraph::Fus
         if a.coll != b.coll || a.param != b.param || a.name == b.name {
             continue;
         }
-        let term = crate::core_ir::CoreIR::app(
-            "pair",
-            vec![count_fold(&a), count_fold(&b)],
-        );
+        let term = crate::core_ir::CoreIR::app("pair", vec![count_fold(&a), count_fold(&b)]);
         return Some((term, fusion_guards()));
     }
     None
@@ -3013,9 +3020,9 @@ pub fn fusion_proved(text: &str) -> bool {
     let mut graph = egraph::EGraph::new();
     let root = graph.add(&term);
     graph.saturate_fusion(guards, 8) > 0
-        && graph.extract(root).is_some_and(|term| {
-            matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fused")
-        })
+        && graph.extract(root).is_some_and(
+            |term| matches!(term.node, crate::core_ir::Node::App { ref op, .. } if op == "fused"),
+        )
 }
 
 fn fusion_guards() -> egraph::FusionGuards {
@@ -3063,7 +3070,6 @@ fn sum_fold(sum: &SumLine<'_>) -> crate::core_ir::CoreIR {
     }
 }
 
-
 /// Render a proved fused count pair from its term: one loop, one counter per
 /// component, each predicate evaluated in source order. The binding names ride
 /// in the folds' params, so the writer reuses them instead of guessing.
@@ -3091,7 +3097,11 @@ fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<Stri
         let Some(Node::Atom(Atom::Var(name))) = fold.params.first().map(|param| &param.node) else {
             return None;
         };
-        let Node::App { op: source_op, args: source } = &fold.source.node else {
+        let Node::App {
+            op: source_op,
+            args: source,
+        } = &fold.source.node
+        else {
             return None;
         };
         if source_op != "source" || source.len() != 2 {
@@ -3100,7 +3110,11 @@ fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<Stri
         if !matches!(&source[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
             return None;
         }
-        let Node::App { op: filter_op, args: filter } = &source[1].node else {
+        let Node::App {
+            op: filter_op,
+            args: filter,
+        } = &source[1].node
+        else {
             return None;
         };
         if filter_op != "filter" || filter.len() != 2 {
@@ -3109,7 +3123,11 @@ fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<Stri
         if !matches!(&filter[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
             return None;
         }
-        let Node::App { op: expr_op, args: expr } = &filter[1].node else {
+        let Node::App {
+            op: expr_op,
+            args: expr,
+        } = &filter[1].node
+        else {
             return None;
         };
         if expr_op != "filter_expr" || expr.len() != 2 {
@@ -3139,7 +3157,6 @@ fn emit_fused_counts(term: &crate::core_ir::CoreIR, indent: &str) -> Option<Stri
     Some(out.join("\n"))
 }
 
-
 /// Render a proved fused sum run from its term. Each component's tuple pattern
 /// contributes its live fields; a slot filled by two different names refuses.
 /// The counters, the merged binder, and the adds come from the term.
@@ -3164,8 +3181,7 @@ fn emit_fused_sums(term: &crate::core_ir::CoreIR, indent: &str) -> Option<String
         if fold.step != "sum" {
             return None;
         }
-        let Some(Node::Atom(Atom::Var(name))) = fold.params.first().map(|param| &param.node)
-        else {
+        let Some(Node::Atom(Atom::Var(name))) = fold.params.first().map(|param| &param.node) else {
             return None;
         };
         let Node::App {
@@ -3181,7 +3197,11 @@ fn emit_fused_sums(term: &crate::core_ir::CoreIR, indent: &str) -> Option<String
         if !matches!(&source[0].node, Node::Atom(Atom::Place(place)) if place == collection) {
             return None;
         }
-        let Node::App { op: map_op, args: map } = &source[1].node else {
+        let Node::App {
+            op: map_op,
+            args: map,
+        } = &source[1].node
+        else {
             return None;
         };
         if map_op != "map" || map.len() != 3 {
@@ -3278,13 +3298,16 @@ fn prove_counts() -> Option<CountCertificate> {
             cases.push(format!("&[{}]", rows.join(", ")));
         }
     }
-    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference,
-        candidate: &candidate,
-        input: "&[[i32; 2]]",
-        output: "(usize, usize, usize)",
-        cases: &cases,
-    });
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference,
+            candidate: &candidate,
+            input: "&[[i32; 2]]",
+            output: "(usize, usize, usize)",
+            cases: &cases,
+        },
+    );
     let cases_checked = match live {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
@@ -3296,13 +3319,16 @@ fn prove_counts() -> Option<CountCertificate> {
     ] {
         let candidate = format!("{mutant}\n(field, stale, edge)");
         if matches!(
-            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-                reference,
-                candidate: &candidate,
-                input: "&[[i32; 2]]",
-                output: "(usize, usize, usize)",
-                cases: &cases,
-            }),
+            crate::text_oracle::judge(
+                crate::text_oracle::OracleKind::Rust,
+                &crate::text_oracle::Differential {
+                    reference,
+                    candidate: &candidate,
+                    input: "&[[i32; 2]]",
+                    output: "(usize, usize, usize)",
+                    cases: &cases,
+                }
+            ),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }
         ) {
             mutants += 1;
@@ -3347,13 +3373,16 @@ fn prove_fold() -> Option<FoldCertificate> {
         "&[0.5, -0.25, 1.5]".to_string(),
         "&[1.0e-3, 2.0, -3.0, 4.0, -0.5]".to_string(),
     ];
-    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference,
-        candidate: &emitted,
-        input: "&[f32]",
-        output: "f32",
-        cases: &cases,
-    });
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference,
+            candidate: &emitted,
+            input: "&[f32]",
+            output: "f32",
+            cases: &cases,
+        },
+    );
     let cases_checked = match live {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
@@ -3364,13 +3393,16 @@ fn prove_fold() -> Option<FoldCertificate> {
         emitted.replace("v * v", "v * v * 2.0"),
     ] {
         if matches!(
-            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-                reference,
-                candidate: &mutant,
-                input: "&[f32]",
-                output: "f32",
-                cases: &cases,
-            }),
+            crate::text_oracle::judge(
+                crate::text_oracle::OracleKind::Rust,
+                &crate::text_oracle::Differential {
+                    reference,
+                    candidate: &mutant,
+                    input: "&[f32]",
+                    output: "f32",
+                    cases: &cases,
+                }
+            ),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }
         ) {
             mutants += 1;
@@ -3426,13 +3458,16 @@ fn prove_sums() -> Option<SumCertificate> {
         "&[(-1.5, 0.5), (3.0, -2.0)]".to_string(),
         "&[(0.1, 0.2), (0.3, 0.4), (0.5, 0.6)]".to_string(),
     ];
-    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference,
-        candidate: &candidate,
-        input: "&[(f64, f64)]",
-        output: "(f64, f64, f64, f64, f64, f64)",
-        cases: &cases,
-    });
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference,
+            candidate: &candidate,
+            input: "&[(f64, f64)]",
+            output: "(f64, f64, f64, f64, f64, f64)",
+            cases: &cases,
+        },
+    );
     let cases_checked = match live {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
@@ -3444,13 +3479,16 @@ fn prove_sums() -> Option<SumCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sf, sr, sfr, srr, sff, raw)");
         if matches!(
-            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-                reference,
-                candidate: &candidate,
-                input: "&[(f64, f64)]",
-                output: "(f64, f64, f64, f64, f64, f64)",
-                cases: &cases,
-            }),
+            crate::text_oracle::judge(
+                crate::text_oracle::OracleKind::Rust,
+                &crate::text_oracle::Differential {
+                    reference,
+                    candidate: &candidate,
+                    input: "&[(f64, f64)]",
+                    output: "(f64, f64, f64, f64, f64, f64)",
+                    cases: &cases,
+                }
+            ),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }
         ) {
             mutants += 1;
@@ -3500,13 +3538,16 @@ fn prove_rescan() -> Option<RescanCertificate> {
         "(&[0, 1, 1], &[0, 0, 1], 3usize)".to_string(),
         "(&[0, 1, 2, 1], &[1, 1, 2, 0], 3usize)".to_string(),
     ];
-    let live = crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-        reference: &reference,
-        candidate: &candidate,
-        input: "(&[usize], &[usize], usize)",
-        output: "(f64, i32)",
-        cases: &cases,
-    });
+    let live = crate::text_oracle::judge(
+        crate::text_oracle::OracleKind::Rust,
+        &crate::text_oracle::Differential {
+            reference: &reference,
+            candidate: &candidate,
+            input: "(&[usize], &[usize], usize)",
+            output: "(f64, i32)",
+            cases: &cases,
+        },
+    );
     let cases_checked = match live {
         crate::text_oracle::Verdict::Live { cases } => cases,
         _ => return None,
@@ -3518,13 +3559,16 @@ fn prove_rescan() -> Option<RescanCertificate> {
     ] {
         let candidate = format!("{mutant}\n(sum, used)");
         if matches!(
-            crate::text_oracle::judge(crate::text_oracle::OracleKind::Rust, &crate::text_oracle::Differential {
-                reference: &reference,
-                candidate: &candidate,
-                input: "(&[usize], &[usize], usize)",
-                output: "(f64, i32)",
-                cases: &cases,
-            }),
+            crate::text_oracle::judge(
+                crate::text_oracle::OracleKind::Rust,
+                &crate::text_oracle::Differential {
+                    reference: &reference,
+                    candidate: &candidate,
+                    input: "(&[usize], &[usize], usize)",
+                    output: "(f64, i32)",
+                    cases: &cases,
+                }
+            ),
             crate::text_oracle::Verdict::UnknownWeakOracle { .. }
         ) {
             mutants += 1;
@@ -3689,10 +3733,9 @@ fn key_histogram_at(window: &[&str]) -> Option<(usize, String)> {
                 && let Some((name, coll, binder, key)) = parse_key_count(&statement, binding)
             {
                 let hist = format!("by_{binding}");
-                if window[..=end]
-                    .iter()
-                    .any(|line| line.contains(&format!("{hist}.")) || line.contains(&format!("{hist} ")))
-                {
+                if window[..=end].iter().any(|line| {
+                    line.contains(&format!("{hist}.")) || line.contains(&format!("{hist} "))
+                }) {
                     return None;
                 }
                 let mut block = String::new();
@@ -3842,7 +3885,10 @@ fn pure_key(key: &str) -> bool {
 fn pure_key_body(body: &str) -> bool {
     let body = body.trim();
     let body = body.strip_prefix('&').unwrap_or(body).trim();
-    if let Some(inner) = body.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+    if let Some(inner) = body
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
         return inner
             .split(',')
             .filter(|term| !term.trim().is_empty())
@@ -4246,10 +4292,7 @@ fn rewrite_sums(
             run.push(sum);
             next += 1;
         }
-        if run.len() < 2
-            || certify().is_none()
-            || !prove(&lines[at..next].join("\n"))
-        {
+        if run.len() < 2 || certify().is_none() || !prove(&lines[at..next].join("\n")) {
             out.push(lines[at].to_string());
             at += 1;
             continue;
@@ -5048,7 +5091,8 @@ mod proof_obligation_tests {
             Some("offset")
         );
         // Under the width the same law substitutes: one rule, not two.
-        let before = "let days = ts.div_euclid(86_400);\n        let (y, m, d) = civil_from_days(days);";
+        let before =
+            "let days = ts.div_euclid(86_400);\n        let (y, m, d) = civil_from_days(days);";
         let after = "        let (y, m, d) = civil_from_days(ts.div_euclid(86_400));";
         assert_eq!(erased_binding(before, after, &["let "]), None);
     }
@@ -5460,8 +5504,7 @@ pub(crate) fn rust_spell(term: &CoreIR) -> Option<String> {
     if op != "argmin" || args.len() != 2 {
         return None;
     }
-    let crate::core_ir::Node::Atom(crate::core_ir::Atom::Place(collection)) = &args[0].node
-    else {
+    let crate::core_ir::Node::Atom(crate::core_ir::Atom::Place(collection)) = &args[0].node else {
         return None;
     };
     let crate::core_ir::Node::Atom(crate::core_ir::Atom::Lit(key)) = &args[1].node else {
@@ -6329,25 +6372,57 @@ mod dead_store_tests {
 
 #[cfg(test)]
 mod fold_tests {
-    use super::{CountCertificate, FoldCertificate, KeyHistogramCertificate, MapCountCertificate, RescanCertificate, SumCertificate};
+    use super::{
+        CountCertificate, FoldCertificate, KeyHistogramCertificate, MapCountCertificate,
+        RescanCertificate, SumCertificate,
+    };
 
     // The engine is process-free. These engine tests exercise the guards and
     // the emission with a fixture certificate; the compiled proof and the
     // mutant kill live at the adapter boundary (`rheo-rust/tests/text_oracle.rs`).
     fn fold_loops(text: &str) -> (String, usize) {
-        super::fold_loops_with(text, || Some(FoldCertificate { cases: 1, mutants: 1 }))
+        super::fold_loops_with(text, || {
+            Some(FoldCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        })
     }
     fn two_pass_counts(text: &str) -> (String, usize) {
-        super::two_pass_counts_with(text, || Some(CountCertificate { cases: 1, mutants: 1 }))
+        super::two_pass_counts_with(text, || {
+            Some(CountCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        })
     }
     fn fused_sums(text: &str) -> (String, usize) {
-        super::fused_sums_with(text, || Some(SumCertificate { cases: 1, mutants: 1 }))
+        super::fused_sums_with(text, || {
+            Some(SumCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        })
     }
     fn rescan_to_histogram(text: &str) -> (String, usize) {
-        super::rescan_with(text, || Some(RescanCertificate { cases: 1, mutants: 1 }))
+        super::rescan_with(text, || {
+            Some(RescanCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        })
     }
     fn map_count(text: &str) -> (String, usize) {
-        super::map_count_with(text, || Some(MapCountCertificate { cases: 1, mutants: 1 }), super::map_count_proved)
+        super::map_count_with(
+            text,
+            || {
+                Some(MapCountCertificate {
+                    cases: 1,
+                    mutants: 1,
+                })
+            },
+            super::map_count_proved,
+        )
     }
     #[test]
     fn a_disabled_fold_certificate_refuses_the_numeric_fold() {
@@ -6647,7 +6722,10 @@ mod fold_tests {
             out.contains("let actual_count = by_grade.get(&grade).copied().unwrap_or(0);"),
             "{out}"
         );
-        assert!(out.contains("let expected_count = expected(grade);"), "{out}");
+        assert!(
+            out.contains("let expected_count = expected(grade);"),
+            "{out}"
+        );
         assert!(out.contains("return false;"), "{out}");
     }
 
@@ -6682,7 +6760,6 @@ mod fold_tests {
     /// is the live oracle for the law class; the text test pins the spelling
     /// and the crate check proves the emitted text compiles.
 
-
     #[test]
     fn the_fused_emitter_reuses_the_binding_names() {
         let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
@@ -6704,7 +6781,6 @@ mod fold_tests {
         );
     }
 
-
     #[test]
     fn a_mapped_count_is_the_bare_count() {
         let source = "let n = xs.iter().map(|x| x + 1).count();";
@@ -6717,12 +6793,11 @@ mod fold_tests {
         assert_eq!(map_count(impure).1, 0, "a call is not a pure map");
     }
 
-
     #[test]
     fn a_two_count_run_projects_to_a_fold_pair() {
         let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
-        let (term, guards) = crate::optimize::fold_pair_site(source)
-            .expect("the run is a fold pair");
+        let (term, guards) =
+            crate::optimize::fold_pair_site(source).expect("the run is a fold pair");
         let key = term.key();
         assert!(key.starts_with("\"pair\"("), "{key}");
         assert_eq!(key.matches("fold(").count(), 2, "{key}");
@@ -6738,12 +6813,11 @@ mod fold_tests {
         assert!(crate::optimize::fold_pair_site(other).is_none());
     }
 
-
     #[test]
     fn a_two_sum_run_projects_to_a_fold_pair() {
         let source = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = pairs.iter().map(|(_, r)| *r).sum();";
-        let (term, guards) = crate::optimize::sum_pair_site(source)
-            .expect("the run is a fold pair");
+        let (term, guards) =
+            crate::optimize::sum_pair_site(source).expect("the run is a fold pair");
         let key = term.key();
         assert!(key.starts_with("\"pair\"("), "{key}");
         assert_eq!(key.matches("fold(").count(), 2, "{key}");
@@ -6762,14 +6836,24 @@ mod fold_tests {
     #[test]
     fn a_run_without_the_fusion_proof_refuses() {
         let counts = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();";
-        let certify = || Some(CountCertificate { cases: 1, mutants: 1 });
+        let certify = || {
+            Some(CountCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        };
         let (_, count) = super::two_pass_counts_with_proof(counts, certify, |_| false);
         assert_eq!(count, 0, "a text-only certificate is not the fusion proof");
         let (_, count) = super::two_pass_counts_with_proof(counts, certify, |_| true);
         assert_eq!(count, 1);
 
         let sums = "let sf: f64 = pairs.iter().map(|(f, _)| *f).sum();\nlet sr: f64 = pairs.iter().map(|(_, r)| *r).sum();";
-        let certify = || Some(SumCertificate { cases: 1, mutants: 1 });
+        let certify = || {
+            Some(SumCertificate {
+                cases: 1,
+                mutants: 1,
+            })
+        };
         let (_, count) = super::fused_sums_with_proof(sums, certify, |_| false);
         assert_eq!(count, 0);
         let (_, count) = super::fused_sums_with_proof(sums, certify, |_| true);
@@ -6780,7 +6864,9 @@ mod fold_tests {
     fn the_fusion_proof_covers_an_adjacent_pair_in_a_longer_run() {
         let source = "let accepted = rows.iter().filter(|row| row.ok).count();\nlet rejected = rows.iter().filter(|row| !row.ok).count();\nlet pending = rows.iter().filter(|row| row.pending).count();";
         assert!(super::fusion_proved(source));
-        assert!(!super::fusion_proved("let accepted = rows.iter().filter(|row| row.ok).count();\nlet n = rows.len();"));
+        assert!(!super::fusion_proved(
+            "let accepted = rows.iter().filter(|row| row.ok).count();\nlet n = rows.len();"
+        ));
     }
 
     #[test]
@@ -7138,7 +7224,8 @@ mod fold_tests {
     fn a_disabled_prover_refuses_the_rewrite() {
         let source = "    events.sort_by_key(|event| event.page);\n    let Some(min) = events.first().map(|event| event.page) else {\n        return;\n    };\n    let rows = events\n        .into_iter()\n        .filter(|event| event.page == min)\n        .collect();";
         // No proof, no rewrite: the e-graph is load-bearing, not decoration.
-        let (out, count, certificate) = super::sort_then_first_with(source, |_, _, _| None, super::rust_spell);
+        let (out, count, certificate) =
+            super::sort_then_first_with(source, |_, _, _| None, super::rust_spell);
         assert_eq!(count, 0, "{out}");
         assert!(certificate.is_none());
         assert!(out.contains("sort_by_key"), "{out}");
@@ -7149,10 +7236,7 @@ mod fold_tests {
         let super::CegisCertificate::EGraph(witness) = certificate else {
             panic!("the sort law carries an e-graph certificate");
         };
-        assert!(
-            witness.realization.contains("argmin"),
-            "{witness:?}"
-        );
+        assert!(witness.realization.contains("argmin"), "{witness:?}");
     }
 
     #[test]

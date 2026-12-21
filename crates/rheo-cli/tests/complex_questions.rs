@@ -224,7 +224,6 @@ fn complex_questions_match_across_cli_and_mcp() {
     }
 }
 
-
 #[test]
 fn car_wash_choice_routes_before_deduction_and_ignores_distance() {
     let repo = root();
@@ -245,7 +244,9 @@ fn car_wash_choice_routes_before_deduction_and_ignores_distance() {
         assert_eq!(value["status"], "ok", "{question}: {value}");
         let detail = value["rows"][0]["detail"].as_str().unwrap_or_default();
         assert!(
-            detail.to_lowercase().contains("drive is the only candidate"),
+            detail
+                .to_lowercase()
+                .contains("drive is the only candidate"),
             "{question}: {value}"
         );
         assert!(

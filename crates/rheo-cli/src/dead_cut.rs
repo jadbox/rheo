@@ -1,8 +1,8 @@
 //! Optimize's dead-code cut executor: one ledger, versioned-only deletion,
 //! undo snapshot, and the crate oracle.
 
-use plugin_lsp::dead_code::{DeadCodeLedger, DeadCut, DeadFileCandidate, DeadFunctionCandidate};
 use crate::plan::versioned_clean;
+use plugin_lsp::dead_code::{DeadCodeLedger, DeadCut, DeadFileCandidate, DeadFunctionCandidate};
 use rheo_code::proposal::{Change, Citation, FileChange, Kind, Oracle, ProposalBasis};
 use rheo_reason::code_source::function_item;
 use std::collections::{BTreeMap, BTreeSet};
@@ -433,9 +433,9 @@ pub(crate) fn render_outcome(root: &Path, outcome: &DeadCutOutcome) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
     use plugin_lsp::dead_code::{DeadCodeLedger, DeadCut, DeadFunctionCandidate};
     use rheo_reason::reference::ReferenceVerdict;
+    use std::process::Command;
 
     fn temp(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rheo-dead-cut-{tag}-{}", std::process::id()));
@@ -526,7 +526,10 @@ mod tests {
         let outside = temp("clean-nongit");
         fs::create_dir_all(outside.join("src")).unwrap();
         fs::write(outside.join("src/lib.rs"), "fn dead() {}\n").unwrap();
-        assert!(!crate::plan::versioned_clean(&outside, Path::new("src/lib.rs")));
+        assert!(!crate::plan::versioned_clean(
+            &outside,
+            Path::new("src/lib.rs")
+        ));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(outside);
     }

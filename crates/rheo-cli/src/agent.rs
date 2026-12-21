@@ -1875,7 +1875,12 @@ fn verify_and_repair(
                 let artifacts: Vec<String> = outcome
                     .applied
                     .iter()
-                    .flat_map(|applied| applied.files.iter().map(|(path, _)| path.display().to_string()))
+                    .flat_map(|applied| {
+                        applied
+                            .files
+                            .iter()
+                            .map(|(path, _)| path.display().to_string())
+                    })
                     .collect();
                 record_verify_fix_outcome(
                     request,

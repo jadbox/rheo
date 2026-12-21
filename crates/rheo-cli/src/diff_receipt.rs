@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::diff::Patch;
 use crate::receipt::{prose_contradictions, prose_wordnet};
-use crate::worktree::{dirty, git_rev, git_toplevel, Worktree};
+use crate::worktree::{Worktree, dirty, git_rev, git_toplevel};
 
 /// One receipt row. A finding cites both sides; a narrow/unknown/refused row
 /// names one side or a reason.
@@ -61,7 +61,14 @@ pub(crate) fn diff_receipt(
     as_json: bool,
 ) -> Result<u8, String> {
     diff_receipt_with_snapshot(
-        patch_arg, root_arg, scopes, base, strict, quiet, as_json, &[],
+        patch_arg,
+        root_arg,
+        scopes,
+        base,
+        strict,
+        quiet,
+        as_json,
+        &[],
     )
 }
 
@@ -380,7 +387,10 @@ fn arch_rows(
 /// report absolute paths; the patch names relative ones.
 fn relative(citation: &str, worktree: &Path) -> String {
     let prefix = format!("{}/", worktree.display());
-    citation.strip_prefix(&prefix).unwrap_or(citation).to_string()
+    citation
+        .strip_prefix(&prefix)
+        .unwrap_or(citation)
+        .to_string()
 }
 
 fn prose_rows(
@@ -463,9 +473,7 @@ fn line_added(cite: &str, added: &BTreeMap<String, Vec<usize>>) -> bool {
     let Some((path, line)) = cite_line(cite) else {
         return false;
     };
-    added
-        .get(&path)
-        .is_some_and(|lines| lines.contains(&line))
+    added.get(&path).is_some_and(|lines| lines.contains(&line))
 }
 
 /// A function contains an added line: the citation names a function (its
@@ -494,10 +502,9 @@ fn function_contains_added(
 /// duplicate name uses its first slice; a missing slice is skipped.
 fn function_ranges(source: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
-    for name in rheo_code::code_reader::function_names(
-        rheo_code::code_reader::Language::Rust,
-        source,
-    ) {
+    for name in
+        rheo_code::code_reader::function_names(rheo_code::code_reader::Language::Rust, source)
+    {
         let Some(slice) = rheo_reason::adapter::function_slice(source, &name) else {
             continue;
         };

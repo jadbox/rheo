@@ -30,7 +30,11 @@ fn main() {
     files.sort();
     let code: Vec<(PathBuf, String)> = files
         .iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok().map(|text| (path.clone(), text)))
+        .filter_map(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .map(|text| (path.clone(), text))
+        })
         .collect();
     let misfits = rheo_host::telos::retired_dependency_misfits(&guide_path, &guide, &code);
     for misfit in &misfits {

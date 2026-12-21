@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 const STOP: [&str; 24] = [
-    "that", "this", "with", "from", "when", "then", "than", "into", "over", "also",
-    "each", "their", "there", "these", "those", "which", "what", "have", "been", "does",
-    "will", "must", "only", "same",
+    "that", "this", "with", "from", "when", "then", "than", "into", "over", "also", "each",
+    "their", "there", "these", "those", "which", "what", "have", "been", "does", "will", "must",
+    "only", "same",
 ];
 
 fn words(text: &str) -> BTreeSet<String> {
@@ -140,8 +140,7 @@ fn module_net_trial_census() {
     let crates = repo.join("crates");
     let report = report(&crates);
     let graph = operation_graph(&report, &crates, &[]);
-    let mut by_crate: BTreeMap<String, Vec<&rheo_host::docdrift::OperationNode>> =
-        BTreeMap::new();
+    let mut by_crate: BTreeMap<String, Vec<&rheo_host::docdrift::OperationNode>> = BTreeMap::new();
     for op in &graph.operations {
         if let Some(name) = crate_of(&op.file) {
             by_crate.entry(name).or_default().push(op);
@@ -207,7 +206,10 @@ fn module_net_trial_census() {
                     score,
                     crate_name.clone(),
                     sentence.trim().chars().take(150).collect(),
-                    hits.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" "),
+                    hits.iter()
+                        .map(|w| w.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" "),
                 ));
             }
         }
@@ -251,9 +253,10 @@ fn guide_term_pack_census() {
         for edge in &op.callees {
             if let Some((_, target)) = edge.detail.rsplit_once("=> ")
                 && let Some(name) = target.rsplit("::").next()
-                    && !name.is_empty() {
-                        set.insert(name.trim().to_string());
-                    }
+                && !name.is_empty()
+            {
+                set.insert(name.trim().to_string());
+            }
         }
     }
     eprintln!(
@@ -266,7 +269,8 @@ fn guide_term_pack_census() {
         .map(|rel| repo.join(rel))
         .filter(|path| path.is_file())
         .collect();
-    let (mut claims, mut with_term, mut terms, mut resolved_rows) = (0usize, 0usize, 0usize, 0usize);
+    let (mut claims, mut with_term, mut terms, mut resolved_rows) =
+        (0usize, 0usize, 0usize, 0usize);
     let mut unresolved_samples: Vec<String> = Vec::new();
     let mut resolved: Vec<(String, String, String)> = Vec::new();
     for guide in &guides {
@@ -297,16 +301,14 @@ fn guide_term_pack_census() {
                     terms += 1;
                     let found = idents.iter().find(|ident| {
                         **ident == term
-                            || ident.strip_prefix(&term).is_some_and(|rest| rest.starts_with('_'))
+                            || ident
+                                .strip_prefix(&term)
+                                .is_some_and(|rest| rest.starts_with('_'))
                     });
                     match found {
                         Some(ident) => {
                             hit = true;
-                            resolved.push((
-                                crate_name.clone(),
-                                term.clone(),
-                                ident.clone(),
-                            ));
+                            resolved.push((crate_name.clone(), term.clone(), ident.clone()));
                         }
                         None => {
                             if unresolved_samples.len() < 12 {
@@ -334,7 +336,10 @@ fn guide_term_pack_census() {
         "MN2-TOTAL claims={claims} with_backticked_term={with_term} terms={terms} resolved_terms={} resolved_claims={resolved_rows}",
         resolved.len()
     );
-    assert!(terms > 0, "expected backticked terms in guide module claims");
+    assert!(
+        terms > 0,
+        "expected backticked terms in guide module claims"
+    );
 }
 
 /// P8.00 slice 3: the CLI-surface net, over the library law
@@ -438,7 +443,11 @@ fn capability_claim_census() {
         eprintln!(
             "MN5-SUPPORTED crate={} surfaces={:?} sentence={:?}",
             claim.crate_name,
-            claim.surfaces.iter().map(|(span, _)| span.as_str()).collect::<Vec<_>>(),
+            claim
+                .surfaces
+                .iter()
+                .map(|(span, _)| span.as_str())
+                .collect::<Vec<_>>(),
             claim.sentence
         );
     }
@@ -451,7 +460,11 @@ fn capability_claim_census() {
             eprintln!(
                 "MN5-SURVIVOR crate={} killed={k}/{t} surfaces={:?}",
                 claim.crate_name,
-                claim.surfaces.iter().map(|(span, _)| span.as_str()).collect::<Vec<_>>()
+                claim
+                    .surfaces
+                    .iter()
+                    .map(|(span, _)| span.as_str())
+                    .collect::<Vec<_>>()
             );
         }
         kills += k;
@@ -461,7 +474,10 @@ fn capability_claim_census() {
     eprintln!(
         "MN5-TOTAL claims={} with_surfaces={} supported={}",
         claims.len(),
-        claims.iter().filter(|claim| !claim.surfaces.is_empty()).count(),
+        claims
+            .iter()
+            .filter(|claim| !claim.surfaces.is_empty())
+            .count(),
         supported.len()
     );
     assert_eq!(kills, total, "a supported claim survived a mutant");

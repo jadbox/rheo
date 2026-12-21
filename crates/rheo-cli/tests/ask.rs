@@ -1599,14 +1599,20 @@ fn truth_query_unknown_gaps_expose_hypothetical_abductive_probes() {
         .as_array()
         .expect("probes");
     assert!(!probes.is_empty(), "{stdout}");
-    assert!(probes.iter().all(|probe| {
-        probe["tier"] == "hypothetical"
-            && probe["id"]
-                .as_str()
-                .is_some_and(|id| id.starts_with("probe_"))
-            && matches!(probe["kind"].as_str(), Some("lookup" | "question" | "probe"))
-            && !probe["gap"].as_str().unwrap_or("").is_empty()
-    }), "{stdout}");
+    assert!(
+        probes.iter().all(|probe| {
+            probe["tier"] == "hypothetical"
+                && probe["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("probe_"))
+                && matches!(
+                    probe["kind"].as_str(),
+                    Some("lookup" | "question" | "probe")
+                )
+                && !probe["gap"].as_str().unwrap_or("").is_empty()
+        }),
+        "{stdout}"
+    );
 
     let text = Command::new(binary())
         .env("RHEO_MODEL_DIR", &model_dir)

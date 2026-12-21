@@ -123,9 +123,8 @@ pub fn candidates(source: &str, name: &str) -> Vec<Candidate> {
         }
         let before = slice[..first].chars().next_back();
         let after = slice[index..].chars().next();
-        let isolated = |ch: Option<char>| {
-            !ch.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.')
-        };
+        let isolated =
+            |ch: Option<char>| !ch.is_some_and(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.');
         if !isolated(before) || !isolated(after) {
             continue;
         }
@@ -234,10 +233,8 @@ mod tests {
 
     #[test]
     fn the_search_restores_a_changed_comparison() {
-        let found = search(MUTANT, "within", |source| {
-            run_with_rustc(source, "search")
-        })
-        .expect("a repair");
+        let found =
+            search(MUTANT, "within", |source| run_with_rustc(source, "search")).expect("a repair");
         assert_eq!(found.label, "<=-><");
         assert_eq!(found.source, SITE);
     }

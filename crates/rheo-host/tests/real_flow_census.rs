@@ -6,11 +6,15 @@
 //! the caller line for hand-labelling.
 
 use rheo_host::docdrift::{operation_graph, report};
-use rheo_reason::clause::{from_condition, grounded_by_any, identifier_parts, TermPack};
+use rheo_reason::clause::{TermPack, from_condition, grounded_by_any, identifier_parts};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-fn caller_guards(file: &Path, name: &str, callers: &[rheo_host::docdrift::ImpactCitation]) -> Vec<String> {
+fn caller_guards(
+    file: &Path,
+    name: &str,
+    callers: &[rheo_host::docdrift::ImpactCitation],
+) -> Vec<String> {
     let Ok(_text) = std::fs::read_to_string(file) else {
         return Vec::new();
     };
@@ -80,12 +84,13 @@ fn real_corpus_flow() {
                 continue;
             };
             let flat = located.doc.replace('\n', " ");
-            let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-                .iter()
-                .find_map(|sentence| {
-                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                        .map(|ext| ext.condition)
-                })
+            let Some(condition) =
+                rheo_reason::spec::spec_sentences(&flat)
+                    .iter()
+                    .find_map(|sentence| {
+                        rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                            .map(|ext| ext.condition)
+                    })
             else {
                 continue;
             };
@@ -117,7 +122,9 @@ fn real_corpus_flow() {
                         .unwrap_or_default();
                     samples.push(format!(
                         "FLOWONLY {}:{} fn={} cond={:?} caller={:?}",
-                        file.file_name().and_then(|n| n.to_str()).unwrap_or_default(),
+                        file.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or_default(),
                         doc.cite.rsplit(':').next().unwrap_or_default(),
                         node.name,
                         condition.chars().take(70).collect::<String>(),
@@ -131,5 +138,8 @@ fn real_corpus_flow() {
         eprintln!("{sample}");
     }
     eprintln!("REALFLOW pairs={pairs} own={own} flow={flow} flow_only={flow_only}");
-    assert!(pairs > 0, "expected candidate conditions across the real corpora");
+    assert!(
+        pairs > 0,
+        "expected candidate conditions across the real corpora"
+    );
 }

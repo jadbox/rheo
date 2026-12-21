@@ -119,7 +119,10 @@ pub fn read_text(path: &Path) -> Result<String, Refusal> {
     let bytes = std::fs::read(path)
         .map_err(|error| Refusal::new("read", format!("{}: {error}", path.display())))?;
     if bytes.contains(&0) {
-        return Err(Refusal::new("binary", format!("{} contains NUL", path.display())));
+        return Err(Refusal::new(
+            "binary",
+            format!("{} contains NUL", path.display()),
+        ));
     }
     String::from_utf8(bytes)
         .map_err(|_| Refusal::new("binary", format!("{} is not UTF-8", path.display())))
@@ -169,7 +172,11 @@ pub fn plan_text(
     if spans.is_empty() {
         return Err(Refusal::new(
             "no_match",
-            format!("`{}` does not occur in {}", matcher.needle(), path.display()),
+            format!(
+                "`{}` does not occur in {}",
+                matcher.needle(),
+                path.display()
+            ),
         ));
     }
     let matches: Vec<Match> = spans
@@ -213,7 +220,10 @@ pub fn apply(plan: &Plan, current: &str) -> Result<Certificate, Refusal> {
     if fnv(current.as_bytes()) != plan.before_hash {
         return Err(Refusal::new(
             "stale",
-            format!("{} changed after the plan was made", plan.spec.file.display()),
+            format!(
+                "{} changed after the plan was made",
+                plan.spec.file.display()
+            ),
         ));
     }
     let mut rendered = String::with_capacity(current.len());
@@ -228,7 +238,10 @@ pub fn apply(plan: &Plan, current: &str) -> Result<Certificate, Refusal> {
     if count(&rendered, &plan.spec.matcher) != 0 {
         return Err(Refusal::new(
             "postcondition",
-            format!("`{}` still occurs after the edit", plan.spec.matcher.needle()),
+            format!(
+                "`{}` still occurs after the edit",
+                plan.spec.matcher.needle()
+            ),
         ));
     }
     // The replacement-count guard is an exact-word law. A regex match may
@@ -343,18 +356,18 @@ mod tests {
 
     #[test]
     fn a_path_apply_writes_only_after_the_check() {
-        let path = std::env::temp_dir().join(format!(
-            "rheo-transform-path-{}",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir().join(format!("rheo-transform-path-{}", std::process::id()));
         std::fs::write(&path, "dogs and dogs").expect("write");
         let plan = plan_path(&path, Matcher::exact_word("dogs"), "cats", 10).expect("plan");
         let certificate = apply_to_path(&plan).expect("apply");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), "cats and cats");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "cats and cats"
+        );
         assert_eq!(certificate.spec.postcondition.new, 2);
 
         // A mutated file is stale, and the mutation is preserved.
-        std::fs::write(&path, "dogs and") .expect("rewrite");
+        std::fs::write(&path, "dogs and").expect("rewrite");
         let error = apply_to_path(&plan).unwrap_err();
         assert_eq!(error.code, "stale");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "dogs and");
@@ -393,15 +406,9 @@ mod tests {
             "no_match"
         );
         assert_eq!(
-            plan_text(
-                Path::new("notes.md"),
-                "dog",
-                Matcher::regex("["),
-                "pet",
-                10
-            )
-            .unwrap_err()
-            .code,
+            plan_text(Path::new("notes.md"), "dog", Matcher::regex("["), "pet", 10)
+                .unwrap_err()
+                .code,
             "bad_pattern"
         );
         assert_eq!(
@@ -442,10 +449,8 @@ mod tests {
 
     #[test]
     fn a_binary_file_refuses() {
-        let path = std::env::temp_dir().join(format!(
-            "rheo-transform-binary-{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("rheo-transform-binary-{}", std::process::id()));
         std::fs::write(&path, [0xff, 0x00, 0x01]).expect("write");
         let error = plan_path(&path, Matcher::exact_word("dogs"), "cats", 10).unwrap_err();
         assert_eq!(error.code, "binary");

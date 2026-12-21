@@ -448,10 +448,7 @@ mod tests {
 
     #[test]
     fn a_frozen_covering_test_is_a_digest_commitment() {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-repair-ledger-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("rheo-repair-ledger-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("tests")).expect("tests");
         let covering = dir.join("tests/sums.rs");

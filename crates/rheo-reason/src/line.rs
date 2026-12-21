@@ -285,8 +285,7 @@ fn lex_into(language: Language, text: &str, base: usize, out: &mut Vec<Token>) {
             let start = at;
             while at < bytes.len() {
                 let c = bytes[at];
-                if c.is_ascii_alphanumeric() || c == b'_' || (syntax.dollar_idents && c == b'$')
-                {
+                if c.is_ascii_alphanumeric() || c == b'_' || (syntax.dollar_idents && c == b'$') {
                     at += 1;
                 } else {
                     break;

@@ -7,7 +7,9 @@
 use std::path::Path;
 
 fn main() {
-    let dir = std::env::args().nth(1).unwrap_or_else(|| "crates".to_string());
+    let dir = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "crates".to_string());
     let dir = Path::new(&dir);
     let pack = std::fs::read_to_string("domain-pack.txt")
         .ok()

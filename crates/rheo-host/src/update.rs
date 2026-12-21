@@ -390,12 +390,15 @@ fn check_wgsl(
     lines: Option<&[(usize, usize)]>,
 ) -> Result<CheckReport, String> {
     let mut report = CheckReport {
-        scope: Some("static WGSL review only; no write pass or GPU oracle; tests not run".to_string()),
+        scope: Some(
+            "static WGSL review only; no write pass or GPU oracle; tests not run".to_string(),
+        ),
         ..CheckReport::default()
     };
     let language = rheo_code::code_reader::Language::Wgsl;
     for name in rheo_code::code_reader::function_names(language, source) {
-        let Some((first, last)) = rheo_code::code_reader::function_line_range(language, source, &name)
+        let Some((first, last)) =
+            rheo_code::code_reader::function_line_range(language, source, &name)
         else {
             report
                 .refused
@@ -455,8 +458,7 @@ fn check_rust_one(name: &str, slice: &str) -> Option<RustBodyVerdict> {
     let body = &slice[open + 1..close];
     let made = rheo_rust::code_prose::explain_function(slice)
         .and_then(|explanation| {
-            rheo_reason::spec::project_prose("body", &explanation)
-                .map(|spec| (spec, explanation))
+            rheo_reason::spec::project_prose("body", &explanation).map(|spec| (spec, explanation))
         })
         .and_then(|(spec, explanation)| {
             rheo_rust::synth_with(&spec, Some(slice[..open].trim()))
@@ -472,8 +474,7 @@ fn check_rust_one(name: &str, slice: &str) -> Option<RustBodyVerdict> {
                 // byte-exact even though the printed form differs.
                 let byte_exact =
                     patch_text(body.trim(), made.body.trim()).as_deref() == Some(body.trim());
-                let layout_only =
-                    !byte_exact && squeezed(body) == squeezed(&made.body);
+                let layout_only = !byte_exact && squeezed(body) == squeezed(&made.body);
                 let structural = !byte_exact && !layout_only;
                 let reflowed = body.trim() != made.body.trim();
                 RustBodyVerdict::Exact {
@@ -534,7 +535,12 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
     let selected: Vec<(&str, usize, usize)> = slices
         .iter()
         .filter(|(_, start, end)| match lines {
-            Some(lines) => in_scope(source, *start, end.saturating_sub(1).max(*start), Some(lines)),
+            Some(lines) => in_scope(
+                source,
+                *start,
+                end.saturating_sub(1).max(*start),
+                Some(lines),
+            ),
             None => true,
         })
         .map(|(name, start, end)| (name.as_str(), *start, *end))
@@ -585,11 +591,7 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
     Ok(report)
 }
 
-fn record_rust_verdict(
-    report: &mut CheckReport,
-    name: String,
-    verdict: Option<RustBodyVerdict>,
-) {
+fn record_rust_verdict(report: &mut CheckReport, name: String, verdict: Option<RustBodyVerdict>) {
     match verdict {
         Some(RustBodyVerdict::Exact {
             byte_exact,
@@ -5209,8 +5211,14 @@ mod tests {
         let report = crate::update::check_rust_symbol(source, "tests::total_adds", None)
             .expect("symbol report");
         let named = report.exact.iter().any(|name| name == "tests::total_adds")
-            || report.not_exact.iter().any(|name| name == "tests::total_adds")
-            || report.refused.iter().any(|(name, _)| name == "tests::total_adds");
+            || report
+                .not_exact
+                .iter()
+                .any(|name| name == "tests::total_adds")
+            || report
+                .refused
+                .iter()
+                .any(|(name, _)| name == "tests::total_adds");
         assert!(named, "{report:?}");
     }
 

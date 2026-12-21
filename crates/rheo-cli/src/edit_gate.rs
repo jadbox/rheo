@@ -258,8 +258,10 @@ pub(crate) fn prose_units(
             });
         }
     }
-    let before_claims: std::collections::BTreeSet<&str> =
-        before_claims.iter().map(|(text, _)| text.as_str()).collect();
+    let before_claims: std::collections::BTreeSet<&str> = before_claims
+        .iter()
+        .map(|(text, _)| text.as_str())
+        .collect();
     for (claim, line) in after_claims {
         if !before_claims.contains(claim.as_str()) {
             units.push(ChangedUnit {
@@ -293,7 +295,10 @@ fn structured_value(text: &str, format: &str, path: &str) -> Option<Value> {
 }
 
 fn structured_format(file: &str) -> &'static str {
-    match Path::new(file).extension().and_then(|extension| extension.to_str()) {
+    match Path::new(file)
+        .extension()
+        .and_then(|extension| extension.to_str())
+    {
         Some("json") => "json",
         _ => "yaml",
     }
@@ -401,7 +406,9 @@ pub(crate) fn key_hash(root: &Path, key: &str) -> Result<String, String> {
             let format = structured_format(path_text);
             let value = structured_value(&text, format, &name)
                 .ok_or_else(|| format!("stale_hint: `{key}` is not a path"))?;
-            Ok(hash_text(&serde_json::to_string(&value).unwrap_or_default()))
+            Ok(hash_text(
+                &serde_json::to_string(&value).unwrap_or_default(),
+            ))
         }
     }
 }
@@ -433,8 +440,9 @@ pub(crate) fn commit_file(
     plan_note: &str,
     mut fields: Map<String, Value>,
 ) -> Result<AppliedWrite, String> {
-    let applied = crate::plan::apply_file_at_postcondition(root, relative, before, content, plan_note)
-        .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
+    let applied =
+        crate::plan::apply_file_at_postcondition(root, relative, before, content, plan_note)
+            .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.backup.clone();
     let restore = format!("rheo undo --root {}", root.display());
     let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
@@ -477,7 +485,10 @@ fn insert_plan_fields(
     fields.insert("backup".to_string(), json!(backup.display().to_string()));
     fields.insert("plan_id".to_string(), json!(applied.plan_id));
     fields.insert("plan_hash".to_string(), json!(applied.plan_hash));
-    fields.insert("snapshot_before".to_string(), json!(applied.snapshot_before));
+    fields.insert(
+        "snapshot_before".to_string(),
+        json!(applied.snapshot_before),
+    );
     fields.insert("snapshot_after".to_string(), json!(applied.snapshot_after));
     fields.insert(
         "policy_digest".to_string(),
@@ -489,10 +500,14 @@ fn insert_plan_fields(
     );
     fields.insert(
         "witness".to_string(),
-        json!(applied.witness.as_ref().map(rheo_host::witness::Witness::to_json)),
+        json!(
+            applied
+                .witness
+                .as_ref()
+                .map(rheo_host::witness::Witness::to_json)
+        ),
     );
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -506,7 +521,10 @@ mod tests {
         let file = dir.join("doc.md");
         fs::write(&file, "# Install\nRun it.\n\n# Notes\nThe door is open.\n").unwrap();
         let sections = markdown_sections("# Install\nRun it.\n\n# Notes\nThe door is open.\n");
-        let anchors: Vec<&str> = sections.iter().map(|section| section.anchor.as_str()).collect();
+        let anchors: Vec<&str> = sections
+            .iter()
+            .map(|section| section.anchor.as_str())
+            .collect();
         assert_eq!(anchors, vec!["install", "notes"]);
         let section_hash = key_hash(&dir, "doc.md#install").expect("section hash");
         assert_eq!(section_hash, hash_text(&sections[0].text));
@@ -542,8 +560,8 @@ mod tests {
         assert_eq!(qualified, hash_text("fn checks() {}"));
         let json_file = dir.join("config.json");
         fs::write(&json_file, "{\"stream\":{\"toroidal_period_m\":48}}\n").unwrap();
-        let path_hash = key_hash(&dir, "config.json:$.stream.toroidal_period_m")
-            .expect("path hash");
+        let path_hash =
+            key_hash(&dir, "config.json:$.stream.toroidal_period_m").expect("path hash");
         assert_eq!(path_hash, hash_text("48"));
         let units = structured_units(
             "config.json",

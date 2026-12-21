@@ -50,7 +50,9 @@ pub fn find_all(text: &str, matcher: &Matcher, limit: usize) -> Result<Vec<TextS
                     if spans.len() == limit {
                         return Err(Refusal::new(
                             "truncated",
-                            format!("more than {limit} matches; raise the limit or narrow the file"),
+                            format!(
+                                "more than {limit} matches; raise the limit or narrow the file"
+                            ),
                         ));
                     }
                     spans.push(span_of(text, start, end));
@@ -96,10 +98,7 @@ fn word_start(text: &str, start: usize) -> bool {
 }
 
 fn word_end(text: &str, end: usize) -> bool {
-    text[end..]
-        .chars()
-        .next()
-        .is_none_or(|ch| !word_char(ch))
+    text[end..].chars().next().is_none_or(|ch| !word_char(ch))
 }
 
 use rheo_effect::is_word_char as word_char;
@@ -152,7 +151,9 @@ mod tests {
         assert_eq!(&text[spans[0].start..spans[0].end], "dog");
         assert_eq!(count(text, &Matcher::regex("d.g")), 3);
         assert_eq!(
-            find_all("cat", &Matcher::regex("d.g"), 10).expect("none").len(),
+            find_all("cat", &Matcher::regex("d.g"), 10)
+                .expect("none")
+                .len(),
             0
         );
         assert_eq!(
@@ -164,7 +165,9 @@ mod tests {
             "empty_match"
         );
         assert_eq!(
-            find_all("dog dig", &Matcher::regex("d.g"), 1).unwrap_err().code,
+            find_all("dog dig", &Matcher::regex("d.g"), 1)
+                .unwrap_err()
+                .code,
             "truncated"
         );
     }

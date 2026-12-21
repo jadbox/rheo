@@ -8,23 +8,95 @@
 //! law, not its prevalence.
 
 use rheo_host::docdrift::{operation_graph, report};
-use rheo_reason::clause::{from_condition, grounded_by_any, TermPack};
+use rheo_reason::clause::{TermPack, from_condition, grounded_by_any};
 use std::collections::BTreeMap;
 
 /// (condition clause, handle param, handle type, caller guard, equivalent?)
 const CASES: [(&str, &str, &str, &str, bool); 12] = [
-    ("the cache is present", "cache", "Option<i32>", "cache.is_some()", true),
-    ("the token is present", "token", "Option<i32>", "token.is_some()", true),
-    ("the ledger is missing", "ledger", "Option<i32>", "ledger.is_none()", true),
-    ("the index has entries", "index", "Vec<i32>", "!index.is_empty()", true),
-    ("the policy is provided", "policy", "Option<i32>", "policy.is_some()", true),
-    ("the sources are present", "sources", "Option<i32>", "sources.is_some()", true),
-    ("the cache is present", "cache", "Option<i32>", "policy.is_some()", false),
-    ("the token is present", "token", "Option<i32>", "token.is_none()", false),
-    ("the ledger is missing", "ledger", "Option<i32>", "ledger.is_some()", false),
-    ("the index has entries", "index", "Vec<i32>", "index.is_empty()", false),
-    ("the policy is provided", "policy", "Option<i32>", "other.is_some()", false),
-    ("the sources are present", "sources", "Option<i32>", "sources.is_none()", false),
+    (
+        "the cache is present",
+        "cache",
+        "Option<i32>",
+        "cache.is_some()",
+        true,
+    ),
+    (
+        "the token is present",
+        "token",
+        "Option<i32>",
+        "token.is_some()",
+        true,
+    ),
+    (
+        "the ledger is missing",
+        "ledger",
+        "Option<i32>",
+        "ledger.is_none()",
+        true,
+    ),
+    (
+        "the index has entries",
+        "index",
+        "Vec<i32>",
+        "!index.is_empty()",
+        true,
+    ),
+    (
+        "the policy is provided",
+        "policy",
+        "Option<i32>",
+        "policy.is_some()",
+        true,
+    ),
+    (
+        "the sources are present",
+        "sources",
+        "Option<i32>",
+        "sources.is_some()",
+        true,
+    ),
+    (
+        "the cache is present",
+        "cache",
+        "Option<i32>",
+        "policy.is_some()",
+        false,
+    ),
+    (
+        "the token is present",
+        "token",
+        "Option<i32>",
+        "token.is_none()",
+        false,
+    ),
+    (
+        "the ledger is missing",
+        "ledger",
+        "Option<i32>",
+        "ledger.is_some()",
+        false,
+    ),
+    (
+        "the index has entries",
+        "index",
+        "Vec<i32>",
+        "index.is_empty()",
+        false,
+    ),
+    (
+        "the policy is provided",
+        "policy",
+        "Option<i32>",
+        "other.is_some()",
+        false,
+    ),
+    (
+        "the sources are present",
+        "sources",
+        "Option<i32>",
+        "sources.is_none()",
+        false,
+    ),
 ];
 
 fn fixture_source() -> String {
@@ -56,7 +128,8 @@ fn authored_flow_corpus_passes_the_clause_ir_gate() {
     let graph = operation_graph(&drift, &dir, &[]);
     let pack = TermPack::default();
     let (mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize);
-    let (mut neg_dead, mut swap_dead, mut caller_dead, mut mutant_total) = (0usize, 0usize, 0usize, 0usize);
+    let (mut neg_dead, mut swap_dead, mut caller_dead, mut mutant_total) =
+        (0usize, 0usize, 0usize, 0usize);
     let mut texts: BTreeMap<std::path::PathBuf, String> = BTreeMap::new();
     for doc in drift.candidate_docs() {
         let Some(node) = graph.node_for_cite(&doc.cite) else {
@@ -93,7 +166,8 @@ fn authored_flow_corpus_passes_the_clause_ir_gate() {
             {
                 let start: usize = ctext.lines().take(cline - 1).map(|l| l.len() + 1).sum();
                 if let Some(at) = ctext[start..].find(&node.name)
-                    && let Some(guard) = rheo_rust::core_ast::enclosing_condition(&ctext, start + at)
+                    && let Some(guard) =
+                        rheo_rust::core_ast::enclosing_condition(&ctext, start + at)
                 {
                     let guard = guard.trim();
                     if !guard.starts_with("let ") && !guard.contains(';') {
@@ -133,12 +207,27 @@ fn authored_flow_corpus_passes_the_clause_ir_gate() {
         }
     }
     std::fs::remove_dir_all(&dir).ok();
-    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
-    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    let precision = if tp + fp == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fp) as f64
+    };
+    let recall = if tp + fn_ == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fn_) as f64
+    };
     eprintln!(
         "FLOWGATE tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutants neg={neg_dead} swap={swap_dead} caller={caller_dead} of {mutant_total}"
     );
-    assert!(precision >= 0.9 && recall >= 0.9, "the gate requires 90/90: {precision:.2}/{recall:.2}");
-    assert_eq!(neg_dead + swap_dead + caller_dead, mutant_total, "every mutant must die");
+    assert!(
+        precision >= 0.9 && recall >= 0.9,
+        "the gate requires 90/90: {precision:.2}/{recall:.2}"
+    );
+    assert_eq!(
+        neg_dead + swap_dead + caller_dead,
+        mutant_total,
+        "every mutant must die"
+    );
     assert!(mutant_total >= 18, "six equivalents × three mutants");
 }

@@ -11,7 +11,6 @@ pub(crate) fn digest(root: &Path) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -47,19 +47,31 @@ pub const OBLIGATIONS: &[Obligation] = &[
     code("stable_sort", "the sort is stable"),
     code("pure_key", "the sort key has no side effect"),
     code("order_unobserved", "no later use observes the sorted order"),
-    code("pure_source", "the mapped source is pure, so a no-op map copies nothing"),
+    code(
+        "pure_source",
+        "the mapped source is pure, so a no-op map copies nothing",
+    ),
     // Code: the fusion law.
     code("same_source", "both folds consume one collection"),
     code("pure_steps", "both fold steps are pure"),
     code("no_mutation", "neither fold mutates the collection"),
     code("order_preserved", "each accumulator sees the source order"),
     // Code: the join law.
-    code("independent_inner", "the inner loop is not correlated with the outer"),
+    code(
+        "independent_inner",
+        "the inner loop is not correlated with the outer",
+    ),
     code("pure_keys", "both join keys are pure"),
     code("total_key_eq", "the equality key is total over both sides"),
-    code("no_aliasing_mutation", "the index is not aliased by a later write"),
+    code(
+        "no_aliasing_mutation",
+        "the index is not aliased by a later write",
+    ),
     code("no_control_escape", "no body arm escapes the loop"),
-    code("order_preserving_probe", "the probe keeps the nested-loop output order"),
+    code(
+        "order_preserving_probe",
+        "the probe keeps the nested-loop output order",
+    ),
     // Code: the math law.
     code("exact_bounds", "a guard bound is an exact rational"),
     code("same_subject", "both guards constrain one subject"),
@@ -67,13 +79,28 @@ pub const OBLIGATIONS: &[Obligation] = &[
     prose("no_admitted_claim", "the span admits no claim"),
     prose("no_event", "the span attests no event"),
     prose("no_number", "the span carries no numbered quantity"),
-    prose("boundary_retained", "a table, heading, or candidate neighbour is kept"),
-    prose("rebuilt_ledger_sound", "the rebuilt claim/event/number ledger equals the source"),
+    prose(
+        "boundary_retained",
+        "a table, heading, or candidate neighbour is kept",
+    ),
+    prose(
+        "rebuilt_ledger_sound",
+        "the rebuilt claim/event/number ledger equals the source",
+    ),
     // Prose: the class cuts.
     prose("carries_no_claim", "a scaffolding span asserts nothing"),
-    prose("same_claim", "a duplicate states one already-retained claim"),
-    prose("premises_retained", "every premise of an entailed conclusion is kept"),
-    prose("unique_conclusion", "the sentence carries the entailed claim and no other"),
+    prose(
+        "same_claim",
+        "a duplicate states one already-retained claim",
+    ),
+    prose(
+        "premises_retained",
+        "every premise of an entailed conclusion is kept",
+    ),
+    prose(
+        "unique_conclusion",
+        "the sentence carries the entailed claim and no other",
+    ),
     prose("udr_zero", "no non-entailed claim is dropped"),
 ];
 

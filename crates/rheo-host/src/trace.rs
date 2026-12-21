@@ -26,8 +26,9 @@ pub fn sample(text: &str) -> String {
 pub fn dir() -> Option<PathBuf> {
     match std::env::var("RHEO_TRACE_LOG").ok().as_deref() {
         Some("0") => None,
-        Some("1") | Some("") | None => std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(DEFAULT_DIR)),
+        Some("1") | Some("") | None => {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(DEFAULT_DIR))
+        }
         Some(path) => Some(PathBuf::from(path)),
     }
 }
@@ -59,14 +60,7 @@ pub fn today_path() -> Option<PathBuf> {
 }
 
 /// Append one trace event. Earlier daily files are removed first.
-pub fn log(
-    surface: &str,
-    method: &str,
-    params: &Value,
-    output: &str,
-    error: bool,
-    ms: u128,
-) {
+pub fn log(surface: &str, method: &str, params: &Value, output: &str, error: bool, ms: u128) {
     let Some(dir) = dir() else {
         return;
     };

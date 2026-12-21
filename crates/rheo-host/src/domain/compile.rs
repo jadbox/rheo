@@ -1,7 +1,7 @@
 //! Candidate-to-pack compilation: lexicon and theory modes share one path.
 
 use super::{
-    calls, normalize_id, Concept, DomainCandidate, DomainLaw, DomainProvenance, DomainScope,
+    Concept, DomainCandidate, DomainLaw, DomainProvenance, DomainScope, calls, normalize_id,
 };
 use rheo_reason::domain_pack::{DomainPack, Fact, PackParts, Relation, RuleDecl, Term as PackTerm};
 use std::collections::BTreeMap;
@@ -66,9 +66,11 @@ fn compile_candidate_pack(
         if generic_domain_kind(&candidate.kind) {
             return Err("untyped_domain_head".to_string());
         }
-        if !candidate.laws.iter().any(|law| {
-            law_is_anchored(&candidate.name, &candidate.kind, &candidate.concepts, law)
-        }) {
+        if !candidate
+            .laws
+            .iter()
+            .any(|law| law_is_anchored(&candidate.name, &candidate.kind, &candidate.concepts, law))
+        {
             return Err("unanchored_theory".to_string());
         }
     }
@@ -100,7 +102,9 @@ fn compile_candidate_pack(
         if pred.is_empty() || fact.args.is_empty() {
             continue;
         }
-        relation_decls.entry(pred.clone()).or_insert(fact.args.len());
+        relation_decls
+            .entry(pred.clone())
+            .or_insert(fact.args.len());
         facts.push(Fact {
             pred,
             args: fact.args.clone(),
@@ -271,9 +275,7 @@ fn formula_has_ident(formula: &str, ident: &str) -> bool {
     formula.match_indices(&lower).any(|(at, _)| {
         let before = formula[..at].chars().next_back();
         let after = formula[at + lower.len()..].chars().next();
-        let boundary = |ch: Option<char>| {
-            ch.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_')
-        };
+        let boundary = |ch: Option<char>| ch.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_');
         boundary(before) && boundary(after)
     })
 }
@@ -303,4 +305,3 @@ pub(super) fn law_is_anchored(
 pub(super) fn build_domain_pack(candidate: &DomainCandidate) -> Result<DomainPack, String> {
     compile_candidate_pack(candidate, PackMode::Domain)
 }
-

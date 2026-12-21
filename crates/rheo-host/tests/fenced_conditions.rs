@@ -107,17 +107,13 @@ fn the_fenced_conditions_through_the_checker() {
         }
         // Body-swap mutant: the next function after this body.
         let after = body_end(&lines, line_no) + 1;
-        let next = lines
-            .iter()
-            .enumerate()
-            .skip(after)
-            .find_map(|(_, line)| {
-                line.split("fn ")
-                    .nth(1)
-                    .and_then(|rest| rest.split(['(', '<', ' ']).next())
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_string)
-            });
+        let next = lines.iter().enumerate().skip(after).find_map(|(_, line)| {
+            line.split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split(['(', '<', ' ']).next())
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+        });
         if matches!(verdict, rheo_reason::contract::Verdict::Satisfied)
             && let Some(next) = next
             && matches!(

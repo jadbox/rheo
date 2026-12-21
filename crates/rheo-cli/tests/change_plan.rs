@@ -210,7 +210,11 @@ fn structured_content_heal_writes_a_plan_that_undo_restores() {
         ])
         .output()
         .expect("undo structured");
-    assert!(undo.status.success(), "{}", String::from_utf8_lossy(&undo.stdout));
+    assert!(
+        undo.status.success(),
+        "{}",
+        String::from_utf8_lossy(&undo.stdout)
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\":1}\n");
     let _ = fs::remove_dir_all(&root);
 }

@@ -17,10 +17,7 @@ app.route("/api", api);
 "#;
     let routes = ts_routes("src/main.ts", source);
     let paths: Vec<String> = routes.iter().map(|route| route.full_path()).collect();
-    assert!(
-        paths.contains(&"/api/admin/audit".to_string()),
-        "{paths:?}"
-    );
+    assert!(paths.contains(&"/api/admin/audit".to_string()), "{paths:?}");
 }
 
 #[test]

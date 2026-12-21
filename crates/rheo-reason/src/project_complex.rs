@@ -292,15 +292,13 @@ impl ComplexProgram {
     /// contradict.
     /// A crate manifest the walk found.
     pub fn add_crate_manifest(&mut self, name: &str) {
-        self.facts
-            .insert(fact(name, "crate_manifest", &[name]));
+        self.facts.insert(fact(name, "crate_manifest", &[name]));
         self.crates.push(name.to_string());
     }
 
     /// A crate the root workspace declares as a member.
     pub fn add_workspace_member(&mut self, name: &str) {
-        self.facts
-            .insert(fact(name, "workspace_member", &[name]));
+        self.facts.insert(fact(name, "workspace_member", &[name]));
     }
 
     /// Every crate manifest the workspace does not include. The rule is a
@@ -588,13 +586,7 @@ impl ComplexProgram {
             claim,
             "declared",
             &[
-                claim,
-                subject,
-                predicate,
-                polarity,
-                modality,
-                condition,
-                &turn_text,
+                claim, subject, predicate, polarity, modality, condition, &turn_text,
             ],
         ));
         self.declared.push(DeclaredClaim {
@@ -1018,7 +1010,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn a_contract_pair_needs_both_guards_and_the_oracle() {
         let mut program = ComplexProgram::new();
@@ -1054,7 +1045,6 @@ mod tests {
         mismatch.add_unproved_contract("doc.rs:1", "src.rs:3", "guard");
         assert!(mismatch.contract_pairs().is_empty());
     }
-
 
     #[test]
     fn a_crate_outside_the_workspace_is_an_orphan() {
@@ -1479,13 +1469,7 @@ mod tests {
     #[test]
     fn an_observed_claim_and_a_declared_claim_make_a_two_citation_receipt() {
         let mut program = ComplexProgram::default();
-        program.add_signed_claim(
-            "book:p1:1",
-            "door",
-            "open",
-            "positive",
-            "is",
-        );
+        program.add_signed_claim("book:p1:1", "door", "open", "positive", "is");
         program.add_declared_claim(
             "session:3",
             "door",
@@ -1505,13 +1489,7 @@ mod tests {
 
         // A different modality is not the same claim.
         let mut modal = ComplexProgram::default();
-        modal.add_signed_claim(
-            "book:p1:1",
-            "door",
-            "open",
-            "positive",
-            "is",
-        );
+        modal.add_signed_claim("book:p1:1", "door", "open", "positive", "is");
         modal.add_declared_claim(
             "session:3",
             "door",
@@ -1523,6 +1501,4 @@ mod tests {
         );
         assert!(modal.declared_contradictions().is_empty());
     }
-
-
 }

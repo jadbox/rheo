@@ -240,8 +240,18 @@ fn write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints() {
         .find(|hint| hint["kind"] == "duplicate")
         .unwrap_or_else(|| panic!("missing anchored duplicate hint: {hints:?}"));
     let members = duplicate["members"].as_array().expect("members");
-    assert!(members.iter().any(|m| m.as_str().is_some_and(|m| m.ends_with(":new"))), "{duplicate}");
-    assert!(members.iter().any(|m| m.as_str().is_some_and(|m| m.ends_with(":old"))), "{duplicate}");
+    assert!(
+        members
+            .iter()
+            .any(|m| m.as_str().is_some_and(|m| m.ends_with(":new"))),
+        "{duplicate}"
+    );
+    assert!(
+        members
+            .iter()
+            .any(|m| m.as_str().is_some_and(|m| m.ends_with(":old"))),
+        "{duplicate}"
+    );
     let rewrite = hints
         .iter()
         .find(|hint| hint["kind"] == "rewrite" && hint["function"] == "new")
@@ -264,13 +274,19 @@ fn write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints() {
         "{apply_args}"
     );
     // Changing the hinted function must refuse the apply before any write.
-    fs::write(&file, after.replace("let mut total = 0;", "let mut total = 2;")).expect("tamper");
+    fs::write(
+        &file,
+        after.replace("let mut total = 0;", "let mut total = 2;"),
+    )
+    .expect("tamper");
     let stale = call(2, "change", apply_args.clone());
     assert_eq!(stale["result"]["isError"], true, "{stale:?}");
     let text = stale["result"]["content"][0]["text"].as_str().unwrap_or("");
     assert!(text.contains("stale_hint"), "{text}");
     assert!(
-        fs::read_to_string(&file).expect("file").contains("let mut total = 2;"),
+        fs::read_to_string(&file)
+            .expect("file")
+            .contains("let mut total = 2;"),
         "a stale hint must not write"
     );
     // Restore the intended after-image, commit it, and apply the hint through
@@ -300,7 +316,10 @@ fn write_follow_up_is_change_anchored_and_apply_hashes_refuse_stale_hints() {
     let old_slice = rheo_reason::code_source::function_slice(&final_source, "old").expect("old");
     let new_slice = rheo_reason::code_source::function_slice(&final_source, "new").expect("new");
     assert!(old_slice.contains("let mut total = 0;"), "{old_slice}");
-    assert!(new_slice.contains("values.iter().copied().sum()"), "{new_slice}");
+    assert!(
+        new_slice.contains("values.iter().copied().sum()"),
+        "{new_slice}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -377,8 +396,14 @@ fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
         preview_text.contains("intent: replace count with sum"),
         "{preview_text}"
     );
-    assert!(preview_text.contains("--- a/src/lib.rs:total"), "{preview_text}");
-    assert!(preview_text.contains("--- rheo report ---"), "{preview_text}");
+    assert!(
+        preview_text.contains("--- a/src/lib.rs:total"),
+        "{preview_text}"
+    );
+    assert!(
+        preview_text.contains("--- rheo report ---"),
+        "{preview_text}"
+    );
     assert!(preview_text.contains("oracle: kind="), "{preview_text}");
     assert!(preview_text.contains("diff: +"), "{preview_text}");
     assert_eq!(fs::read_to_string(&file).expect("before"), BEFORE);
@@ -403,14 +428,20 @@ fn change_previews_an_edit_and_writes_with_an_actual_undo_backup() {
         "{write_text}"
     );
     assert!(write_text.contains("test: cargo test"), "{write_text}");
-    assert!(write_text.contains("restore: rheo undo --root"), "{write_text}");
+    assert!(
+        write_text.contains("restore: rheo undo --root"),
+        "{write_text}"
+    );
     assert!(write_text.contains("plan receipt:"), "{write_text}");
     assert!(
         write_text.contains("follow-up (read-only, not applied):"),
         "{write_text}"
     );
     assert!(write_text.contains("--- rheo report ---"), "{write_text}");
-    assert!(write_text.contains("oracle: kind=code outcome=passed"), "{write_text}");
+    assert!(
+        write_text.contains("oracle: kind=code outcome=passed"),
+        "{write_text}"
+    );
     assert!(write_text.contains("cwd:"), "{write_text}");
     assert!(write_text.contains("diff: +"), "{write_text}");
     assert_eq!(

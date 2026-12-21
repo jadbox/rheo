@@ -79,16 +79,17 @@ pub(crate) fn gc_command(args: &[String]) -> Result<ExitCode, String> {
     while index < args.len() {
         match args[index].as_str() {
             "--help" | "-h" => {
-                println!("usage: rheo gc [--root DIR] [--keep N] [--max-age-days N] [--dry-run] [--json]");
-                println!("  prune stale staging worktrees, temp files, and old .rheo undo/proposal/plan/heal state");
+                println!(
+                    "usage: rheo gc [--root DIR] [--keep N] [--max-age-days N] [--dry-run] [--json]"
+                );
+                println!(
+                    "  prune stale staging worktrees, temp files, and old .rheo undo/proposal/plan/heal state"
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             "--root" => {
                 index += 1;
-                root = PathBuf::from(
-                    args.get(index)
-                        .ok_or("gc: `--root` needs a directory")?,
-                );
+                root = PathBuf::from(args.get(index).ok_or("gc: `--root` needs a directory")?);
             }
             "--keep" => {
                 index += 1;
@@ -130,7 +131,8 @@ pub(crate) fn gc_command(args: &[String]) -> Result<ExitCode, String> {
         );
     } else {
         let verb = if dry_run { "would remove" } else { "removed" };
-        println!("gc: {verb} {} worktree(s), {} undo backup(s), {} proposal backup(s), {} plan receipt(s), {} heal receipt(s), {} temp file(s) ({:.1} MiB)",
+        println!(
+            "gc: {verb} {} worktree(s), {} undo backup(s), {} proposal backup(s), {} plan receipt(s), {} heal receipt(s), {} temp file(s) ({:.1} MiB)",
             report.worktrees.len(),
             report.undo.len(),
             report.proposals.len(),
@@ -158,7 +160,12 @@ pub(crate) fn gc_root(root: &Path, options: GcOptions) -> Result<GcReport, Strin
         ..Default::default()
     };
     for path in stale_worktrees(&root)? {
-        take_path(path, options.dry_run, &mut report.worktrees, &mut report.freed_bytes)?;
+        take_path(
+            path,
+            options.dry_run,
+            &mut report.worktrees,
+            &mut report.freed_bytes,
+        )?;
     }
     prune_worktree_admin(&root);
     prune_undo(
@@ -194,7 +201,12 @@ pub(crate) fn gc_root(root: &Path, options: GcOptions) -> Result<GcReport, Strin
         &mut report.freed_bytes,
     )?;
     for path in stale_temp_files_in(&std::env::temp_dir())? {
-        take_path(path, options.dry_run, &mut report.temp, &mut report.freed_bytes)?;
+        take_path(
+            path,
+            options.dry_run,
+            &mut report.temp,
+            &mut report.freed_bytes,
+        )?;
     }
     Ok(report)
 }
@@ -268,7 +280,8 @@ fn stale_worktrees(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut candidates = Vec::new();
     let local = root.join(".git").join("rheo-worktrees");
     if local.is_dir() {
-        let entries = fs::read_dir(&local).map_err(|error| format!("gc: {}: {error}", local.display()))?;
+        let entries =
+            fs::read_dir(&local).map_err(|error| format!("gc: {}: {error}", local.display()))?;
         for entry in entries {
             let entry = entry.map_err(|error| error.to_string())?;
             candidates.push(entry.path());
@@ -579,7 +592,10 @@ fn prune_plans(
             if let Some(hash) = value.get("plan_hash").and_then(|value| value.as_str()) {
                 by_hash.insert(hash.to_string(), entry.path.clone());
             }
-            if let Some(parent) = value.get("parent_plan_hash").and_then(|value| value.as_str()) {
+            if let Some(parent) = value
+                .get("parent_plan_hash")
+                .and_then(|value| value.as_str())
+            {
                 parent_of.insert(entry.path.clone(), parent.to_string());
             }
         }
@@ -654,8 +670,7 @@ fn take_path(
             fs::remove_dir_all(&path)
                 .map_err(|error| format!("gc: {}: {error}", path.display()))?;
         } else {
-            fs::remove_file(&path)
-                .map_err(|error| format!("gc: {}: {error}", path.display()))?;
+            fs::remove_file(&path).map_err(|error| format!("gc: {}: {error}", path.display()))?;
         }
     }
     removed.push(path);
@@ -790,14 +805,8 @@ mod tests {
     #[test]
     fn stale_temp_files_keep_live_owner_and_remove_dead_owner() {
         let dir = scratch("temp");
-        let dead = dir.join(format!(
-            "rheo-content-{}-123.tmp",
-            i32::MAX as u32
-        ));
-        let live = dir.join(format!(
-            "rheo-content-{}-456.tmp",
-            std::process::id()
-        ));
+        let dead = dir.join(format!("rheo-content-{}-123.tmp", i32::MAX as u32));
+        let live = dir.join(format!("rheo-content-{}-456.tmp", std::process::id()));
         let unrelated = dir.join("notes.txt");
         fs::write(&dead, "dead").expect("dead");
         fs::write(&live, "live").expect("live");

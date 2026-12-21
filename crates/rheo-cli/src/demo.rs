@@ -16,7 +16,10 @@ struct Act {
 
 impl Act {
     fn line(&self) -> String {
-        format!("{}: {} — {} [{}]", self.name, self.status, self.detail, self.cite)
+        format!(
+            "{}: {} — {} [{}]",
+            self.name, self.status, self.detail, self.cite
+        )
     }
 
     fn supported(&self) -> bool {
@@ -35,7 +38,7 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
             }
             "--json" => as_json = true,
             other if other.starts_with('-') => {
-                return Err(format!("demo: unknown argument `{other}`"))
+                return Err(format!("demo: unknown argument `{other}`"));
             }
             other => dir = Some(other.to_string()),
         }
@@ -50,8 +53,8 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
     let manifest = root.join("demo.json");
     let text = std::fs::read_to_string(&manifest)
         .map_err(|error| format!("demo: {}: {error}", manifest.display()))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("demo: {}: {error}", manifest.display()))?;
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| format!("demo: {}: {error}", manifest.display()))?;
     let file = value
         .get("file")
         .and_then(|value| value.as_str())
@@ -172,12 +175,17 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
     // Heal: the write path runs the crate suite and restores on red.
     let (_, heal) = run(&["heal", &target, "--goal", goal, "--write"]);
     // The preview prints `heal: preview` first; the result is the later line.
-    let heal_line = ["heal: admitted", "heal: restored", "heal: refused", "heal: none"]
-        .iter()
-        .find_map(|needle| heal.lines().find(|line| line.contains(needle)))
-        .unwrap_or("")
-        .trim()
-        .to_string();
+    let heal_line = [
+        "heal: admitted",
+        "heal: restored",
+        "heal: refused",
+        "heal: none",
+    ]
+    .iter()
+    .find_map(|needle| heal.lines().find(|line| line.contains(needle)))
+    .unwrap_or("")
+    .trim()
+    .to_string();
     let receipt_line = first(&heal, "receipt:");
     let status = if heal_line.contains("admitted") {
         "admitted"
@@ -204,13 +212,7 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
 
     // Generate: the codegen add writes the function and its test, then runs
     // the crate suite.
-    let (generate_ok, generated) = run(&[
-        "-y",
-        "--root",
-        absolute.as_str(),
-        "-p",
-        generate,
-    ]);
+    let (generate_ok, generated) = run(&["-y", "--root", absolute.as_str(), "-p", generate]);
     let edited = first(&generated, "edited");
     let verify_line = first(&generated, "verify: behavior");
     let status = if generate_ok && !edited.is_empty() {

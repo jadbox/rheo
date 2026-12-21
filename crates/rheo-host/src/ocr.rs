@@ -45,8 +45,7 @@ pub fn default_script() -> PathBuf {
     if local.is_file() {
         return local;
     }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../scripts/ocr-image.sh")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/ocr-image.sh")
 }
 
 /// OCR one image through the shared helper and normalize the result.
@@ -92,10 +91,7 @@ pub fn read_image_with(
 
 pub fn observation(options: &OcrOptions, raw_text: String) -> OcrObservation {
     let normalized = normalize_text(&raw_text);
-    let normalized_text = normalized
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let normalized_text = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
     let noise_lines = normalized
         .lines()
         .filter_map(|line| {

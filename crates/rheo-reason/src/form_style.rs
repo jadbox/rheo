@@ -101,7 +101,10 @@ fn check_rhyme(lines: &[String], scheme: &str) -> Result<(), String> {
 /// `rhyme`).
 pub fn render_poem(plan: &DocumentPlan) -> Result<String, String> {
     let findings = poem_lines(plan);
-    let lines: Vec<String> = findings.iter().map(|finding| finding.text.clone()).collect();
+    let lines: Vec<String> = findings
+        .iter()
+        .map(|finding| finding.text.clone())
+        .collect();
     if lines.is_empty() {
         return Err("poem has no lines".to_string());
     }
@@ -134,10 +137,8 @@ pub fn render_poem(plan: &DocumentPlan) -> Result<String, String> {
         if index > 0 && index % stanza_lines == 0 {
             out.push('\n');
         }
-        let rendered = template::instantiate(
-            "doc_poem_line",
-            &BTreeMap::from([("text", line.clone())]),
-        )?;
+        let rendered =
+            template::instantiate("doc_poem_line", &BTreeMap::from([("text", line.clone())]))?;
         out.push_str(&rendered);
     }
     let poem = out.trim_end_matches('\n').to_string();
@@ -157,14 +158,15 @@ pub fn check_poem_style(text: &str, form: &FormSpec) -> StyleCheck {
         .filter(|line| !line.is_empty() && !line.starts_with("## "))
         .map(str::to_string)
         .collect();
-    check.metrics.insert("lines".to_string(), lines.len().to_string());
+    check
+        .metrics
+        .insert("lines".to_string(), lines.len().to_string());
     if let Some(expected) = style_usize(form, "lines").ok().flatten()
         && lines.len() != expected
     {
-        check.violations.push(format!(
-            "style lines={expected}: found {}",
-            lines.len()
-        ));
+        check
+            .violations
+            .push(format!("style lines={expected}: found {}", lines.len()));
     }
     if let Some(rhyme) = form.styles.get("rhyme")
         && let Err(reason) = check_rhyme(&lines, rhyme)
@@ -217,9 +219,9 @@ pub fn check_code_style(source: &str, form: &FormSpec) -> StyleCheck {
                         }
                         functions += 1;
                         if name != name.to_ascii_lowercase()
-                            || !name
-                                .chars()
-                                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+                            || !name.chars().all(|ch| {
+                                ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_'
+                            })
                         {
                             check
                                 .violations
@@ -336,10 +338,7 @@ pub fn check_non_copy(
     for source in training_sources {
         training.extend(windows(&words(source), window));
     }
-    let shared: BTreeSet<String> = candidate_windows
-        .intersection(&training)
-        .cloned()
-        .collect();
+    let shared: BTreeSet<String> = candidate_windows.intersection(&training).cloned().collect();
     SimilarityReport {
         window,
         max_shared,
@@ -384,7 +383,12 @@ pub fn evaluate_style_admission(
     } else {
         check_poem_style(artifact, form)
     };
-    let similarity = check_non_copy(artifact, training_sources, window, evidence.max_copied_windows);
+    let similarity = check_non_copy(
+        artifact,
+        training_sources,
+        window,
+        evidence.max_copied_windows,
+    );
     if !similarity.ok {
         check.violations.push(format!(
             "non-copy gate: {} shared {window}-word windows exceed {}",
@@ -460,7 +464,10 @@ renderer: rust_template_atoms
         // Replace section kind: title slot is Section, make a Section title.
         findings[0] = DocumentFinding::section("t", "light", "Light");
         let plan = plan_document(&goal, &catalog, &findings).expect("poem plan");
-        assert_eq!(plan.form.styles.get("rhyme").map(String::as_str), Some("AABB"));
+        assert_eq!(
+            plan.form.styles.get("rhyme").map(String::as_str),
+            Some("AABB")
+        );
         let text = render_poem(&plan).expect("poem render");
         assert!(text.contains("## Light"), "{text}");
         assert_eq!(text.matches("the morning").count(), 1);
@@ -485,16 +492,24 @@ renderer: rust_template_atoms
         let bad = "fn BadName() {}\nthis line is intentionally made much longer than eighty characters to trip the line width constraint\n";
         let check = check_code_style(bad, form);
         assert!(!check.ok);
-        assert!(check.violations.iter().any(|v| v.contains("BadName")), "{check:?}");
-        assert!(check.violations.iter().any(|v| v.contains("line_width")), "{check:?}");
-        assert!(check.violations.iter().any(|v| v.contains("top_doc")), "{check:?}");
+        assert!(
+            check.violations.iter().any(|v| v.contains("BadName")),
+            "{check:?}"
+        );
+        assert!(
+            check.violations.iter().any(|v| v.contains("line_width")),
+            "{check:?}"
+        );
+        assert!(
+            check.violations.iter().any(|v| v.contains("top_doc")),
+            "{check:?}"
+        );
     }
 
     #[test]
     fn non_copy_and_held_out_gates_block_copied_or_untested_styles() {
-        let training = vec![
-            "the quick brown fox jumps over the lazy dog in the morning light".to_string(),
-        ];
+        let training =
+            vec!["the quick brown fox jumps over the lazy dog in the morning light".to_string()];
         let copied = "intro words the quick brown fox jumps over the lazy dog tail";
         let report = check_non_copy(copied, &training, 6, 0);
         assert!(!report.ok, "{report:?}");
@@ -515,7 +530,10 @@ renderer: rust_template_atoms
         assert!(evidence.accepted());
         let good = "//! Module doc.\nfn snake_case() -> i32 {\n    1\n}\n";
         assert!(evaluate_style_admission(good, form, &training, 6, &evidence).ok);
-        let copied_code = format!("//! Module doc.\nfn snake_case() -> i32 {{\n    // {}\n    1\n}}\n", training[0]);
+        let copied_code = format!(
+            "//! Module doc.\nfn snake_case() -> i32 {{\n    // {}\n    1\n}}\n",
+            training[0]
+        );
         let check = evaluate_style_admission(&copied_code, form, &training, 6, &evidence);
         assert!(!check.ok, "{check:?}");
         let failed_evidence = HeldOutEvidence {
@@ -525,6 +543,9 @@ renderer: rust_template_atoms
         assert!(!failed_evidence.accepted());
         let check = evaluate_style_admission(good, form, &training, 6, &failed_evidence);
         assert!(!check.ok);
-        assert!(check.violations.iter().any(|v| v.contains("held-out")), "{check:?}");
+        assert!(
+            check.violations.iter().any(|v| v.contains("held-out")),
+            "{check:?}"
+        );
     }
 }

@@ -46,7 +46,11 @@ fn param_names(slice: &str) -> Vec<String> {
     let Some(signature) = rheo_reason::adapter::declared_signature(slice) else {
         return Vec::new();
     };
-    let Some(params) = signature.split('(').nth(1).and_then(|r| r.split(')').next()) else {
+    let Some(params) = signature
+        .split('(')
+        .nth(1)
+        .and_then(|r| r.split(')').next())
+    else {
         return Vec::new();
     };
     params
@@ -118,10 +122,12 @@ fn enclosing_fn(file: &std::path::Path, at_line: usize) -> Option<String> {
             continue;
         };
         let slice_start = slice.as_ptr() as usize - text.as_ptr() as usize;
-        if at_byte >= slice_start && at_byte < slice_start + slice.len()
-            && best.as_ref().is_none_or(|(start, _)| slice_start > *start) {
-                best = Some((slice_start, name));
-            }
+        if at_byte >= slice_start
+            && at_byte < slice_start + slice.len()
+            && best.as_ref().is_none_or(|(start, _)| slice_start > *start)
+        {
+            best = Some((slice_start, name));
+        }
         let _ = index;
     }
     best.map(|(_, name)| name)
@@ -183,7 +189,8 @@ fn composed_judgment_gain_census() {
                 if param.len() < 2 {
                     continue;
                 }
-                substituted = substituted.replace(param, &arg.trim().chars().take(48).collect::<String>());
+                substituted =
+                    substituted.replace(param, &arg.trim().chars().take(48).collect::<String>());
             }
             let sub_agree = matches!(
                 rheo_reason::contract::compare_predicates(&answer.text, &substituted, &is_verb),
@@ -315,13 +322,30 @@ fn composed_judgment_gain_census() {
                     answer.cite,
                     node.name,
                     answer.text.chars().take(60).collect::<String>(),
-                    answer_laws.iter().map(|l| l.key()).collect::<Vec<_>>().join(" | "),
-                    body_laws.iter().map(|l| l.key()).collect::<Vec<_>>().join(" | "),
-                    composed_laws.iter().map(|l| l.key()).collect::<Vec<_>>().join(" | ")
+                    answer_laws
+                        .iter()
+                        .map(|l| l.key())
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                    body_laws
+                        .iter()
+                        .map(|l| l.key())
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                    composed_laws
+                        .iter()
+                        .map(|l| l.key())
+                        .collect::<Vec<_>>()
+                        .join(" | ")
                 );
             }
         }
     }
-    eprintln!("COMP-TOTAL answers_with_pred={total} baseline_agree={baseline} composed_gain={composed} law_gain={law_gain} with_answer_laws={with_answer_laws} law_baseline={law_baseline}");
-    assert!(total > 0, "expected retained answers with readable predicates");
+    eprintln!(
+        "COMP-TOTAL answers_with_pred={total} baseline_agree={baseline} composed_gain={composed} law_gain={law_gain} with_answer_laws={with_answer_laws} law_baseline={law_baseline}"
+    );
+    assert!(
+        total > 0,
+        "expected retained answers with readable predicates"
+    );
 }

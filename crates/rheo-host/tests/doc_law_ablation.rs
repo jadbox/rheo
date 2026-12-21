@@ -42,9 +42,9 @@ const EXPECTED: &[(&str, bool)] = &[
 ];
 
 const STOP: &[&str] = &[
-    "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "be", "by", "for", "with",
-    "and", "or", "when", "if", "its", "it", "this", "that", "which", "as", "from", "not", "no",
-    "one", "only", "every", "any", "into", "than", "then", "there",
+    "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "be", "by", "for", "with", "and",
+    "or", "when", "if", "its", "it", "this", "that", "which", "as", "from", "not", "no", "one",
+    "only", "every", "any", "into", "than", "then", "there",
 ];
 
 fn lemma(word: &str) -> String {
@@ -138,7 +138,8 @@ fn type_vocabulary(lines: &[&str]) -> BTreeMap<String, String> {
     let mut at = 0usize;
     while at < lines.len() {
         let trimmed = lines[at].trim_start();
-        let is_type = (trimmed.starts_with("struct ") || trimmed.starts_with("enum ")
+        let is_type = (trimmed.starts_with("struct ")
+            || trimmed.starts_with("enum ")
             || trimmed.starts_with("pub struct ")
             || trimmed.starts_with("pub enum "))
             && trimmed.contains('{');
@@ -146,7 +147,8 @@ fn type_vocabulary(lines: &[&str]) -> BTreeMap<String, String> {
             at += 1;
             continue;
         }
-        let mut depth = lines[at].matches('{').count() as i32 - lines[at].matches('}').count() as i32;
+        let mut depth =
+            lines[at].matches('{').count() as i32 - lines[at].matches('}').count() as i32;
         let mut cursor = at + 1;
         while cursor < lines.len() && depth > 0 {
             depth += lines[cursor].matches('{').count() as i32;
@@ -193,7 +195,10 @@ fn first_callee(lines: &[&str], body: &str, name: &str) -> Option<String> {
         if callee.is_empty() || callee == name {
             continue;
         }
-        if lines.iter().any(|line| line.contains(&format!("fn {callee}"))) {
+        if lines
+            .iter()
+            .any(|line| line.contains(&format!("fn {callee}")))
+        {
             return Some(callee.to_string());
         }
     }
@@ -253,7 +258,10 @@ fn agrees(doc: &str, body: &str, function: &str, vocab: &BTreeMap<String, String
     if mapped.is_empty() {
         return true;
     }
-    let hits = mapped.iter().filter(|word| body.contains(word.as_str())).count();
+    let hits = mapped
+        .iter()
+        .filter(|word| body.contains(word.as_str()))
+        .count();
     hits * 2 >= mapped.len()
 }
 
@@ -287,14 +295,47 @@ fn resolve(cite: &str) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(cited))
 }
 
-fn run(rows: &[(String, String, String, String)], is_expected: &dyn Fn(&str, &str) -> bool) -> Vec<Cell> {
+fn run(
+    rows: &[(String, String, String, String)],
+    is_expected: &dyn Fn(&str, &str) -> bool,
+) -> Vec<Cell> {
     let mut cells = vec![
-        Cell { name: "C0 local", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C1 local+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C2 unfold", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C3 unfold+vocab", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C4 compare_predicates", true_positives: 0, false_agreements: 0, survivors: 0 },
-        Cell { name: "C5 bidirectional", true_positives: 0, false_agreements: 0, survivors: 0 },
+        Cell {
+            name: "C0 local",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
+        Cell {
+            name: "C1 local+vocab",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
+        Cell {
+            name: "C2 unfold",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
+        Cell {
+            name: "C3 unfold+vocab",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
+        Cell {
+            name: "C4 compare_predicates",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
+        Cell {
+            name: "C5 bidirectional",
+            true_positives: 0,
+            false_agreements: 0,
+            survivors: 0,
+        },
     ];
     for (cite, function, doc, _class) in rows {
         let Some(path) = resolve(cite) else {
@@ -369,9 +410,7 @@ fn run(rows: &[(String, String, String, String)], is_expected: &dyn Fn(&str, &st
                 eprintln!("C4ROW {function}: doc={doc_expr:?} body={body_expr:?} => {verdict:?}");
             }
             c4 = matches!(verdict, rheo_reason::contract::PredicateComparison::Agree);
-            if c4
-                && let Some(next_expr) = body_predicate(&next)
-            {
+            if c4 && let Some(next_expr) = body_predicate(&next) {
                 c4_survives = matches!(
                     rheo_reason::contract::compare_predicates(&doc_expr, &next_expr, &|_| false),
                     rheo_reason::contract::PredicateComparison::Agree
@@ -393,7 +432,11 @@ fn run(rows: &[(String, String, String, String)], is_expected: &dyn Fn(&str, &st
         // C5: the bidirectional condition facts. An `Err`-valued doc is judged
         // against the body's `return Err` guard, not its tail.
         let wants_err = value.to_lowercase().contains("err");
-        let c5_doc = if condition.is_empty() { value.clone() } else { condition.clone() };
+        let c5_doc = if condition.is_empty() {
+            value.clone()
+        } else {
+            condition.clone()
+        };
         let body_cond = body_condition(&local, wants_err);
         let c5 = body_cond
             .as_deref()
@@ -401,9 +444,9 @@ fn run(rows: &[(String, String, String, String)], is_expected: &dyn Fn(&str, &st
         let mut c5_survives = false;
         if c5 {
             let next_cond = body_condition(&next, wants_err);
-            c5_survives = next_cond
-                .as_deref()
-                .is_some_and(|body_cond| rheo_reason::contract::condition_agrees(&c5_doc, body_cond));
+            c5_survives = next_cond.as_deref().is_some_and(|body_cond| {
+                rheo_reason::contract::condition_agrees(&c5_doc, body_cond)
+            });
         }
         let cell = cells.last_mut().expect("C5 cell");
         if c5 {
@@ -428,7 +471,10 @@ fn body_condition(body: &str, wants_err: bool) -> Option<String> {
         for (at, line) in lines.iter().enumerate() {
             let trimmed = line.trim();
             if let Some(rest) = trimmed.strip_prefix("if ")
-                && lines[at..].iter().take(6).any(|line| line.contains("return Err"))
+                && lines[at..]
+                    .iter()
+                    .take(6)
+                    .any(|line| line.contains("return Err"))
             {
                 return Some(rest.trim_end_matches('{').trim().to_string());
             }
@@ -475,8 +521,7 @@ fn report(label: &str, cells: &[Cell], expected_true: usize) -> bool {
         let precision = if cell.true_positives + cell.false_agreements == 0 {
             0.0
         } else {
-            cell.true_positives as f64
-                / (cell.true_positives + cell.false_agreements) as f64
+            cell.true_positives as f64 / (cell.true_positives + cell.false_agreements) as f64
         };
         eprintln!(
             "UNDERSTAND-{label} {}: tp={} fp={} precision={:.2} recall={:.2} mutant_survivors={}",
@@ -493,9 +538,8 @@ fn report(label: &str, cells: &[Cell], expected_true: usize) -> bool {
         .max_by_key(|cell| cell.true_positives)
         .expect("a cell");
     let required = (expected_true * 4).div_ceil(5);
-    let passes = best.true_positives >= required
-        && best.false_agreements == 0
-        && best.survivors == 0;
+    let passes =
+        best.true_positives >= required && best.false_agreements == 0 && best.survivors == 0;
     eprintln!(
         "UNDERSTAND-{label} decision: {} — best cell {} at {}/{} true positives",
         if passes { "PASS" } else { "REFUSED" },
@@ -514,7 +558,11 @@ fn the_scoped_prose_ablation_is_a_pinned_refusal() {
         include_str!("gold/doc-scoped-laws.tsv"),
         &["predicate", "rule"],
     );
-    assert_eq!(rows.len(), 14, "the labelled gold is 14 predicate/rule rows");
+    assert_eq!(
+        rows.len(),
+        14,
+        "the labelled gold is 14 predicate/rule rows"
+    );
     let expected_true = EXPECTED.iter().filter(|(_, expected)| *expected).count();
     assert_eq!(expected_true, 11);
     let cells = run(&rows, &|_cite, function| {
@@ -533,11 +581,12 @@ fn the_scoped_prose_ablation_is_a_pinned_refusal() {
 /// and the record disagree.
 const RUSTDOC_PASSES: bool = false;
 
-
-
 #[test]
 fn the_rustdoc_ablation_records_its_decision() {
-    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return_T", "return_F"]);
+    let rows = gold_from(
+        include_str!("gold/doc-rustdoc-laws.tsv"),
+        &["return_T", "return_F"],
+    );
     assert_eq!(rows.len(), 40, "the rustdoc gold is 40 rows");
     let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
     for (cite, _function, _doc, class) in &rows {
@@ -554,15 +603,16 @@ fn the_rustdoc_ablation_records_its_decision() {
     );
 }
 
-
-
 /// The honest split: the gold's 40 rows are partitioned by index parity, and
 /// the condition organ is measured on each half. The labels were written
 /// before the split and the rules were written after seeing the whole gold, so
 /// this is a *stability* check, not a blind held-out; the report says so.
 #[test]
 fn the_rustdoc_ablation_reports_a_split() {
-    let rows = gold_from(include_str!("gold/doc-rustdoc-laws.tsv"), &["return_T", "return_F"]);
+    let rows = gold_from(
+        include_str!("gold/doc-rustdoc-laws.tsv"),
+        &["return_T", "return_F"],
+    );
     assert_eq!(rows.len(), 40);
     let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
     for (cite, _function, _doc, class) in &rows {
@@ -609,22 +659,20 @@ fn the_rustdoc_ablation_reports_a_split() {
         // The gate, stated per half: 80% of that half's true rows, no false
         // agreement, no survivor. Below it the faculty is refused.
         let required = (true_rows * 4).div_ceil(5);
-        let passes =
-            c5.true_positives >= required && c5.false_agreements == 0 && c5.survivors == 0;
-        assert!(
-            !passes,
-            "{label} passed; re-open the Understand decision"
-        );
+        let passes = c5.true_positives >= required && c5.false_agreements == 0 && c5.survivors == 0;
+        assert!(!passes, "{label} passed; re-open the Understand decision");
     }
 }
-
 
 /// A blind corpus from two crates never used to write a rule
 /// (`aho-corasick`, `itertools`). The gate is the same: 80% of the true rows,
 /// no false agreement, no body-swap survivor.
 #[test]
 fn the_blind_corpus_records_its_decision() {
-    let rows = gold_from(include_str!("gold/doc-rustdoc-blind.tsv"), &["return_T", "return_F"]);
+    let rows = gold_from(
+        include_str!("gold/doc-rustdoc-blind.tsv"),
+        &["return_T", "return_F"],
+    );
     assert_eq!(rows.len(), 15, "the blind gold is 15 rows");
     let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
     for (cite, _function, _doc, class) in &rows {
@@ -642,13 +690,15 @@ fn the_blind_corpus_records_its_decision() {
     );
 }
 
-
 /// The code-shaped population: docs whose condition carries a fenced token.
 /// This is the population the organ claims, and the test asks whether it holds
 /// there even though it fails on prose-shaped docs (0/14 blind).
 #[test]
 fn the_code_shaped_population_records_its_decision() {
-    let rows = gold_from(include_str!("gold/doc-code-shaped.tsv"), &["return_T", "return_F"]);
+    let rows = gold_from(
+        include_str!("gold/doc-code-shaped.tsv"),
+        &["return_T", "return_F"],
+    );
     assert_eq!(rows.len(), 20, "the code-shaped gold is 20 rows");
     let mut labels: std::collections::BTreeMap<String, bool> = Default::default();
     for (cite, _function, _doc, class) in &rows {

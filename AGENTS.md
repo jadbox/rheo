@@ -276,5 +276,6 @@ and the limits of what to touch, then review the work against the active task.
 3. Make the smallest change that is exact; add the falsifier.
 4. Run the named crate tests, then the gate if the change crosses crates.
 5. Run clippy and format by crate name.
-6. Dogfood `rheo` on the changed surface.
-7. Record the measurement or the named refusal in `tasks.md`.
+6. After any Rheo fixes or upgrades, run `scripts/restart-mcp.sh --build` to rebuild and restart the MCP servers.
+7. Dogfood `rheo` on the changed surface.
+8. Record the measurement or the named refusal in `tasks.md`.

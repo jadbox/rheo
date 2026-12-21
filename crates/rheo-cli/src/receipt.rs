@@ -668,12 +668,9 @@ pub(crate) fn prose_goal_check(file: &str, source: &str, goal: &str) -> GoalChec
     }
     let goal_key = claim_key(&goal_claim);
     let goal_cite = format!("{file}:1");
-    let Some((claim, line)) = claims
-        .iter()
-        .find(|(claim, _)| {
-            claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate
-        })
-    else {
+    let Some((claim, line)) = claims.iter().find(|(claim, _)| {
+        claim.subject == goal_claim.subject && claim.predicate == goal_claim.predicate
+    }) else {
         return goal_row(
             "finding",
             goal,
@@ -704,7 +701,10 @@ pub(crate) fn prose_goal_check(file: &str, source: &str, goal: &str) -> GoalChec
         && claim.condition == goal_claim.condition
         && claim.modality == goal_claim.modality;
     let (status, reason) = if !same && claim.polarity != goal_claim.polarity {
-        ("contradicted", Some("the document denies the goal".to_string()))
+        (
+            "contradicted",
+            Some("the document denies the goal".to_string()),
+        )
     } else if !same {
         (
             "finding",
@@ -843,7 +843,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 "heal: --snapshot-file needs a path",
             )?),
             "--red-before" => {
-                let raw = value(args, &mut index, "heal: --red-before needs optional|required")?;
+                let raw = value(
+                    args,
+                    &mut index,
+                    "heal: --red-before needs optional|required",
+                )?;
                 red_required = match raw.as_str() {
                     "optional" => false,
                     "required" => true,
@@ -855,7 +859,11 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
                 };
             }
             "--test-timeout-ms" => {
-                let raw = value(args, &mut index, "heal: --test-timeout-ms needs milliseconds")?;
+                let raw = value(
+                    args,
+                    &mut index,
+                    "heal: --test-timeout-ms needs milliseconds",
+                )?;
                 suite_timeout_ms = Some(
                     raw.parse::<u64>()
                         .map_err(|_| format!("heal: --test-timeout-ms got `{raw}`"))?,
@@ -1858,11 +1866,8 @@ pub(crate) fn prose_wordnet() -> Result<ProseWordNet, String> {
     // Prose checks only need verb forms; `load_ask` skips the 14 MB full
     // lexicon artifact and caches the 4 MB map in the long-lived MCP process.
     let wordnet = std::sync::Arc::new(
-        rheo_read::wordnet::WordNet::load_ask(
-            &dir,
-            Some(&rheo_read::wordnet::shared_cache_dir()),
-        )
-        .map_err(|error| format!("heal: load WordNet: {error}"))?,
+        rheo_read::wordnet::WordNet::load_ask(&dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+            .map_err(|error| format!("heal: load WordNet: {error}"))?,
     );
     *guard = Some((dir, wordnet.clone()));
     Ok(wordnet)

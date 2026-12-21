@@ -5,8 +5,8 @@
 //! write (an assert-red or a compile-red); the same oracle must pass after the
 //! write. `ChangeSet::apply` writes the row and restores it on any failure.
 
-use crate::generator::run_oracle;
 use crate::feature_spec::FeatureSpec;
+use crate::generator::run_oracle;
 use crate::proposal::{
     Accept, Applied, Change, ChangeSet, Citation, FileChange, Kind, Oracle, ProposalBasis,
 };
@@ -143,7 +143,8 @@ pub fn update_function(
     oracle: Oracle,
 ) -> Result<Change, String> {
     let path = root.join(file);
-    let source = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let source =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let slice = rheo_reason::code_source::function_item(&source, name)
         .ok_or_else(|| format!("{file}: `{name}` is not a function"))?;
     if !replacement.contains(&format!("fn {name}")) {
@@ -162,13 +163,7 @@ pub fn update_function(
     after.push_str(suffix);
     let line = source[..at].lines().count() + 1;
     Ok(update_file_change(
-        feature,
-        file,
-        &source,
-        &after,
-        line,
-        name,
-        oracle,
+        feature, file, &source, &after, line, name, oracle,
     ))
 }
 
@@ -182,18 +177,13 @@ pub fn update_file(
     oracle: Oracle,
 ) -> Result<Change, String> {
     let path = root.join(file);
-    let before = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let before =
+        fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     if before == after {
         return Err(format!("{file} is unchanged"));
     }
     Ok(update_file_change(
-        feature,
-        file,
-        &before,
-        after,
-        1,
-        file,
-        oracle,
+        feature, file, &before, after, 1, file, oracle,
     ))
 }
 
@@ -263,16 +253,24 @@ mod tests {
             Oracle::Command("cargo test --quiet".to_string()),
         )
         .expect("change");
-        assert!(change
-            .before_hashes
-            .values()
-            .all(std::option::Option::is_some));
+        assert!(
+            change
+                .before_hashes
+                .values()
+                .all(std::option::Option::is_some)
+        );
         let healed = apply_heal(&root, &change).expect("heal");
         assert_eq!(healed.witness, RedWitness::Assert);
         assert!(!healed.witness.is_new_surface());
         let text = fs::read_to_string(root.join("src/lib.rs")).expect("lib");
-        assert!(text.contains("pub fn broken() -> i32 {\n    2\n}"), "{text}");
-        assert!(text.contains("pub fn untouched() -> i32 {\n    7\n}"), "{text}");
+        assert!(
+            text.contains("pub fn broken() -> i32 {\n    2\n}"),
+            "{text}"
+        );
+        assert!(
+            text.contains("pub fn untouched() -> i32 {\n    7\n}"),
+            "{text}"
+        );
         assert!(text.contains("fn broken_is_two"), "{text}");
         let _ = fs::remove_dir_all(&root);
     }
@@ -315,9 +313,11 @@ mod tests {
         let healed = apply_heal(&root, &change).expect("heal");
         assert_eq!(healed.witness, RedWitness::Compile);
         assert!(healed.witness.is_new_surface());
-        assert!(fs::read_to_string(root.join("src/lib.rs"))
-            .expect("lib")
-            .contains("pub fn new_fn() -> i32"));
+        assert!(
+            fs::read_to_string(root.join("src/lib.rs"))
+                .expect("lib")
+                .contains("pub fn new_fn() -> i32")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -33,8 +33,7 @@ impl ProposalReport {
 /// the `ask` spec route uses this convenience.
 pub(crate) fn changelog(root: &Path) -> ProposalReport {
     if let Ok(view) = rheo_host::view::WorkspaceView::open(root)
-        && let (Ok(facts), Ok(contracts)) =
-            (view.census(), view.contract_report(None, None))
+        && let (Ok(facts), Ok(contracts)) = (view.census(), view.contract_report(None, None))
     {
         let tested = view.tested_report().ok();
         let tests = crate::arch::test_findings_with_report(root, tested.as_ref());

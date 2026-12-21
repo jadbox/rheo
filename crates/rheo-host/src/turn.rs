@@ -33,11 +33,7 @@ pub struct TurnOutcome {
 }
 
 impl TurnOutcome {
-    pub fn answer(
-        tier: Option<plugin_api::Tier>,
-        text: String,
-        json: Value,
-    ) -> Self {
+    pub fn answer(tier: Option<plugin_api::Tier>, text: String, json: Value) -> Self {
         Self {
             status: TurnStatus::Answered,
             tier,
@@ -324,4 +320,3 @@ mod tests {
         assert_eq!(receipt["turn"], 2);
     }
 }
-

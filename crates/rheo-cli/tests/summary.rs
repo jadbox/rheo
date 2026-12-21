@@ -29,7 +29,10 @@ fn fake_reader(dir: &Path) -> std::path::PathBuf {
 fn a_document_summary_is_a_labelled_lossy_reading() {
     let dir = rheo_host::test_support::temp_crate(
         "summary-doc",
-        &[("notes.md", "# Plan\nThe pump is off. The pump is off again.\n")],
+        &[(
+            "notes.md",
+            "# Plan\nThe pump is off. The pump is off again.\n",
+        )],
     );
     let doc = dir.join("notes.md");
     let reader = fake_reader(&dir);
@@ -79,7 +82,10 @@ fn a_code_summary_is_the_contract_prose() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert!(text.contains("code summary:"), "{text}");
-    assert!(text.contains("1 functions, 1 explained, 0 refused"), "{text}");
+    assert!(
+        text.contains("1 functions, 1 explained, 0 refused"),
+        "{text}"
+    );
     assert!(text.contains("add_one: takes 1 argument"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }

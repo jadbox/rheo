@@ -111,10 +111,7 @@ pub fn load_answers(cache_dir: &Path) -> Vec<ClarificationAnswer> {
 }
 
 /// Append answers to the ledger (parent created). Returns the count.
-pub fn append_answers(
-    cache_dir: &Path,
-    answers: &[ClarificationAnswer],
-) -> Result<usize, String> {
+pub fn append_answers(cache_dir: &Path, answers: &[ClarificationAnswer]) -> Result<usize, String> {
     if answers.is_empty() {
         return Ok(0);
     }
@@ -165,7 +162,10 @@ mod tests {
             text: "when the prompt asks to apply edits".to_string(),
             provenance: "user_attested",
         };
-        assert_eq!(append_answers(&dir, std::slice::from_ref(&answer)).unwrap(), 1);
+        assert_eq!(
+            append_answers(&dir, std::slice::from_ref(&answer)).unwrap(),
+            1
+        );
         let loaded = load_answers(&dir);
         assert_eq!(loaded.len(), 1, "{loaded:?}");
         assert_eq!(loaded[0], answer);

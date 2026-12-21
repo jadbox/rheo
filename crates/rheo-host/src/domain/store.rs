@@ -229,4 +229,3 @@ pub fn save_domain_model(
         &manifest_body,
     )
 }
-

@@ -290,10 +290,12 @@ impl ProjectSession {
                 self.root.display()
             ));
         }
-        if path
-            .components()
-            .any(|component| matches!(component, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-        {
+        if path.components().any(|component| {
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
             return Err(format!(
                 "stale_snapshot: {} escapes the root",
                 path.display()
@@ -551,9 +553,7 @@ impl ProjectSession {
             self.ensure_current()?;
             return report.clone();
         }
-        let report = self
-            .source_texts("rs")
-            .map(plugin_lsp::scan_sources);
+        let report = self.source_texts("rs").map(plugin_lsp::scan_sources);
         if let Ok(mut cache) = self.tested.lock() {
             *cache = Some(report.clone());
         }
@@ -819,12 +819,11 @@ fn scan_snapshot(
                 }
                 stack.push((entry.path(), child_relative));
             } else if file_type.is_file() && name != "rheo.toml" {
-                let stamp = read_stamp(&entry.path())?
-                    .unwrap_or(FileStamp {
-                        exists: false,
-                        hash: String::new(),
-                        len: 0,
-                    });
+                let stamp = read_stamp(&entry.path())?.unwrap_or(FileStamp {
+                    exists: false,
+                    hash: String::new(),
+                    len: 0,
+                });
                 files.insert(child_relative, stamp);
             }
         }
@@ -964,11 +963,7 @@ mod tests {
             "[package]\nname = \"session_index\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )
         .unwrap();
-        std::fs::write(
-            root.join("src/lib.rs"),
-            "pub fn alpha() -> i32 { 1 }\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub fn alpha() -> i32 { 1 }\n").unwrap();
         std::fs::write(root.join("notes.md"), "p1\u{c}p2\n").unwrap();
         let mut session = ProjectSession::open(&root).expect("session");
         let pages = session.document_pages(Path::new("notes.md")).unwrap();
@@ -994,13 +989,19 @@ mod tests {
         if tested.is_ok() {
             std::fs::write(root.join("notes.md"), "p1\u{c}p2\n").unwrap();
             assert!(
-                session.tested_report().unwrap_err().contains("stale_snapshot")
+                session
+                    .tested_report()
+                    .unwrap_err()
+                    .contains("stale_snapshot")
             );
             session.refresh().unwrap();
         }
         std::fs::write(root.join("notes.md"), "p1\u{c}p2\u{c}p3\n").unwrap();
         assert!(session.refresh_if_stale().unwrap());
-        assert_eq!(session.document_pages(Path::new("notes.md")).unwrap().len(), 3);
+        assert_eq!(
+            session.document_pages(Path::new("notes.md")).unwrap().len(),
+            3
+        );
         let mut value = serde_json::json!({"status": "answered"});
         pin_snapshot(&mut value, &root);
         assert_eq!(value["snapshot"], session.snapshot_id());
@@ -1015,9 +1016,17 @@ mod tests {
         let mut session = ProjectSession::open(&root).expect("session");
         assert!(session.read(Path::new("../outside")).is_err());
         std::fs::write(root.join("b.txt"), "b").unwrap();
-        assert!(session.read(Path::new("b.txt")).unwrap_err().contains("stale_snapshot"));
+        assert!(
+            session
+                .read(Path::new("b.txt"))
+                .unwrap_err()
+                .contains("stale_snapshot")
+        );
         session.refresh().unwrap();
-        assert_eq!(session.read(Path::new("b.txt")).unwrap().as_deref(), Some("b"));
+        assert_eq!(
+            session.read(Path::new("b.txt")).unwrap().as_deref(),
+            Some("b")
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

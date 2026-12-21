@@ -45,12 +45,8 @@ pub fn build_findings(model: &DomainModel) -> Vec<Finding> {
         } else {
             "admitted"
         };
-        let spans = crate::domain::term_spans(
-            &model.domains,
-            &model.retracted,
-            &model.evidence,
-            term,
-        );
+        let spans =
+            crate::domain::term_spans(&model.domains, &model.retracted, &model.evidence, term);
         findings.push(Finding::new(
             "term",
             &term.name,
@@ -292,10 +288,7 @@ fn find_phrase_line(lower: &str, line_starts: &[usize], phrase: &str) -> Option<
 /// Attach exact line spans from library documents to findings. One witness per
 /// document per finding is enough: form, not magnitude, and the span stays
 /// exact. Returns the number of spans added.
-pub fn attach_library_spans(
-    findings: &mut [Finding],
-    documents: &[LibraryDocument],
-) -> usize {
+pub fn attach_library_spans(findings: &mut [Finding], documents: &[LibraryDocument]) -> usize {
     // Precompute each document's lowercase text and line starts once. The
     // old per-line lowercase loop repeated the whole book for every phrase of
     // every finding, which made a large domain (e.g. `shell`) take minutes.
@@ -323,9 +316,7 @@ pub fn attach_library_spans(
             continue;
         }
         let mut new_spans = BTreeSet::new();
-        for (document, (source, lower, line_starts)) in
-            documents.iter().zip(indexed.iter())
-        {
+        for (document, (source, lower, line_starts)) in documents.iter().zip(indexed.iter()) {
             let line_no = phrases
                 .iter()
                 .find_map(|phrase| find_phrase_line(lower, line_starts, phrase));
@@ -349,8 +340,11 @@ pub fn attach_library_spans(
             finding.spans.push(span);
             added += 1;
         }
-        let mut sources: BTreeSet<String> =
-            finding.spans.iter().map(|span| span.source.clone()).collect();
+        let mut sources: BTreeSet<String> = finding
+            .spans
+            .iter()
+            .map(|span| span.source.clone())
+            .collect();
         sources.extend(finding.sources.iter().cloned());
         finding.sources = sources.into_iter().collect();
         finding.support = finding.sources.len();
@@ -373,10 +367,7 @@ pub struct FormEfficacy {
 
 /// Supported shape forms whose scheme or surface cue is named by the query;
 /// the shape model is a router, never an answer authority.
-pub fn route_shape_forms(
-    shape_model: &crate::model::ShapeModel,
-    query: &str,
-) -> Vec<String> {
+pub fn route_shape_forms(shape_model: &crate::model::ShapeModel, query: &str) -> Vec<String> {
     let lower = query.to_ascii_lowercase();
     let support = shape_model.support_by_scheme();
     let mut schemes: Vec<String> = support
@@ -386,9 +377,8 @@ pub fn route_shape_forms(
         .collect();
     schemes.sort();
     const WEAK_CUES: &[&str] = &[
-        "is", "are", "was", "were", "be", "the", "a", "an", "of", "and", "or",
-        "if", "when", "then", "means", "=", "?", ":", "fn", "func", "def",
-        "function", "rule", "law", "claim",
+        "is", "are", "was", "were", "be", "the", "a", "an", "of", "and", "or", "if", "when",
+        "then", "means", "=", "?", ":", "fn", "func", "def", "function", "rule", "law", "claim",
     ];
     schemes
         .into_iter()
@@ -529,8 +519,7 @@ pub fn code_findings(file: &std::path::Path, text: &str) -> Vec<Finding> {
     let source_hash = short_digest(text);
     let mut out = Vec::new();
     for name in rheo_code::code_reader::function_names(language, text) {
-        let Some((start, end)) =
-            rheo_code::code_reader::function_line_range(language, text, &name)
+        let Some((start, end)) = rheo_code::code_reader::function_line_range(language, text, &name)
         else {
             continue;
         };
@@ -600,15 +589,9 @@ impl DomainModel {
         lookup_findings(self, query)
     }
 
-    pub fn form_efficacy(
-        &self,
-        shape_model: &crate::model::ShapeModel,
-    ) -> Vec<FormEfficacy> {
+    pub fn form_efficacy(&self, shape_model: &crate::model::ShapeModel) -> Vec<FormEfficacy> {
         form_efficacy(shape_model, self)
     }
-
-
-
 }
 
 #[cfg(test)]
@@ -659,13 +642,18 @@ mod tests {
                 text: "No mention here.\n".to_string(),
             },
         ];
-        assert_eq!(attach_library_spans(std::slice::from_mut(&mut finding), &documents), 1);
+        assert_eq!(
+            attach_library_spans(std::slice::from_mut(&mut finding), &documents),
+            1
+        );
         assert_eq!(finding.spans.len(), 2);
         assert_eq!(finding.support, 2);
-        assert!(finding
-            .spans
-            .iter()
-            .any(|span| span.source == "library:one" && span.locator == "line:2"));
+        assert!(
+            finding
+                .spans
+                .iter()
+                .any(|span| span.source == "library:one" && span.locator == "line:2")
+        );
 
         use crate::model::{ShapeModel, ShapeProvenance, ShapeRecord};
         let mut shape_model = ShapeModel::empty();
@@ -705,16 +693,18 @@ mod tests {
         assert_eq!(discovered.form, "conditional");
         assert_eq!(discovered.status, "candidate");
         assert!(!discovered.spans.is_empty());
-        assert!(discover_shape_finding(
-            &shape_model,
-            "what is a missingtermxyz?",
-            &[LibraryDocument {
-                source: "library:logic".to_string(),
-                source_hash: "h-logic".to_string(),
-                text: "A missingtermxyz is a word in a sentence.\n".to_string(),
-            }],
-        )
-        .is_none());
+        assert!(
+            discover_shape_finding(
+                &shape_model,
+                "what is a missingtermxyz?",
+                &[LibraryDocument {
+                    source: "library:logic".to_string(),
+                    source_hash: "h-logic".to_string(),
+                    text: "A missingtermxyz is a word in a sentence.\n".to_string(),
+                }],
+            )
+            .is_none()
+        );
 
         let code = code_findings(
             std::path::Path::new("sample.py"),

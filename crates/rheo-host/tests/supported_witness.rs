@@ -7,36 +7,51 @@ use rheo_host::surface::CapabilityClaim;
 #[test]
 fn supported_matches_the_grid() {
     for (value, want) in [
-        (CapabilityClaim {
-            guide: String::new(),
-            sentence: String::new(),
-            crate_name: String::new(),
-            surfaces: vec![],
-        }, false),
-        (CapabilityClaim {
-            guide: String::new(),
-            sentence: String::new(),
-            crate_name: String::new(),
-            surfaces: vec![("a".to_string(), true)],
-        }, true),
-        (CapabilityClaim {
-            guide: String::new(),
-            sentence: String::new(),
-            crate_name: String::new(),
-            surfaces: vec![("a".to_string(), false)],
-        }, false),
-        (CapabilityClaim {
-            guide: String::new(),
-            sentence: String::new(),
-            crate_name: String::new(),
-            surfaces: vec![("a".to_string(), true), ("b".to_string(), false)],
-        }, false),
-        (CapabilityClaim {
-            guide: String::new(),
-            sentence: String::new(),
-            crate_name: String::new(),
-            surfaces: vec![("a".to_string(), true), ("b".to_string(), true)],
-        }, true),
+        (
+            CapabilityClaim {
+                guide: String::new(),
+                sentence: String::new(),
+                crate_name: String::new(),
+                surfaces: vec![],
+            },
+            false,
+        ),
+        (
+            CapabilityClaim {
+                guide: String::new(),
+                sentence: String::new(),
+                crate_name: String::new(),
+                surfaces: vec![("a".to_string(), true)],
+            },
+            true,
+        ),
+        (
+            CapabilityClaim {
+                guide: String::new(),
+                sentence: String::new(),
+                crate_name: String::new(),
+                surfaces: vec![("a".to_string(), false)],
+            },
+            false,
+        ),
+        (
+            CapabilityClaim {
+                guide: String::new(),
+                sentence: String::new(),
+                crate_name: String::new(),
+                surfaces: vec![("a".to_string(), true), ("b".to_string(), false)],
+            },
+            false,
+        ),
+        (
+            CapabilityClaim {
+                guide: String::new(),
+                sentence: String::new(),
+                crate_name: String::new(),
+                surfaces: vec![("a".to_string(), true), ("b".to_string(), true)],
+            },
+            true,
+        ),
     ] {
         assert_eq!(value.supported(), want, "{value:?}");
     }

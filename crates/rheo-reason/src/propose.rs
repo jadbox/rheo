@@ -67,17 +67,13 @@ impl Knowledge {
                 name
             }
             _ => {
-                return Err(
-                    "the head is one variable argument followed by constants".to_string(),
-                );
+                return Err("the head is one variable argument followed by constants".to_string());
             }
         };
         match body.args.as_slice() {
             [Term::Var(name)] if name == head_var => {}
             _ => {
-                return Err(
-                    "the body is one variable argument, shared with the head".to_string(),
-                );
+                return Err("the body is one variable argument, shared with the head".to_string());
             }
         }
         let witnesses = self.query(body).map_err(|error| error.to_string())?;

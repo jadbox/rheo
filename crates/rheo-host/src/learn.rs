@@ -306,10 +306,7 @@ pub fn ocr_noise_reason(line: &str) -> Option<&'static str> {
     if line.contains('\u{fffd}') {
         return Some("replacement_character");
     }
-    if line
-        .chars()
-        .any(|ch| ch.is_control() && ch != '\t')
-    {
+    if line.chars().any(|ch| ch.is_control() && ch != '\t') {
         return Some("control_character");
     }
     let trimmed = line.trim();
@@ -510,9 +507,8 @@ pub fn looks_like_equation(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     let trimmed = lower.trim_start();
     if [
-        "const ", "let ", "var ", "fn ", "func ", "def ", "return ", "if ", "for ",
-        "while ", "match ", "class ", "struct ", "enum ", "impl ", "import ", "use ",
-        "pub ",
+        "const ", "let ", "var ", "fn ", "func ", "def ", "return ", "if ", "for ", "while ",
+        "match ", "class ", "struct ", "enum ", "impl ", "import ", "use ", "pub ",
     ]
     .iter()
     .any(|prefix| trimmed.starts_with(prefix))
@@ -520,9 +516,9 @@ pub fn looks_like_equation(line: &str) -> bool {
         return false;
     }
     let prose = [
-        "the ", "a ", "an ", "where", " and ", " or ", " is ", " are ", " given ",
-        "equation", "function", " if ", " then ", " this ", " that ", " of ", " to ",
-        " in ", " for ", " with ", "we ", "you ", "as ", "on ", "at ", "from ",
+        "the ", "a ", "an ", "where", " and ", " or ", " is ", " are ", " given ", "equation",
+        "function", " if ", " then ", " this ", " that ", " of ", " to ", " in ", " for ",
+        " with ", "we ", "you ", "as ", "on ", "at ", "from ",
     ];
     !prose.iter().any(|cue| lower.contains(cue))
 }
@@ -623,10 +619,15 @@ mod tests {
     fn equation_detection_rejects_prose_and_code() {
         assert!(looks_like_equation("product(v, v) = q(v)"));
         assert!(looks_like_equation("hour = minute * 60"));
-        assert!(!looks_like_equation("The equation F(r) = k e where it applies."));
+        assert!(!looks_like_equation(
+            "The equation F(r) = k e where it applies."
+        ));
         assert!(!looks_like_equation("let mut guess = String::new();"));
         assert!(!looks_like_equation("const pos = array("));
-        assert_eq!(line_form_kind("Rule: lawful(?x) :- kind(?x, group)."), Some("rule"));
+        assert_eq!(
+            line_form_kind("Rule: lawful(?x) :- kind(?x, group)."),
+            Some("rule")
+        );
         assert_eq!(line_form_kind("Law: a * b = b * a"), Some("law"));
         assert_eq!(line_form_kind("product(v, v) = q(v)"), Some("equation"));
         assert_eq!(
@@ -646,7 +647,10 @@ mod tests {
     #[test]
     fn ocr_noise_lines_have_named_causes() {
         assert_eq!(ocr_noise_reason("valid text"), None);
-        assert_eq!(ocr_noise_reason("broken \u{fffd} text"), Some("replacement_character"));
+        assert_eq!(
+            ocr_noise_reason("broken \u{fffd} text"),
+            Some("replacement_character")
+        );
         assert_eq!(
             ocr_noise_reason("!!!!!!!!!!!!!!!!!!!!!!!!"),
             Some("garbled_token")

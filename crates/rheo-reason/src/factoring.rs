@@ -54,7 +54,10 @@ impl Factorization {
         out.push_str("(?x).\n");
         for member in &self.table {
             if let Some(value) = member.args.first() {
-                out.push_str(&format!("fact @src(\"table\") {}({}).\n", member.pred, value));
+                out.push_str(&format!(
+                    "fact @src(\"table\") {}({}).\n",
+                    member.pred, value
+                ));
             }
         }
         out
@@ -71,10 +74,7 @@ pub fn factor(
     let law = Rule {
         head: Atom {
             pred: head.to_string(),
-            args: vec![
-                Term::Var("x".to_string()),
-                Term::Const(value.to_string()),
-            ],
+            args: vec![Term::Var("x".to_string()), Term::Const(value.to_string())],
             negated: false,
         },
         body: vec![Atom {
@@ -88,7 +88,10 @@ pub fn factor(
     let witnesses = knowledge
         .query(&law.body[0])
         .map_err(|error| error.to_string())?;
-    let table: Vec<GroundAtom> = witnesses.iter().map(|witness| witness.atom.clone()).collect();
+    let table: Vec<GroundAtom> = witnesses
+        .iter()
+        .map(|witness| witness.atom.clone())
+        .collect();
     let proposal = knowledge.propose_rule(&law)?;
     let derivations = table.iter().map(|member| derive(&law, member)).collect();
     Ok(match proposal {

@@ -78,11 +78,23 @@ mod tests {
         assert_eq!(form.required(), ["input", "render", "resolve"]);
         assert!(form.orders().contains(&("input".into(), "resolve".into())));
         assert!(form.orders().contains(&("resolve".into(), "render".into())));
-        assert!(form.validate(&trace(&["input", "render", "resolve"])).is_err());
-        assert!(form.validate(&trace(&["render", "input", "resolve"])).is_err());
+        assert!(
+            form.validate(&trace(&["input", "render", "resolve"]))
+                .is_err()
+        );
+        assert!(
+            form.validate(&trace(&["render", "input", "resolve"]))
+                .is_err()
+        );
         assert!(form.validate(&trace(&["input", "resolve"])).is_err());
-        assert!(form.validate(&trace(&["input", "resolve", "render"])).is_ok());
-        assert!(form.validate(&trace(&["input", "mystery", "render"])).is_err());
+        assert!(
+            form.validate(&trace(&["input", "resolve", "render"]))
+                .is_ok()
+        );
+        assert!(
+            form.validate(&trace(&["input", "mystery", "render"]))
+                .is_err()
+        );
         assert!(induce(&[]).is_err());
         assert!(induce(&[Vec::new()]).is_err());
     }

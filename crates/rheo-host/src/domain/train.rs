@@ -22,10 +22,7 @@ fn source_cached(
             .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
 }
 
-pub fn train_domains(
-    dir: &Path,
-    inputs: Vec<TrainInput>,
-) -> Result<DomainTrainReport, String> {
+pub fn train_domains(dir: &Path, inputs: Vec<TrainInput>) -> Result<DomainTrainReport, String> {
     train_domains_with_core(dir, inputs, None)
 }
 
@@ -52,10 +49,25 @@ pub enum DomainTrainEvent {
         status: String,
         cause: Option<String>,
     },
-    CandidateSeen { name: String, kind: String, schema: String },
-    AutoAccepted { name: String, kind: String, schema: String },
-    CoveredBy { name: String, target: String, schema: String },
-    AutoQuarantined { name: String, cause: String },
+    CandidateSeen {
+        name: String,
+        kind: String,
+        schema: String,
+    },
+    AutoAccepted {
+        name: String,
+        kind: String,
+        schema: String,
+    },
+    CoveredBy {
+        name: String,
+        target: String,
+        schema: String,
+    },
+    AutoQuarantined {
+        name: String,
+        cause: String,
+    },
     SourceFinished {
         index: usize,
         total: usize,
@@ -186,7 +198,11 @@ pub fn train_domains_with_seeds_progress(
     }
     let mut witness_digests = Vec::new();
     let mut plan_ids = Vec::new();
-    let mut pending_contributions: Vec<(String, String, crate::domain_induct::PendingContribution)> = Vec::new();
+    let mut pending_contributions: Vec<(
+        String,
+        String,
+        crate::domain_induct::PendingContribution,
+    )> = Vec::new();
     // Expectations are knowledge, not a per-source side effect: collect all
     // new expectations and construction-shape role expectations before any
     // candidate is tested for promotion.
@@ -293,14 +309,8 @@ pub fn train_domains_with_seeds_progress(
                 .path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .map(|name| {
-                    input
-                        .path
-                        .with_file_name(format!("{name}.proposals.json"))
-                });
-            let proposals = proposal_path
-                .as_deref()
-                .filter(|path| path.is_file());
+                .map(|name| input.path.with_file_name(format!("{name}.proposals.json")));
+            let proposals = proposal_path.as_deref().filter(|path| path.is_file());
             let mut shape_sections: Vec<_> = shape_model
                 .as_ref()
                 .map(|model| {
@@ -314,9 +324,8 @@ pub fn train_domains_with_seeds_progress(
                         .collect()
                 })
                 .unwrap_or_default();
-            shape_sections.sort_by_key(|section| {
-                std::cmp::Reverse(section.forms.values().sum::<usize>())
-            });
+            shape_sections
+                .sort_by_key(|section| std::cmp::Reverse(section.forms.values().sum::<usize>()));
             guided_shape_sections = shape_sections.clone();
             if let Some(book) = crate::domain_induct::ingest_book_with_proposals_and_shape(
                 &content,
@@ -422,25 +431,25 @@ pub fn train_domains_with_seeds_progress(
                 if extracted.candidate.is_some() && extracted.evidence.is_some() {
                     let candidate = extracted.candidate.take().unwrap();
                     let evidence = extracted.evidence.take().unwrap();
-                let book = crate::domain_induct::BookExtraction {
-                    candidate,
-                    evidence,
-                    contributions: std::mem::take(&mut extracted.contributions),
+                    let book = crate::domain_induct::BookExtraction {
+                        candidate,
+                        evidence,
+                        contributions: std::mem::take(&mut extracted.contributions),
+                    };
+                    let (book, decisions, ablations) = crate::explore::route_extraction_hypotheses(
+                        book,
+                        &content,
+                        &input.key,
+                        &hash,
+                        Some(&model),
+                    );
+                    extracted.candidate = Some(book.candidate);
+                    extracted.evidence = Some(book.evidence);
+                    extracted.contributions = book.contributions;
+                    (decisions, ablations)
+                } else {
+                    (Vec::new(), Vec::new())
                 };
-                let (book, decisions, ablations) = crate::explore::route_extraction_hypotheses(
-                    book,
-                    &content,
-                    &input.key,
-                    &hash,
-                    Some(&model),
-                );
-                extracted.candidate = Some(book.candidate);
-                extracted.evidence = Some(book.evidence);
-                extracted.contributions = book.contributions;
-                (decisions, ablations)
-            } else {
-                (Vec::new(), Vec::new())
-            };
             for decision in &decisions {
                 on_event(DomainTrainEvent::HypothesisDecided {
                     source: decision.source.clone(),
@@ -481,7 +490,10 @@ pub fn train_domains_with_seeds_progress(
             // on/off, and record the shape-model -> domain-model exchange.
             if input.kind != "blessed"
                 && !guided_shape_sections.is_empty()
-                && extracted.evidence.as_ref().is_some_and(|evidence| evidence.admitted)
+                && extracted
+                    .evidence
+                    .as_ref()
+                    .is_some_and(|evidence| evidence.admitted)
             {
                 let recorded = ledger.shape_hint_ablations_for(&input.key, &hash);
                 let ablation = if !recorded.is_empty() {
@@ -550,415 +562,424 @@ pub fn train_domains_with_seeds_progress(
                     dirty = true;
                 }
             }
-        let mut added_expectations = 0usize;
-        for expectation in extracted.expectations {
-            if !model
-                .expectations
-                .iter()
-                .any(|existing| existing.id == expectation.id)
-            {
-                model.expectations.push(expectation);
-                added_expectations += 1;
-            }
-        }
-        report.expectations_added += added_expectations;
-        if added_expectations > 0 {
-            dirty = true;
-        }
-        if let Some(mut candidate) = extracted.candidate {
-            candidates_seen += 1;
-            if let Some(existing) = model
-                .candidates
-                .iter_mut()
-                .find(|existing| existing.id == candidate.id)
-            {
-                let before = existing.provenance.len();
-                existing.provenance.extend(candidate.provenance);
-                existing.provenance.sort();
-                existing.provenance.dedup();
-                if existing.provenance.len() != before {
-                    dirty = true;
-                }
-                let promoted_name = (existing.status == "promoted").then(|| existing.name.clone());
-                if let Some(name) = promoted_name
-                    && model.domains.iter().any(|domain| {
-                        !model.is_retracted(&domain.id)
-                            && domain.name == name
-                            && auto_domain_from_source(&model, domain, &input.key)
-                    })
+            let mut added_expectations = 0usize;
+            for expectation in extracted.expectations {
+                if !model
+                    .expectations
+                    .iter()
+                    .any(|existing| existing.id == expectation.id)
                 {
-                    active_auto_names.insert(name);
+                    model.expectations.push(expectation);
+                    added_expectations += 1;
                 }
-                continue;
             }
-            let auto_evidence = candidate
-                .admission
-                .as_ref()
-                .and_then(|evidence_id| model.evidence.get(evidence_id))
-                .cloned();
-            let mut auto_supersede = None;
-            let mut auto_expectation = None;
-            if let Some(admission) = &auto_evidence {
-                report.auto_candidates += 1;
-                on_event(DomainTrainEvent::CandidateSeen {
-                    name: candidate.name.clone(),
-                    kind: candidate.kind.clone(),
-                    schema: admission.schema.clone(),
-                });
-                report.held_out_checked += admission.held_out_blocks;
-                report.held_out_matched += admission.held_out_matched;
-                let plan = crate::domain_induct::plan_auto_admission(
-                    &candidate,
-                    admission,
-                    &input.key,
-                    &model,
-                );
-                for (old_id, reason) in &plan.retractions {
-                    if model.retract(old_id, reason).is_ok() {
-                        report.auto_retracted += 1;
-                    }
-                }
-                auto_supersede = plan.supersede.clone();
-                if plan.cause.as_deref() == Some("duplicate_domain")
-                    && let Some(target_id) = plan.covered_by.as_ref()
-                    && let Some(admission) = auto_evidence.as_ref()
-                    && let Some(evidence_id) = candidate.admission.clone()
-                    && let Some(locator) = admission.units.first().map(|unit| unit.locator.clone())
-                    && let Some(target) = model.domains.iter().find(|domain| domain.id == *target_id).cloned()
+            report.expectations_added += added_expectations;
+            if added_expectations > 0 {
+                dirty = true;
+            }
+            if let Some(mut candidate) = extracted.candidate {
+                candidates_seen += 1;
+                if let Some(existing) = model
+                    .candidates
+                    .iter_mut()
+                    .find(|existing| existing.id == candidate.id)
                 {
-                    let contribution = crate::domain::Contribution {
-                        id: String::new(),
-                        source: input.key.clone(),
-                        source_hash: admission.source_hash.clone(),
-                        target_domain: target.id.clone(),
-                        relation: "covered_by".to_string(),
-                        term: candidate.name.clone(),
-                        kind: candidate.kind.clone(),
-                        scope: "source".to_string(),
-                        tier: DOMAIN_TIER_INFERRED.to_string(),
-                        locator,
-                        evidence: Some(evidence_id),
-                        witness: plan.covered_by_witness.clone(),
+                    let before = existing.provenance.len();
+                    existing.provenance.extend(candidate.provenance);
+                    existing.provenance.sort();
+                    existing.provenance.dedup();
+                    if existing.provenance.len() != before {
+                        dirty = true;
                     }
-                    .seal();
-                    if !model.contributions.contains(&contribution) {
-                        model.contributions.push(contribution);
-                        report.covered_by_added += 1;
+                    let promoted_name =
+                        (existing.status == "promoted").then(|| existing.name.clone());
+                    if let Some(name) = promoted_name
+                        && model.domains.iter().any(|domain| {
+                            !model.is_retracted(&domain.id)
+                                && domain.name == name
+                                && auto_domain_from_source(&model, domain, &input.key)
+                        })
+                    {
+                        active_auto_names.insert(name);
                     }
-                    if let Ok(pack) = build_lexicon_pack(&candidate) {
-                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
-                        candidate.pack_hash = Some(pack.hash);
-                        candidate.pack_text = Some(pack.to_text());
-                    }
-                    on_event(DomainTrainEvent::CoveredBy {
+                    continue;
+                }
+                let auto_evidence = candidate
+                    .admission
+                    .as_ref()
+                    .and_then(|evidence_id| model.evidence.get(evidence_id))
+                    .cloned();
+                let mut auto_supersede = None;
+                let mut auto_expectation = None;
+                if let Some(admission) = &auto_evidence {
+                    report.auto_candidates += 1;
+                    on_event(DomainTrainEvent::CandidateSeen {
                         name: candidate.name.clone(),
-                        target: target.name.clone(),
+                        kind: candidate.kind.clone(),
                         schema: admission.schema.clone(),
                     });
-                    candidate.status = "covered_by".to_string();
-                    candidate.cause = Some(format!("covered_by:{}", target.name));
-                    model.candidates.push(candidate);
-                    dirty = true;
-                    continue;
-                }
-                if let Some(cause) = plan.cause.clone() {
-                    if let Ok(pack) = build_lexicon_pack(&candidate) {
-                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
-                        candidate.pack_hash = Some(pack.hash);
-                        candidate.pack_text = Some(pack.to_text());
+                    report.held_out_checked += admission.held_out_blocks;
+                    report.held_out_matched += admission.held_out_matched;
+                    let plan = crate::domain_induct::plan_auto_admission(
+                        &candidate, admission, &input.key, &model,
+                    );
+                    for (old_id, reason) in &plan.retractions {
+                        if model.retract(old_id, reason).is_ok() {
+                            report.auto_retracted += 1;
+                        }
                     }
-                    *report.quarantined_causes.entry(cause.clone()).or_default() += 1;
-                    if auto_evidence.is_some() {
-                        on_event(DomainTrainEvent::AutoQuarantined {
+                    auto_supersede = plan.supersede.clone();
+                    if plan.cause.as_deref() == Some("duplicate_domain")
+                        && let Some(target_id) = plan.covered_by.as_ref()
+                        && let Some(admission) = auto_evidence.as_ref()
+                        && let Some(evidence_id) = candidate.admission.clone()
+                        && let Some(locator) =
+                            admission.units.first().map(|unit| unit.locator.clone())
+                        && let Some(target) = model
+                            .domains
+                            .iter()
+                            .find(|domain| domain.id == *target_id)
+                            .cloned()
+                    {
+                        let contribution = crate::domain::Contribution {
+                            id: String::new(),
+                            source: input.key.clone(),
+                            source_hash: admission.source_hash.clone(),
+                            target_domain: target.id.clone(),
+                            relation: "covered_by".to_string(),
+                            term: candidate.name.clone(),
+                            kind: candidate.kind.clone(),
+                            scope: "source".to_string(),
+                            tier: DOMAIN_TIER_INFERRED.to_string(),
+                            locator,
+                            evidence: Some(evidence_id),
+                            witness: plan.covered_by_witness.clone(),
+                        }
+                        .seal();
+                        if !model.contributions.contains(&contribution) {
+                            model.contributions.push(contribution);
+                            report.covered_by_added += 1;
+                        }
+                        if let Ok(pack) = build_lexicon_pack(&candidate) {
+                            candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                            candidate.pack_hash = Some(pack.hash);
+                            candidate.pack_text = Some(pack.to_text());
+                        }
+                        on_event(DomainTrainEvent::CoveredBy {
                             name: candidate.name.clone(),
-                            cause: cause.clone(),
+                            target: target.name.clone(),
+                            schema: admission.schema.clone(),
                         });
-                        report.auto_quarantined += 1;
+                        candidate.status = "covered_by".to_string();
+                        candidate.cause = Some(format!("covered_by:{}", target.name));
+                        model.candidates.push(candidate);
+                        dirty = true;
+                        continue;
                     }
-                    candidate.status = "quarantined".to_string();
-                    candidate.cause = Some(cause);
-                    report.quarantined += 1;
-                    quarantined_here += 1;
-                    report.quarantined_ids.push(candidate.id.clone());
-                    model.candidates.push(candidate);
-                    dirty = true;
-                    continue;
-                }
-                auto_expectation = plan.expectation;
-            }
-            // Cross-source counterexample scan: same concept name with a
-            // different kind, same law/subject with a different formula, or a
-            // candidate claim/rule whose polarity contradicts the active
-            // canonical fingerprint ledger.
-            let conflict = crate::domain::candidate_contradiction(&model, &candidate)
-                .or_else(|| {
-                    model.domains.iter().find_map(|domain| {
-                        if domain.name == candidate.name && domain.kind != candidate.kind {
-                            return Some(format!(
-                                "counterexample:{}:{}",
-                                candidate.name, domain.name
-                            ));
+                    if let Some(cause) = plan.cause.clone() {
+                        if let Ok(pack) = build_lexicon_pack(&candidate) {
+                            candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                            candidate.pack_hash = Some(pack.hash);
+                            candidate.pack_text = Some(pack.to_text());
                         }
-                        for law in &candidate.laws {
-                            for old in &domain.laws {
-                                if old.name == law.name
-                                    && old.kind == law.kind
-                                    && old.formula != law.formula
-                                    && domain.name == candidate.name
-                                {
-                                    return Some(format!(
-                                        "counterexample:{}:{}",
-                                        candidate.name, law.name
-                                    ));
-                                }
-                            }
+                        *report.quarantined_causes.entry(cause.clone()).or_default() += 1;
+                        if auto_evidence.is_some() {
+                            on_event(DomainTrainEvent::AutoQuarantined {
+                                name: candidate.name.clone(),
+                                cause: cause.clone(),
+                            });
+                            report.auto_quarantined += 1;
                         }
-                        None
-                    })
-                });
-            if let Some(reason) = conflict {
-                candidate.status = "refused".to_string();
-                candidate.cause = Some(reason.clone());
-                model.candidates.push(candidate);
-                report.refused += 1;
-                *report.refused_causes.entry(reason).or_default() += 1;
-                dirty = true;
-            } else if candidate.laws.is_empty() {
-                match build_lexicon_pack(&candidate) {
-                    Ok(pack) => {
-                        candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
-                        candidate.pack_hash = Some(pack.hash);
-                        candidate.pack_text = Some(pack.to_text());
                         candidate.status = "quarantined".to_string();
-                        candidate.cause = Some("no_laws".to_string());
-                        *report.quarantined_causes.entry("no_laws".to_string()).or_default() += 1;
+                        candidate.cause = Some(cause);
                         report.quarantined += 1;
                         quarantined_here += 1;
                         report.quarantined_ids.push(candidate.id.clone());
                         model.candidates.push(candidate);
                         dirty = true;
+                        continue;
                     }
-                    Err(reason) => {
-                        candidate.status = "refused".to_string();
-                        candidate.cause = Some(reason.clone());
-                        model.candidates.push(candidate);
-                        report.refused += 1;
-                        *report.refused_causes.entry(reason).or_default() += 1;
-                        dirty = true;
-                    }
+                    auto_expectation = plan.expectation;
                 }
-            } else {
-                match build_domain_pack(&candidate) {
-                    Err(reason) => {
-                        candidate.status = "refused".to_string();
-                        candidate.cause = Some(reason.clone());
-                        model.candidates.push(candidate);
-                        report.refused += 1;
-                        *report.refused_causes.entry(reason).or_default() += 1;
-                        dirty = true;
+                // Cross-source counterexample scan: same concept name with a
+                // different kind, same law/subject with a different formula, or a
+                // candidate claim/rule whose polarity contradicts the active
+                // canonical fingerprint ledger.
+                let conflict =
+                    crate::domain::candidate_contradiction(&model, &candidate).or_else(|| {
+                        model.domains.iter().find_map(|domain| {
+                            if domain.name == candidate.name && domain.kind != candidate.kind {
+                                return Some(format!(
+                                    "counterexample:{}:{}",
+                                    candidate.name, domain.name
+                                ));
+                            }
+                            for law in &candidate.laws {
+                                for old in &domain.laws {
+                                    if old.name == law.name
+                                        && old.kind == law.kind
+                                        && old.formula != law.formula
+                                        && domain.name == candidate.name
+                                    {
+                                        return Some(format!(
+                                            "counterexample:{}:{}",
+                                            candidate.name, law.name
+                                        ));
+                                    }
+                                }
+                            }
+                            None
+                        })
+                    });
+                if let Some(reason) = conflict {
+                    candidate.status = "refused".to_string();
+                    candidate.cause = Some(reason.clone());
+                    model.candidates.push(candidate);
+                    report.refused += 1;
+                    *report.refused_causes.entry(reason).or_default() += 1;
+                    dirty = true;
+                } else if candidate.laws.is_empty() {
+                    match build_lexicon_pack(&candidate) {
+                        Ok(pack) => {
+                            candidate.pack_name = Some(format!("lexicon-{}", candidate.name));
+                            candidate.pack_hash = Some(pack.hash);
+                            candidate.pack_text = Some(pack.to_text());
+                            candidate.status = "quarantined".to_string();
+                            candidate.cause = Some("no_laws".to_string());
+                            *report
+                                .quarantined_causes
+                                .entry("no_laws".to_string())
+                                .or_default() += 1;
+                            report.quarantined += 1;
+                            quarantined_here += 1;
+                            report.quarantined_ids.push(candidate.id.clone());
+                            model.candidates.push(candidate);
+                            dirty = true;
+                        }
+                        Err(reason) => {
+                            candidate.status = "refused".to_string();
+                            candidate.cause = Some(reason.clone());
+                            model.candidates.push(candidate);
+                            report.refused += 1;
+                            *report.refused_causes.entry(reason).or_default() += 1;
+                            dirty = true;
+                        }
                     }
-                    Ok(pack) => {
-                        candidate.pack_name = Some(format!("domain-{}", candidate.name));
-                        candidate.pack_hash = Some(pack.hash);
-                        candidate.pack_text = Some(pack.to_text());
-                        if let Some(expectation) = auto_expectation.clone()
-                            && !model
+                } else {
+                    match build_domain_pack(&candidate) {
+                        Err(reason) => {
+                            candidate.status = "refused".to_string();
+                            candidate.cause = Some(reason.clone());
+                            model.candidates.push(candidate);
+                            report.refused += 1;
+                            *report.refused_causes.entry(reason).or_default() += 1;
+                            dirty = true;
+                        }
+                        Ok(pack) => {
+                            candidate.pack_name = Some(format!("domain-{}", candidate.name));
+                            candidate.pack_hash = Some(pack.hash);
+                            candidate.pack_text = Some(pack.to_text());
+                            if let Some(expectation) = auto_expectation.clone()
+                                && !model
+                                    .expectations
+                                    .iter()
+                                    .any(|existing| existing.id == expectation.id)
+                            {
+                                model.expectations.push(expectation);
+                                report.expectations_added += 1;
+                            }
+                            let self_expectation = candidate
+                                .provenance
+                                .first()
+                                .map(|provenance| provenance.source.clone())
+                                .unwrap_or_default();
+                            let matched: Vec<(TypedExpectation, String)> = model
                                 .expectations
                                 .iter()
-                                .any(|existing| existing.id == expectation.id)
-                        {
-                            model.expectations.push(expectation);
-                            report.expectations_added += 1;
-                        }
-                        let self_expectation = candidate
-                            .provenance
-                            .first()
-                            .map(|provenance| provenance.source.clone())
-                            .unwrap_or_default();
-                        let matched: Vec<(TypedExpectation, String)> = model
-                            .expectations
-                            .iter()
-                            .filter(|expectation| {
-                                expectation.origin != self_expectation
-                                    && !expectation
-                                        .origin
-                                        .starts_with(&format!("source:{self_expectation}:"))
-                            })
-                            .filter_map(|expectation| {
-                                match_expectation(&candidate, expectation)
-                                    .map(|witness| (expectation.clone(), witness))
-                            })
-                            .collect();
-                        if let Some((expectation, witness)) = matched.first().cloned() {
-                            let mut domain = DomainRecord {
-                                id: String::new(),
-                                name: candidate.name.clone(),
-                                display: candidate.display.clone(),
-                                kind: candidate.kind.clone(),
-                                concepts: candidate.concepts.clone(),
-                                signatures: candidate.signatures.clone(),
-                                laws: candidate.laws.clone(),
-                                relations: candidate.relations.clone(),
-                                facts: candidate.facts.clone(),
-                                pack_name: candidate.pack_name.clone().unwrap_or_default(),
-                                pack_text: candidate.pack_text.clone().unwrap_or_default(),
-                                pack_hash: pack.hash,
-                                tier: candidate.tier.clone(),
-                                scope: candidate.scope.clone(),
-                                provenance: candidate.provenance.clone(),
-                                licensed_quotes: candidate.licensed_quotes.clone(),
-                                admission: candidate.admission.clone(),
-                                expectation_id: expectation.id.clone(),
-                                receipt_id: String::new(),
-                            };
-                            seal_domain(&mut domain);
-                            seal_candidate(&mut candidate);
-                            let mut plan = ModelPlan {
-                                plan_id: String::new(),
-                                model_id: String::new(),
-                                candidate_id: candidate.id.clone(),
-                                domain_id: domain.id.clone(),
-                                expectation_id: expectation.id.clone(),
-                                expectation_kind: expectation.kind.clone(),
-                                expectation_role: expectation.role.clone(),
-                                witness: witness.clone(),
-                                source_hash: hash.clone(),
-                                outcome: "promoted".to_string(),
-                            };
-                            plan.plan_id = plan.compute_id();
-                            domain.receipt_id = plan.plan_id.clone();
-                            candidate.status = "promoted".to_string();
-                            candidate.cause = None;
-                            candidate.expectation_id = Some(expectation.id.clone());
-                            if !model.domains.iter().any(|old| old.id == domain.id) {
-                                model.domains.push(domain.clone());
-                            }
-                            if let Some(evidence) = &auto_evidence {
-                                report.auto_admitted += 1;
-                                active_auto_names.insert(domain.name.clone());
-                                auto_accepted_here.push(domain.name.clone());
-                                on_event(DomainTrainEvent::AutoAccepted {
-                                    name: domain.name.clone(),
-                                    kind: domain.kind.clone(),
-                                    schema: evidence.schema.clone(),
-                                });
-                                if let Some(old_id) = auto_supersede.clone()
-                                    && old_id != domain.id
-                                    && model.retract(&old_id, "auto_superseded").is_ok()
-                                {
-                                    report.auto_retracted += 1;
-                                }
-                            }
-                            if let Some(stored) = model
-                                .expectations
-                                .iter_mut()
-                                .find(|stored| stored.id == expectation.id)
-                                && stored.satisfied_by.is_none()
-                            {
-                                stored.satisfied_by = Some(domain.id.clone());
-                            }
-                            if let Some(shape_id) = expectation.origin.strip_prefix("shape:") {
-                                let link = CrossLink {
-                                    kind: "fills_shape_role".to_string(),
+                                .filter(|expectation| {
+                                    expectation.origin != self_expectation
+                                        && !expectation
+                                            .origin
+                                            .starts_with(&format!("source:{self_expectation}:"))
+                                })
+                                .filter_map(|expectation| {
+                                    match_expectation(&candidate, expectation)
+                                        .map(|witness| (expectation.clone(), witness))
+                                })
+                                .collect();
+                            if let Some((expectation, witness)) = matched.first().cloned() {
+                                let mut domain = DomainRecord {
+                                    id: String::new(),
+                                    name: candidate.name.clone(),
+                                    display: candidate.display.clone(),
+                                    kind: candidate.kind.clone(),
+                                    concepts: candidate.concepts.clone(),
+                                    signatures: candidate.signatures.clone(),
+                                    laws: candidate.laws.clone(),
+                                    relations: candidate.relations.clone(),
+                                    facts: candidate.facts.clone(),
+                                    pack_name: candidate.pack_name.clone().unwrap_or_default(),
+                                    pack_text: candidate.pack_text.clone().unwrap_or_default(),
+                                    pack_hash: pack.hash,
+                                    tier: candidate.tier.clone(),
+                                    scope: candidate.scope.clone(),
+                                    provenance: candidate.provenance.clone(),
+                                    licensed_quotes: candidate.licensed_quotes.clone(),
+                                    admission: candidate.admission.clone(),
+                                    expectation_id: expectation.id.clone(),
+                                    receipt_id: String::new(),
+                                };
+                                seal_domain(&mut domain);
+                                seal_candidate(&mut candidate);
+                                let mut plan = ModelPlan {
+                                    plan_id: String::new(),
+                                    model_id: String::new(),
+                                    candidate_id: candidate.id.clone(),
                                     domain_id: domain.id.clone(),
                                     expectation_id: expectation.id.clone(),
-                                    shape_id: shape_id.to_string(),
-                                    shape_model_id: expectation
-                                        .origin_model_id
-                                        .clone()
-                                        .unwrap_or_default(),
+                                    expectation_kind: expectation.kind.clone(),
+                                    expectation_role: expectation.role.clone(),
                                     witness: witness.clone(),
+                                    source_hash: hash.clone(),
+                                    outcome: "promoted".to_string(),
                                 };
-                                if !model.links.contains(&link) {
-                                    model.links.push(link);
+                                plan.plan_id = plan.compute_id();
+                                domain.receipt_id = plan.plan_id.clone();
+                                candidate.status = "promoted".to_string();
+                                candidate.cause = None;
+                                candidate.expectation_id = Some(expectation.id.clone());
+                                if !model.domains.iter().any(|old| old.id == domain.id) {
+                                    model.domains.push(domain.clone());
                                 }
-                            }
-                            model.candidates.push(candidate);
-                            plan_ids.push(plan.plan_id.clone());
-                            model.plans.push(plan);
-                            for (extra_expectation, extra_witness) in matched.iter().skip(1) {
+                                if let Some(evidence) = &auto_evidence {
+                                    report.auto_admitted += 1;
+                                    active_auto_names.insert(domain.name.clone());
+                                    auto_accepted_here.push(domain.name.clone());
+                                    on_event(DomainTrainEvent::AutoAccepted {
+                                        name: domain.name.clone(),
+                                        kind: domain.kind.clone(),
+                                        schema: evidence.schema.clone(),
+                                    });
+                                    if let Some(old_id) = auto_supersede.clone()
+                                        && old_id != domain.id
+                                        && model.retract(&old_id, "auto_superseded").is_ok()
+                                    {
+                                        report.auto_retracted += 1;
+                                    }
+                                }
                                 if let Some(stored) = model
                                     .expectations
                                     .iter_mut()
-                                    .find(|stored| stored.id == extra_expectation.id)
+                                    .find(|stored| stored.id == expectation.id)
                                     && stored.satisfied_by.is_none()
                                 {
                                     stored.satisfied_by = Some(domain.id.clone());
                                 }
-                                let mut extra_plan = ModelPlan {
-                                    plan_id: String::new(),
-                                    model_id: String::new(),
-                                    candidate_id: model
-                                        .candidates
-                                        .last()
-                                        .map(|candidate| candidate.id.clone())
-                                        .unwrap_or_default(),
-                                    domain_id: domain.id.clone(),
-                                    expectation_id: extra_expectation.id.clone(),
-                                    expectation_kind: extra_expectation.kind.clone(),
-                                    expectation_role: extra_expectation.role.clone(),
-                                    witness: extra_witness.clone(),
-                                    source_hash: hash.clone(),
-                                    outcome: "promoted".to_string(),
-                                };
-                                extra_plan.plan_id = extra_plan.compute_id();
-                                plan_ids.push(extra_plan.plan_id.clone());
-                                model.plans.push(extra_plan);
-                                if let Some(shape_id) =
-                                    extra_expectation.origin.strip_prefix("shape:")
-                                {
+                                if let Some(shape_id) = expectation.origin.strip_prefix("shape:") {
                                     let link = CrossLink {
                                         kind: "fills_shape_role".to_string(),
                                         domain_id: domain.id.clone(),
-                                        expectation_id: extra_expectation.id.clone(),
+                                        expectation_id: expectation.id.clone(),
                                         shape_id: shape_id.to_string(),
-                                        shape_model_id: extra_expectation
+                                        shape_model_id: expectation
                                             .origin_model_id
                                             .clone()
                                             .unwrap_or_default(),
-                                        witness: extra_witness.clone(),
+                                        witness: witness.clone(),
                                     };
                                     if !model.links.contains(&link) {
                                         model.links.push(link);
                                     }
                                 }
-                            }
-                            report.promoted += 1;
-                            promoted_here += 1;
-                            report.promoted_ids.push(domain.id.clone());
-                            for quote in &domain.licensed_quotes {
-                                if !model.licensed_quotes.contains(quote) {
-                                    model.licensed_quotes.push(quote.clone());
+                                model.candidates.push(candidate);
+                                plan_ids.push(plan.plan_id.clone());
+                                model.plans.push(plan);
+                                for (extra_expectation, extra_witness) in matched.iter().skip(1) {
+                                    if let Some(stored) = model
+                                        .expectations
+                                        .iter_mut()
+                                        .find(|stored| stored.id == extra_expectation.id)
+                                        && stored.satisfied_by.is_none()
+                                    {
+                                        stored.satisfied_by = Some(domain.id.clone());
+                                    }
+                                    let mut extra_plan = ModelPlan {
+                                        plan_id: String::new(),
+                                        model_id: String::new(),
+                                        candidate_id: model
+                                            .candidates
+                                            .last()
+                                            .map(|candidate| candidate.id.clone())
+                                            .unwrap_or_default(),
+                                        domain_id: domain.id.clone(),
+                                        expectation_id: extra_expectation.id.clone(),
+                                        expectation_kind: extra_expectation.kind.clone(),
+                                        expectation_role: extra_expectation.role.clone(),
+                                        witness: extra_witness.clone(),
+                                        source_hash: hash.clone(),
+                                        outcome: "promoted".to_string(),
+                                    };
+                                    extra_plan.plan_id = extra_plan.compute_id();
+                                    plan_ids.push(extra_plan.plan_id.clone());
+                                    model.plans.push(extra_plan);
+                                    if let Some(shape_id) =
+                                        extra_expectation.origin.strip_prefix("shape:")
+                                    {
+                                        let link = CrossLink {
+                                            kind: "fills_shape_role".to_string(),
+                                            domain_id: domain.id.clone(),
+                                            expectation_id: extra_expectation.id.clone(),
+                                            shape_id: shape_id.to_string(),
+                                            shape_model_id: extra_expectation
+                                                .origin_model_id
+                                                .clone()
+                                                .unwrap_or_default(),
+                                            witness: extra_witness.clone(),
+                                        };
+                                        if !model.links.contains(&link) {
+                                            model.links.push(link);
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            let cause = if auto_evidence.is_some() {
-                                "router_expectation_mismatch"
-                            } else if model.expectations.is_empty() {
-                                "no_expectation"
+                                report.promoted += 1;
+                                promoted_here += 1;
+                                report.promoted_ids.push(domain.id.clone());
+                                for quote in &domain.licensed_quotes {
+                                    if !model.licensed_quotes.contains(quote) {
+                                        model.licensed_quotes.push(quote.clone());
+                                    }
+                                }
                             } else {
-                                "type_mismatch"
-                            };
-                            candidate.status = "quarantined".to_string();
-                            candidate.cause = Some(cause.to_string());
-                            *report.quarantined_causes.entry(cause.to_string()).or_default() += 1;
-                            report.quarantined += 1;
-                            quarantined_here += 1;
-                            if auto_evidence.is_some() {
-                                on_event(DomainTrainEvent::AutoQuarantined {
-                                    name: candidate.name.clone(),
-                                    cause: cause.to_string(),
-                                });
-                                report.auto_quarantined += 1;
+                                let cause = if auto_evidence.is_some() {
+                                    "router_expectation_mismatch"
+                                } else if model.expectations.is_empty() {
+                                    "no_expectation"
+                                } else {
+                                    "type_mismatch"
+                                };
+                                candidate.status = "quarantined".to_string();
+                                candidate.cause = Some(cause.to_string());
+                                *report
+                                    .quarantined_causes
+                                    .entry(cause.to_string())
+                                    .or_default() += 1;
+                                report.quarantined += 1;
+                                quarantined_here += 1;
+                                if auto_evidence.is_some() {
+                                    on_event(DomainTrainEvent::AutoQuarantined {
+                                        name: candidate.name.clone(),
+                                        cause: cause.to_string(),
+                                    });
+                                    report.auto_quarantined += 1;
+                                }
+                                report.quarantined_ids.push(candidate.id.clone());
+                                model.candidates.push(candidate);
                             }
-                            report.quarantined_ids.push(candidate.id.clone());
-                            model.candidates.push(candidate);
+                            dirty = true;
                         }
-                        dirty = true;
                     }
                 }
             }
-        }
         }
         for (old_id, old_name) in &old_auto_domains {
             if model.is_retracted(old_id) || active_auto_names.contains(old_name) {
@@ -1019,7 +1040,8 @@ pub fn train_domains_with_seeds_progress(
             held_out_matched: observe_held_out_matched,
             admitted: observe_admitted,
         };
-        let (observe_id, added) = ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
+        let (observe_id, added) =
+            ledger.append_once(crate::ledger::LearningEvent::Observe { observe });
         if added {
             ledger_dirty = true;
         }
@@ -1038,15 +1060,11 @@ pub fn train_domains_with_seeds_progress(
                 quarantine_causes: quarantine_causes_here,
                 covered_by: covered_by_here,
                 status: status.to_string(),
-                auto_admitted: report
-                    .auto_admitted
-                    .saturating_sub(before_auto_admitted),
+                auto_admitted: report.auto_admitted.saturating_sub(before_auto_admitted),
                 auto_quarantined: report
                     .auto_quarantined
                     .saturating_sub(before_auto_quarantined),
-                auto_retracted: report
-                    .auto_retracted
-                    .saturating_sub(before_auto_retracted),
+                auto_retracted: report.auto_retracted.saturating_sub(before_auto_retracted),
                 held_out_checked: report
                     .held_out_checked
                     .saturating_sub(before_held_out_checked),
@@ -1081,8 +1099,7 @@ pub fn train_domains_with_seeds_progress(
                     .provenance
                     .first()
                     .is_some_and(|provenance| provenance.source == source)
-                && crate::schema::schema_kinds(&draft.target_schema)
-                    .contains(&draft.kind.as_str())
+                && crate::schema::schema_kinds(&draft.target_schema).contains(&draft.kind.as_str())
         });
         let Some(target) = targets.next() else {
             continue;
@@ -1136,11 +1153,7 @@ pub fn train_domains_with_seeds_progress(
         .ablations
         .extend(crate::explore::ablate_proof_derivations(&model));
     exploration.ablations.sort_by(|left, right| {
-        (&left.kind, &left.target, &left.metric).cmp(&(
-            &right.kind,
-            &right.target,
-            &right.metric,
-        ))
+        (&left.kind, &left.target, &left.metric).cmp(&(&right.kind, &right.target, &right.metric))
     });
     exploration.ablations.dedup();
     for ablation in &exploration.ablations {
@@ -1225,4 +1238,3 @@ pub fn train_domains_with_seeds_progress(
     report.ledger = model.ledger_stats();
     Ok(report)
 }
-

@@ -6,10 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(label: &str, name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "rheo-structured-{}-{label}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("rheo-structured-{}-{label}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(name);
@@ -48,8 +45,10 @@ fn valid_json_is_written_and_the_shape_is_reported() {
     let (ok, stdout, stderr) = run(&file, &["--content", "{\"name\":\"rheo\"}"]);
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("$.version: removed"), "{stdout}");
-    let (ok, stdout, stderr) =
-        run(&file, &["--content", "{\"name\":\"rheo\",\"version\":2}", "--write"]);
+    let (ok, stdout, stderr) = run(
+        &file,
+        &["--content", "{\"name\":\"rheo\",\"version\":2}", "--write"],
+    );
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("written"), "{stdout}");
     assert_eq!(
@@ -81,10 +80,7 @@ fn a_from_file_is_the_proposed_document() {
     let file = fixture("from", "config.json", "{\"a\":1}\n");
     let proposed = file.with_file_name("proposed.json");
     fs::write(&proposed, "{\"a\":2}\n").expect("proposal");
-    let (ok, stdout, stderr) = run(
-        &file,
-        &["--from", proposed.to_str().unwrap(), "--write"],
-    );
+    let (ok, stdout, stderr) = run(&file, &["--from", proposed.to_str().unwrap(), "--write"]);
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("written"), "{stdout}");
     assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\":2}\n");
@@ -100,7 +96,6 @@ fn a_non_structured_extension_refuses_by_name() {
     assert!(stderr.contains("has no gate"), "{stderr}");
 }
 
-
 #[test]
 fn a_structured_preview_shows_the_text_diff_and_real_line_delta() {
     let file = fixture("json-preview", "config.json", "{\"a\":1}\n");
@@ -109,7 +104,9 @@ fn a_structured_preview_shows_the_text_diff_and_real_line_delta() {
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).expect("json");
     assert_eq!(value["status"], "preview", "{value}");
     assert!(
-        value["diff"].as_str().is_some_and(|diff| diff.contains("+{\"a\":2}")),
+        value["diff"]
+            .as_str()
+            .is_some_and(|diff| diff.contains("+{\"a\":2}")),
         "{value}"
     );
     assert_eq!(value["report"]["diff_summary"]["added"], 1, "{value}");

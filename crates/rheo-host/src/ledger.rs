@@ -181,14 +181,7 @@ pub struct OutcomeRecord {
     pub steps: Vec<String>,
 }
 
-pub const OUTCOME_ACTS: &[&str] = &[
-    "answer",
-    "document",
-    "code",
-    "fix",
-    "generate",
-    "movement",
-];
+pub const OUTCOME_ACTS: &[&str] = &["answer", "document", "code", "fix", "generate", "movement"];
 pub const OUTCOME_STATUSES: &[&str] = &[
     "verified",
     "unknown",

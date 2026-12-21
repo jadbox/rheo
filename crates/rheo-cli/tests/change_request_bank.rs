@@ -52,8 +52,13 @@ fn run(root: &Path, prompt: &str, apply: bool) -> (Option<i32>, Value, String, S
     if apply {
         command.arg("-y");
     }
-    command
-        .args(["--root", root.to_str().expect("root"), "--json", "-p", prompt]);
+    command.args([
+        "--root",
+        root.to_str().expect("root"),
+        "--json",
+        "-p",
+        prompt,
+    ]);
     let output = command.output().expect("run rheo");
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -88,7 +93,12 @@ fn receipt_path(value: &Value, stdout: &str) -> Option<PathBuf> {
 
 fn verify_bank_row(receipt: &Path) -> Value {
     let output = Command::new(binary())
-        .args(["receipt", "--verify", receipt.to_str().expect("receipt"), "--json"])
+        .args([
+            "receipt",
+            "--verify",
+            receipt.to_str().expect("receipt"),
+            "--json",
+        ])
         .output()
         .expect("verify receipt");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -139,8 +149,16 @@ fn a_rust_change_request_bank_is_one_transaction_per_row() {
     assert_eq!(record["status"], "applied", "{record}");
     assert_eq!(record["fresh_oracle"], true, "{record}");
     assert_eq!(record["oracle_passed"], true, "{record}");
-    assert!(record["preconditions"].as_array().is_some_and(|rows| !rows.is_empty()));
-    assert!(record["postconditions"].as_array().is_some_and(|rows| !rows.is_empty()));
+    assert!(
+        record["preconditions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    assert!(
+        record["postconditions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
     assert_eq!(record["rows"][0]["spec"]["line"], 1, "{record}");
     assert!(
         record["contract_digest"]
@@ -164,17 +182,29 @@ fn a_rust_change_request_bank_is_one_transaction_per_row() {
     assert_eq!(verified["status"], "verified", "{verified}");
     assert_eq!(verified["witness"]["outcome"], "passed", "{verified}");
     let after = fs::read_to_string(&lib).expect("lib after");
-    assert!(after.contains("pub fn count_positive(values: &[i64]) -> usize"), "{after}");
+    assert!(
+        after.contains("pub fn count_positive(values: &[i64]) -> usize"),
+        "{after}"
+    );
     let added_line = after
         .lines()
         .position(|line| line.contains("pub fn count_positive"))
         .map(|index| index + 1)
         .expect("added function line");
     let gate = Command::new(binary())
-        .args(["gate", "--plan", receipt.to_str().expect("receipt"), "--json"])
+        .args([
+            "gate",
+            "--plan",
+            receipt.to_str().expect("receipt"),
+            "--json",
+        ])
         .output()
         .expect("gate");
-    assert!(gate.status.success(), "{}", String::from_utf8_lossy(&gate.stdout));
+    assert!(
+        gate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&gate.stdout)
+    );
     let reverse = Command::new(binary())
         .arg("ask")
         .arg(&lib)
@@ -204,7 +234,10 @@ fn a_rust_change_request_bank_is_one_transaction_per_row() {
     assert_eq!(value["reason_code"], "confirmation_required", "{value}");
     assert!(!value["next"].as_array().is_none_or(|next| next.is_empty()));
     assert_eq!(fs::read_to_string(&lib).expect("unchanged"), before);
-    assert!(!root.join(".rheo/plans").exists(), "preview wrote a receipt");
+    assert!(
+        !root.join(".rheo/plans").exists(),
+        "preview wrote a receipt"
+    );
     assert!(receipt_path(&value, &stdout).is_none(), "{value}");
     let _ = fs::remove_dir_all(&root);
 
@@ -224,7 +257,12 @@ fn a_rust_change_request_bank_is_one_transaction_per_row() {
     assert_eq!(record["status"], "restored", "{record}");
     assert_eq!(record["fresh_oracle"], true, "{record}");
     assert_eq!(record["oracle_passed"], false, "{record}");
-    assert!(record["oracle_error"].as_str().is_some_and(|error| !error.is_empty()), "{record}");
+    assert!(
+        record["oracle_error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()),
+        "{record}"
+    );
     let verified = verify_bank_row(&receipt);
     assert_eq!(verified["witness"]["outcome"], "failed", "{verified}");
     let _ = fs::remove_dir_all(&root);
@@ -238,7 +276,9 @@ fn a_rust_change_request_bank_is_one_transaction_per_row() {
     assert_eq!(code, Some(1), "{value}\n{stderr}");
     assert_eq!(value["reason_code"], "unsupported_request", "{value}");
     assert!(
-        value["reason"].as_str().is_some_and(|reason| reason.contains("cloned")),
+        value["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("cloned")),
         "{value}"
     );
     assert_eq!(fs::read(&filter).expect("filter unchanged"), before);
@@ -280,7 +320,10 @@ fn sequential_receipts_keep_a_parent_chain_and_stay_verifiable() {
     let verified_second = verify_bank_row(&second_receipt);
     assert_eq!(verified_first["status"], "verified", "{verified_first}");
     assert_eq!(verified_second["status"], "verified", "{verified_second}");
-    assert_eq!(first["rows"][0]["contract"]["status"], "projected", "{first}");
+    assert_eq!(
+        first["rows"][0]["contract"]["status"], "projected",
+        "{first}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -372,7 +415,9 @@ fn extended_cli_bank_covers_update_generate_delete_optimize_and_doc_code() {
     );
     assert!(output.status.success(), "{text}");
     assert!(
-        fs::read_to_string(&lib).expect("lib").contains("values.iter().copied().sum()"),
+        fs::read_to_string(&lib)
+            .expect("lib")
+            .contains("values.iter().copied().sum()"),
         "{text}"
     );
     let update_receipt = latest_receipt(&root);
@@ -400,9 +445,12 @@ fn extended_cli_bank_covers_update_generate_delete_optimize_and_doc_code() {
         .args(["--write", "--json"])
         .output()
         .expect("generate");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let value: Value =
-        serde_json::from_slice(&output.stdout).expect("generate json");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_slice(&output.stdout).expect("generate json");
     assert_eq!(value["status"], "written", "{value}");
     assert!(root.join("src/main.rs").is_file());
     let generate_receipt = latest_receipt(&root);
@@ -426,11 +474,7 @@ fn extended_cli_bank_covers_update_generate_delete_optimize_and_doc_code() {
     let lib = root.join("src/lib.rs");
     let before = fs::read_to_string(&lib).expect("before delete refusal");
     let output = Command::new(binary())
-        .args([
-            "optimize",
-            root.to_str().expect("root"),
-            "--write",
-        ])
+        .args(["optimize", root.to_str().expect("root"), "--write"])
         .output()
         .expect("delete refusal");
     let text = format!(
@@ -553,9 +597,7 @@ fn extended_cli_bank_covers_update_generate_delete_optimize_and_doc_code() {
     )
     .expect("heal receipt json");
     assert_eq!(heal_receipt["semantics"], "diff/v1", "{heal_receipt}");
-    let plan_receipt = PathBuf::from(
-        heal_receipt["plan_receipt"].as_str().expect("plan receipt"),
-    );
+    let plan_receipt = PathBuf::from(heal_receipt["plan_receipt"].as_str().expect("plan receipt"));
     verify_bank_row(&plan_receipt);
     let _ = fs::remove_dir_all(&root);
 }

@@ -1533,7 +1533,10 @@ mod guard_implies_tests {
     use super::*;
 
     fn guard(op: GuardOp, bound: &str) -> Guard {
-        Guard { op, bound: bound.to_string() }
+        Guard {
+            op,
+            bound: bound.to_string(),
+        }
     }
 
     #[test]

@@ -75,9 +75,9 @@ impl Outline {
     }
 
     pub fn line_in_recipe(&self, line: usize) -> bool {
-        self.recipes.iter().any(|recipe| {
-            recipe.title_line <= line && line <= recipe.end_line.saturating_add(1)
-        })
+        self.recipes
+            .iter()
+            .any(|recipe| recipe.title_line <= line && line <= recipe.end_line.saturating_add(1))
     }
 }
 
@@ -335,7 +335,12 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
         return Some(TheoryBlock {
             kind: "proposition".to_string(),
             label: caps.get(1).map(|m| m.as_str()).unwrap_or("").to_string(),
-            title: caps.get(2).map(|m| m.as_str()).unwrap_or("").trim().to_string(),
+            title: caps
+                .get(2)
+                .map(|m| m.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string(),
             line: 0,
             end_line: 0,
             claim: true,
@@ -382,7 +387,10 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
         }
     }
     for word in ["ARTICLE", "SECTION", "CHAPTER", "PART"] {
-        if line == word || line.starts_with(&format!("{word} ")) || line.starts_with(&format!("{word}.")) {
+        if line == word
+            || line.starts_with(&format!("{word} "))
+            || line.starts_with(&format!("{word}."))
+        {
             let rest = line[word.len()..].trim_start();
             let kind = word.to_ascii_lowercase();
             if kind == "article" {
@@ -409,7 +417,8 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
             }
             if kind == "part" {
                 let rest = rest.trim();
-                let (label, title) = split_label_rest(rest).unwrap_or((String::new(), String::new()));
+                let (label, title) =
+                    split_label_rest(rest).unwrap_or((String::new(), String::new()));
                 if label.is_empty()
                     || (!title.is_empty()
                         && !title
@@ -465,7 +474,9 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
         ("RULE", "rule", true),
     ];
     for (word, kind, claim) in upper_keywords {
-        if line == word || line.starts_with(&format!("{word} ")) || line.starts_with(&format!("{word}."))
+        if line == word
+            || line.starts_with(&format!("{word} "))
+            || line.starts_with(&format!("{word}."))
         {
             let rest = line[word.len()..].trim_start();
             let (label, title) = if let Some((label, rest)) = split_label_rest(rest) {
@@ -516,9 +527,7 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
                 return None;
             }
             if !(label.chars().all(|ch| ch.is_ascii_digit())
-                || label
-                    .chars()
-                    .all(|ch| "IVXLCDM".contains(ch)))
+                || label.chars().all(|ch| "IVXLCDM".contains(ch)))
             {
                 return None;
             }
@@ -589,10 +598,7 @@ fn parse_theory_line(line: &str) -> Option<TheoryBlock> {
             let mut title = String::new();
             let mut label = String::new();
             if !rest.is_empty() {
-                if rest.starts_with(':')
-                    || rest.starts_with('-')
-                    || rest.starts_with('—')
-                {
+                if rest.starts_with(':') || rest.starts_with('-') || rest.starts_with('—') {
                     title = strip_title_punct(rest);
                 } else if let Some((parsed_label, parsed_rest)) = split_label_rest(rest) {
                     label = parsed_label;
@@ -753,9 +759,7 @@ fn code_declaration_line(raw: &str) -> bool {
                     .chars()
                     .next()
                     .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
-                && (after.is_empty()
-                    || after.starts_with([';', '{'])
-                    || after.starts_with("//"));
+                && (after.is_empty() || after.starts_with([';', '{']) || after.starts_with("//"));
         }
     }
     if let Some(rest) = line.strip_prefix("type ") {
@@ -889,10 +893,7 @@ mod tests {
             .collect();
         assert_eq!(numbers, vec!["1.1", "1.2"]);
         assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "definition"
-                && block.line == 11
-                && block.end_line == 12
-                && block.claim
+            block.kind == "definition" && block.line == 11 && block.end_line == 12 && block.claim
         }));
         assert!(parsed.theory_blocks.iter().any(|block| {
             block.kind == "theorem"
@@ -900,20 +901,27 @@ mod tests {
                 && block.title.contains("Limit Laws")
                 && block.claim
         }));
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "proposition" && block.label == "I" && block.claim })
+        );
         assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "proposition" && block.label == "I" && block.claim
+            block.kind == "theorem" && block.title == "Soundness Theorem" && block.claim
         }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "theorem"
-                && block.title == "Soundness Theorem"
-                && block.claim
-        }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "proof" && !block.claim
-        }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "section" && block.label == "1" && block.claim
-        }));
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "proof" && !block.claim })
+        );
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "section" && block.label == "1" && block.claim })
+        );
     }
 
     #[test]
@@ -942,10 +950,12 @@ mod tests {
         assert!(parsed.line_in_code_region(8));
         assert!(parsed.line_in_code_region(13));
         assert!(!parsed.line_in_code_region(1));
-        assert!(parsed
-            .code_regions
-            .iter()
-            .any(|region| region.kind == "fence" && region.start_line == 12));
+        assert!(
+            parsed
+                .code_regions
+                .iter()
+                .any(|region| region.kind == "fence" && region.start_line == 12)
+        );
         assert!(!parsed.line_in_recipe(2));
     }
 
@@ -983,15 +993,24 @@ mod tests {
                 && block.end_line == 11
                 && block.claim
         }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "article" && block.label == "2" && !block.claim
-        }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "section" && block.label == "1" && block.claim
-        }));
-        assert!(parsed.theory_blocks.iter().any(|block| {
-            block.kind == "part" && block.label == "II" && !block.claim
-        }));
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "article" && block.label == "2" && !block.claim })
+        );
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "section" && block.label == "1" && block.claim })
+        );
+        assert!(
+            parsed
+                .theory_blocks
+                .iter()
+                .any(|block| { block.kind == "part" && block.label == "II" && !block.claim })
+        );
         assert!(
             !parsed
                 .theory_blocks
@@ -1000,9 +1019,11 @@ mod tests {
             "{:?}",
             parsed.theory_blocks
         );
-        assert!(!parsed
-            .theory_blocks
-            .iter()
-            .any(|block| block.kind == "rule"));
+        assert!(
+            !parsed
+                .theory_blocks
+                .iter()
+                .any(|block| block.kind == "rule")
+        );
     }
 }

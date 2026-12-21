@@ -14,10 +14,8 @@ use crate::model::ShapeManifest;
 use crate::test_runner::TestRunner;
 use rheo_code::assemble::{GeneratedProgram, assemble};
 use rheo_reason::canonical::fnv1a64;
-use rheo_reason::learned::{
-    LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial,
-};
 use rheo_reason::form_spec::FormSpec;
+use rheo_reason::learned::{LearnedContext, LearnedForm, LearnedKinetic, LearnedSpatial};
 use rheo_reason::program_plan::{ProgramPlan, plan_program_with_learned};
 use rheo_reason::template::LearnedTemplate;
 use serde::{Deserialize, Serialize};
@@ -55,7 +53,9 @@ impl AdmissionReceipt {
 
     pub fn verify(&self) -> Result<(), String> {
         if self.candidate.trim().is_empty() || self.source_digest.trim().is_empty() {
-            return Err("shape manifest: form admission needs candidate and source digest".to_string());
+            return Err(
+                "shape manifest: form admission needs candidate and source digest".to_string(),
+            );
         }
         match self.status.as_str() {
             "admitted" => {
@@ -158,10 +158,7 @@ impl CandidateForm {
                 .learned
                 .iter()
                 .any(|item| item.scheme == "template" && item.form == id),
-            Self::Guide(form) => plan
-                .learned
-                .iter()
-                .any(|item| item.form == form.id),
+            Self::Guide(form) => plan.learned.iter().any(|item| item.form == form.id),
         }
     }
 }
@@ -353,14 +350,9 @@ pub fn run_admission<B: AdmissionBackend>(
         let cause = if mutants.survived.is_empty() {
             format!("{} of {} mutants killed", mutants.killed, mutants.total)
         } else {
-            format!(
-                "seeded mutant(s) survived: {}",
-                mutants.survived.join(", ")
-            )
+            format!("seeded mutant(s) survived: {}", mutants.survived.join(", "))
         };
-        return receipt.apply_failure(
-            StageFailure::new("mutant", cause).with_mutants(mutants),
-        );
+        return receipt.apply_failure(StageFailure::new("mutant", cause).with_mutants(mutants));
     }
     receipt.stage = "admitted".to_string();
     receipt.status = "admitted".to_string();
@@ -391,12 +383,16 @@ impl AdmissionBackend for CodeAdmissionBackend {
         baseline: &LearnedContext,
         candidate: &CandidateForm,
     ) -> Result<Self::Plan, StageFailure> {
-        let baseline_plan = plan_program_with_learned(request, baseline)
-            .map_err(|reason| StageFailure::new("plan", format!("baseline plan failed: {reason}")))?;
+        let baseline_plan = plan_program_with_learned(request, baseline).map_err(|reason| {
+            StageFailure::new("plan", format!("baseline plan failed: {reason}"))
+        })?;
         let context = candidate.with_candidate(baseline);
         let plan = plan_program_with_learned(request, &context)
             .map_err(|reason| StageFailure::new("plan", reason))?;
-        Ok(CodePlan { baseline_plan, plan })
+        Ok(CodePlan {
+            baseline_plan,
+            plan,
+        })
     }
 
     fn applied(&self, plan: &Self::Plan, candidate: &CandidateForm) -> bool {
@@ -410,14 +406,13 @@ impl AdmissionBackend for CodeAdmissionBackend {
         request: &str,
         _baseline: &LearnedContext,
     ) -> Result<Self::Artifact, StageFailure> {
-        let baseline_program = assemble(&plan.baseline_plan, request)
-            .map_err(|reason| StageFailure::new("assemble", format!("baseline assemble failed: {reason}")))?;
+        let baseline_program = assemble(&plan.baseline_plan, request).map_err(|reason| {
+            StageFailure::new("assemble", format!("baseline assemble failed: {reason}"))
+        })?;
         let program = assemble(&plan.plan, request)
             .map_err(|reason| StageFailure::new("assemble", reason))?;
         let source = program.file("src/main.rs").unwrap_or_default().to_string();
-        let baseline_source = baseline_program
-            .file("src/main.rs")
-            .unwrap_or_default();
+        let baseline_source = baseline_program.file("src/main.rs").unwrap_or_default();
         let code_changed = strip_comments(&source) != strip_comments(baseline_source);
         let other_files_changed = program.files.iter().any(|(path, body)| {
             path != "src/main.rs" && baseline_program.file(path) != Some(body.as_str())
@@ -434,8 +429,7 @@ impl AdmissionBackend for CodeAdmissionBackend {
                 "generated program has no test plan",
             ));
         }
-        write_program(root, &program)
-            .map_err(|reason| StageFailure::new("assemble", reason))?;
+        write_program(root, &program).map_err(|reason| StageFailure::new("assemble", reason))?;
         Ok(CodeArtifact {
             program,
             source,
@@ -458,11 +452,10 @@ impl AdmissionBackend for CodeAdmissionBackend {
         _plan: &Self::Plan,
         artifact: &Self::Artifact,
     ) -> Result<VerifyReport, StageFailure> {
-        let test_plan = artifact
-            .program
-            .test_plan
-            .as_ref()
-            .ok_or_else(|| StageFailure::new("assemble", "generated program has no test plan"))?;
+        let test_plan =
+            artifact.program.test_plan.as_ref().ok_or_else(|| {
+                StageFailure::new("assemble", "generated program has no test plan")
+            })?;
         let compile = run_cargo(root, &["test", "--no-run", "--quiet"]);
         if let Err(output) = compile {
             return Err(StageFailure::new(
@@ -531,11 +524,10 @@ impl AdmissionBackend for CodeAdmissionBackend {
         _plan: &Self::Plan,
         artifact: &Self::Artifact,
     ) -> Result<MutantReport, StageFailure> {
-        let test_plan = artifact
-            .program
-            .test_plan
-            .as_ref()
-            .ok_or_else(|| StageFailure::new("assemble", "generated program has no test plan"))?;
+        let test_plan =
+            artifact.program.test_plan.as_ref().ok_or_else(|| {
+                StageFailure::new("assemble", "generated program has no test plan")
+            })?;
         let Some((label, mutant)) = mutate_source(&artifact.source) else {
             return Err(StageFailure::new(
                 "mutant",
@@ -956,23 +948,59 @@ mod tests {
                 LearnedTemplateAtom {
                     template: "timed_window".to_string(),
                     bindings: BTreeMap::from([
-                        ("window_ticks".to_string(), TemplateBinding::Const("12".to_string())),
-                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
-                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
-                        ("open_window".to_string(), TemplateBinding::Port("open_window".to_string())),
-                        ("advance_window".to_string(), TemplateBinding::Port("advance_window".to_string())),
-                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
-                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                        (
+                            "window_ticks".to_string(),
+                            TemplateBinding::Const("12".to_string()),
+                        ),
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "open_window".to_string(),
+                            TemplateBinding::Port("open_window".to_string()),
+                        ),
+                        (
+                            "advance_window".to_string(),
+                            TemplateBinding::Port("advance_window".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
                     ]),
                 },
                 LearnedTemplateAtom {
                     template: "window_mode_rule".to_string(),
                     bindings: BTreeMap::from([
-                        ("on_window_open".to_string(), TemplateBinding::Const("learned_open".to_string())),
-                        ("on_window_close".to_string(), TemplateBinding::Const("learned_close".to_string())),
-                        ("transition_mode".to_string(), TemplateBinding::Port("transition_mode".to_string())),
-                        ("state".to_string(), TemplateBinding::Port("state".to_string())),
-                        ("state_ty".to_string(), TemplateBinding::Port("state_ty".to_string())),
+                        (
+                            "on_window_open".to_string(),
+                            TemplateBinding::Const("learned_open".to_string()),
+                        ),
+                        (
+                            "on_window_close".to_string(),
+                            TemplateBinding::Const("learned_close".to_string()),
+                        ),
+                        (
+                            "transition_mode".to_string(),
+                            TemplateBinding::Port("transition_mode".to_string()),
+                        ),
+                        (
+                            "state".to_string(),
+                            TemplateBinding::Port("state".to_string()),
+                        ),
+                        (
+                            "state_ty".to_string(),
+                            TemplateBinding::Port("state_ty".to_string()),
+                        ),
                     ]),
                 },
             ],
@@ -1008,10 +1036,12 @@ mod tests {
         );
         assert!(!receipt.admitted(), "{receipt:?}");
         assert_eq!(receipt.stage, "plan");
-        assert!(receipt
-            .refused_cause
-            .as_deref()
-            .is_some_and(|cause| cause.contains("learned form conflict")));
+        assert!(
+            receipt
+                .refused_cause
+                .as_deref()
+                .is_some_and(|cause| cause.contains("learned form conflict"))
+        );
     }
 
     #[test]
@@ -1034,10 +1064,12 @@ mod tests {
         );
         assert!(!receipt.admitted(), "{receipt:?}");
         assert_eq!(receipt.stage, "assemble");
-        assert!(receipt
-            .refused_cause
-            .as_deref()
-            .is_some_and(|cause| cause.contains("only changes provenance")));
+        assert!(
+            receipt
+                .refused_cause
+                .as_deref()
+                .is_some_and(|cause| cause.contains("only changes provenance"))
+        );
     }
 
     #[test]
@@ -1060,7 +1092,9 @@ mod tests {
             mutants_killed: 1,
         };
         record_in_manifest(&dir, receipt.clone()).expect("record");
-        let manifest = crate::model::load_manifest(&dir).expect("load").expect("present");
+        let manifest = crate::model::load_manifest(&dir)
+            .expect("load")
+            .expect("present");
         assert_eq!(manifest.form_admissions, vec![receipt]);
         let mut forged = manifest.clone();
         forged.form_admissions[0].report_digest = None;

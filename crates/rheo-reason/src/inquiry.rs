@@ -602,8 +602,8 @@ pub struct SpeechFact {
 /// `is the door locked` (asked) share the key `the door locked`.
 pub fn proposition_key(text: &str) -> String {
     const AUX: &[&str] = &[
-        "is", "are", "was", "were", "be", "been", "being", "do", "does", "did", "has",
-        "have", "had",
+        "is", "are", "was", "were", "be", "been", "being", "do", "does", "did", "has", "have",
+        "had",
     ];
     // Light stemming: the CLI's autocorrect may stem a surface form
     // (`locked` -> `locke`) between premise and question; both sides of a
@@ -640,8 +640,8 @@ fn prompt_sentences(text: &str) -> Vec<String> {
 }
 
 const SPEECH_VERBS: &[&str] = &[
-    "said", "says", "say", "wrote", "writes", "claimed", "claims", "stated", "states",
-    "reported", "reports",
+    "said", "says", "say", "wrote", "writes", "claimed", "claims", "stated", "states", "reported",
+    "reports",
 ];
 
 fn parse_speech_sentence(sentence: &str) -> Option<(String, String)> {
@@ -664,23 +664,24 @@ fn parse_speech_sentence(sentence: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    if !speaker_tokens
-        .iter()
-        .all(|token| token.chars().all(|ch| ch.is_ascii_alphabetic() || ch == '.'))
-    {
+    if !speaker_tokens.iter().all(|token| {
+        token
+            .chars()
+            .all(|ch| ch.is_ascii_alphabetic() || ch == '.')
+    }) {
         return None;
     }
     let mut proposition_tokens = &tokens[verb_at + 1..];
-    if proposition_tokens.first().is_some_and(|token| *token == "that") {
+    if proposition_tokens
+        .first()
+        .is_some_and(|token| *token == "that")
+    {
         proposition_tokens = &proposition_tokens[1..];
     }
     if proposition_tokens.is_empty() {
         return None;
     }
-    Some((
-        speaker_tokens.join(" "),
-        proposition_tokens.join(" "),
-    ))
+    Some((speaker_tokens.join(" "), proposition_tokens.join(" ")))
 }
 
 /// Speech attributions stated in a prompt: ``Alice said the door is
@@ -702,9 +703,7 @@ pub fn parse_speech_attributions(text: &str) -> Vec<SpeechFact> {
             speaker: speaker.clone(),
             span: span.clone(),
         });
-        if let Some((inner_speaker, inner_proposition)) =
-            parse_speech_sentence(&proposition)
-        {
+        if let Some((inner_speaker, inner_proposition)) = parse_speech_sentence(&proposition) {
             out.push(SpeechFact {
                 key: proposition_key(&inner_proposition),
                 proposition: inner_proposition,
@@ -831,10 +830,8 @@ pub fn attribution_answer(
     };
     match question {
         AttributionQuestion::WhoSaid { .. } => {
-            let hits: Vec<&SpeechFact> = attributed
-                .iter()
-                .filter(|fact| &fact.key == key)
-                .collect();
+            let hits: Vec<&SpeechFact> =
+                attributed.iter().filter(|fact| &fact.key == key).collect();
             match hits.first() {
                 Some(first) => Attribution::Said {
                     speaker: first.speaker.clone(),

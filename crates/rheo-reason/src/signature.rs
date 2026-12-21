@@ -735,7 +735,9 @@ fn return_expressions(text: &str) -> Vec<&str> {
         }
         if bytes[index..].starts_with(b"return")
             && (index == 0 || !is_ident_byte(bytes[index - 1]))
-            && bytes.get(index + 6).is_none_or(|next| !is_ident_byte(*next))
+            && bytes
+                .get(index + 6)
+                .is_none_or(|next| !is_ident_byte(*next))
         {
             let start = index + "return".len();
             let here = depth;

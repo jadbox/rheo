@@ -318,7 +318,6 @@ fn directory_size(dir: &Path) -> u64 {
     total
 }
 
-
 fn file_key(path: &Path) -> Result<u64, String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let canonical = path

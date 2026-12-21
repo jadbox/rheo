@@ -160,7 +160,9 @@ impl Presentation {
     }
 
     pub fn asset(&self, id: &str) -> Option<&Asset> {
-        self.assets.as_ref().and_then(|manifest| manifest.assets.get(id))
+        self.assets
+            .as_ref()
+            .and_then(|manifest| manifest.assets.get(id))
     }
 
     /// Refuse a state glyph no composed kinetic form can render, and require
@@ -169,9 +171,9 @@ impl Presentation {
         match crate::kinetic::plan_for_surface(surface) {
             Some(plan) => self.check_states_against(&plan),
             None if self.glyph_variants.is_empty() && self.assets.is_none() => Ok(()),
-            None if self.style == PresentationStyle::VectorSvg => Err(format!(
-                "vector-svg has no kinetic forms in `{surface}`"
-            )),
+            None if self.style == PresentationStyle::VectorSvg => {
+                Err(format!("vector-svg has no kinetic forms in `{surface}`"))
+            }
             None => Err(format!(
                 "presentation states have no kinetic form in `{surface}`"
             )),
@@ -179,10 +181,7 @@ impl Presentation {
     }
 
     /// Check state glyphs and vector assets against a resolved/induced kinetic plan.
-    pub fn check_states_against(
-        &self,
-        plan: &crate::kinetic::KineticPlan,
-    ) -> Result<(), String> {
+    pub fn check_states_against(&self, plan: &crate::kinetic::KineticPlan) -> Result<(), String> {
         for (role, state) in self.glyph_variants.keys() {
             if !plan.supports_state(role.label(), state) {
                 return Err(format!(
@@ -328,9 +327,7 @@ impl Presentation {
             }
             PresentationStyle::VectorSvg => {
                 let Some(manifest) = manifest else {
-                    return Err(
-                        "`vector-svg` needs an explicit `assets:` manifest".to_string()
-                    );
+                    return Err("`vector-svg` needs an explicit `assets:` manifest".to_string());
                 };
                 if manifest.assets.is_empty() {
                     return Err("`vector-svg` manifest has no declared assets".to_string());
@@ -416,7 +413,10 @@ fn load_manifest(path: &str) -> Result<AssetManifest, String> {
             match ext.as_str() {
                 "svg" => {
                     let data = std::fs::read_to_string(&resolved).map_err(|error| {
-                        format!("presentation asset `{id}` missing `{}`: {error}", resolved.display())
+                        format!(
+                            "presentation asset `{id}` missing `{}`: {error}",
+                            resolved.display()
+                        )
                     })?;
                     Asset {
                         id: id.clone(),
@@ -427,7 +427,10 @@ fn load_manifest(path: &str) -> Result<AssetManifest, String> {
                 }
                 "png" | "jpg" | "jpeg" | "gif" | "webp" => {
                     let bytes = std::fs::read(&resolved).map_err(|error| {
-                        format!("presentation asset `{id}` missing `{}`: {error}", resolved.display())
+                        format!(
+                            "presentation asset `{id}` missing `{}`: {error}",
+                            resolved.display()
+                        )
                     })?;
                     let mime = if ext == "jpg" { "jpeg" } else { &ext };
                     Asset {
@@ -459,8 +462,7 @@ fn resolve_asset_path(base: &Path, path: &str) -> PathBuf {
 }
 
 fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0];
@@ -591,13 +593,19 @@ mod tests {
     fn vector_style_requires_an_assets_manifest_and_embeds_declared_assets() {
         let error = Presentation::parse("a 20x20 maze with ghost sprites, vector sprites", None)
             .expect_err("manifest required");
-        assert!(error.contains("needs an explicit `assets:` manifest"), "{error}");
+        assert!(
+            error.contains("needs an explicit `assets:` manifest"),
+            "{error}"
+        );
         let presentation = Presentation::parse(&vector_request(), None).expect("presentation");
         assert_eq!(presentation.style, PresentationStyle::VectorSvg);
         let manifest = presentation.assets.as_ref().expect("manifest");
         assert!(manifest.assets.contains_key("adversary.pursue"));
         assert!(manifest.assets.contains_key("actor.right"));
-        assert_eq!(presentation.asset("wall").expect("wall").kind, AssetKind::Svg);
+        assert_eq!(
+            presentation.asset("wall").expect("wall").kind,
+            AssetKind::Svg
+        );
         assert!(presentation.check_states("maze_surface").is_ok());
         let source = asset_source(&presentation).expect("asset source");
         assert!(source.contains("fn presentation_asset"));
@@ -616,7 +624,11 @@ mod tests {
                 .unwrap_or(0)
         ));
         std::fs::create_dir_all(root.join("art")).unwrap();
-        std::fs::write(root.join("art/a.svg"), "<circle cx=\"12\" cy=\"12\" r=\"8\"/>").unwrap();
+        std::fs::write(
+            root.join("art/a.svg"),
+            "<circle cx=\"12\" cy=\"12\" r=\"8\"/>",
+        )
+        .unwrap();
         std::fs::write(root.join("art/a.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
         let manifest = serde_json::json!({
             "assets": {
@@ -651,7 +663,10 @@ mod tests {
             missing_path.display()
         );
         let error = Presentation::parse(&request, None).expect_err("missing file");
-        assert!(error.contains("presentation asset `actor` missing"), "{error}");
+        assert!(
+            error.contains("presentation asset `actor` missing"),
+            "{error}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -667,7 +682,10 @@ mod tests {
             "ghost",
             "wedge",
         ] {
-            assert!(!template.contains(forbidden), "template still contains `{forbidden}`");
+            assert!(
+                !template.contains(forbidden),
+                "template still contains `{forbidden}`"
+            );
         }
         assert!(template.contains("draw_asset"));
         let presentation = Presentation::parse(&vector_request(), None).expect("presentation");
@@ -695,10 +713,7 @@ mod tests {
         )
         .unwrap();
         let presentation = Presentation::parse(
-            &format!(
-                "a 20x20 maze graphics: terminal assets: {}",
-                path.display()
-            ),
+            &format!("a 20x20 maze graphics: terminal assets: {}", path.display()),
             None,
         )
         .expect("glyph manifest");
@@ -709,23 +724,29 @@ mod tests {
 
     #[test]
     fn inline_shapes_are_refused_by_name() {
-        let error = Presentation::parse(
-            "a 20x20 maze graphics: vector-svg",
-            None,
-        )
-        .expect_err("manifest");
-        assert!(error.contains("`vector-svg` needs an explicit `assets:` manifest"), "{error}");
-        let error = Presentation::parse(
-            "a 20x20 maze graphics: terminal actor=blob",
-            None,
-        )
-        .expect_err("shape");
-        assert!(error.contains("inline presentation shape `blob` removed"), "{error}");
+        let error =
+            Presentation::parse("a 20x20 maze graphics: vector-svg", None).expect_err("manifest");
+        assert!(
+            error.contains("`vector-svg` needs an explicit `assets:` manifest"),
+            "{error}"
+        );
+        let error = Presentation::parse("a 20x20 maze graphics: terminal actor=blob", None)
+            .expect_err("shape");
+        assert!(
+            error.contains("inline presentation shape `blob` removed"),
+            "{error}"
+        );
         let error = Presentation::parse("a 20x20 maze graphics: sparkle", None).expect_err("token");
-        assert!(error.contains("unsupported presentation token: `sparkle`"), "{error}");
+        assert!(
+            error.contains("unsupported presentation token: `sparkle`"),
+            "{error}"
+        );
         let error = Presentation::parse("a 20x20 maze graphics: terminal adversary=ghost", None)
             .expect_err("multi-char");
-        assert!(error.contains("inline presentation shape `ghost` removed"), "{error}");
+        assert!(
+            error.contains("inline presentation shape `ghost` removed"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -788,7 +809,9 @@ mod tests {
             None,
         )
         .expect("presentation");
-        let error = unsupported.check_states("maze_surface").expect_err("no kinetic form");
+        let error = unsupported
+            .check_states("maze_surface")
+            .expect_err("no kinetic form");
         assert!(error.contains("adversary.frightened"), "{error}");
         assert!(error.contains("no kinetic form"), "{error}");
     }

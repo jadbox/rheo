@@ -209,9 +209,7 @@ fn a_new_rust_file_is_written_and_verified_against_the_crate() {
     assert!(output.status.success(), "{stdout:?} {stderr:?}");
     let made = fs::read_to_string(dir.join("src/more.rs")).expect("new file");
     assert!(
-        made.contains(
-            "items.iter().copied().filter(|item| *item < 0).map(|item| item * 2).sum()"
-        ),
+        made.contains("items.iter().copied().filter(|item| *item < 0).map(|item| item * 2).sum()"),
         "{made}"
     );
     // The CLI wires the new module in, so the file is reachable and the crate
@@ -256,7 +254,10 @@ fn a_new_module_that_needs_a_crate_use_is_refused() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "must refuse: {stderr}");
     assert!(stderr.contains("does not compile"), "{stderr}");
-    assert!(!dir.join("src/more.rs").exists(), "the refused file is reverted");
+    assert!(
+        !dir.join("src/more.rs").exists(),
+        "the refused file is reverted"
+    );
     assert_eq!(fs::read_to_string(&lib).unwrap(), before);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -713,7 +714,9 @@ fn a_group_by_shape_in_an_existing_file_splices_its_test() {
     assert!(output.status.success(), "{stderr}");
     let text = fs::read_to_string(&file).unwrap();
     assert!(
-        text.contains("pub fn group_by_parity(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>>"),
+        text.contains(
+            "pub fn group_by_parity(xs: &[i64]) -> std::collections::BTreeMap<i64, Vec<i64>>"
+        ),
         "{text}"
     );
     assert!(
@@ -751,7 +754,10 @@ fn a_group_by_property_follows_a_non_parity_key() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("groups.entry(x / 10).or_default().push(x);"), "{text}");
+    assert!(
+        text.contains("groups.entry(x / 10).or_default().push(x);"),
+        "{text}"
+    );
     assert!(text.contains("assert_eq!(key, value / 10);"), "{text}");
     assert!(text.contains("assert_eq!(seen, expected);"), "{text}");
     assert!(text.contains("group_by_decade(&[]).is_empty()"), "{text}");
@@ -861,7 +867,10 @@ fn a_composite_request_writes_two_derived_tests() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     let text = fs::read_to_string(&file).expect("composite file");
-    assert!(text.contains("mod total_negative_composite_tests"), "{text}");
+    assert!(
+        text.contains("mod total_negative_composite_tests"),
+        "{text}"
+    );
     assert!(text.contains("fn sums_the_mapped_negatives"), "{text}");
     assert!(text.contains("fn excludes_the_positive"), "{text}");
     assert!(

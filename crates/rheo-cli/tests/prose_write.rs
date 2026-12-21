@@ -7,10 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn fixture(label: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "rheo-prose-write-{}-{label}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("rheo-prose-write-{}-{label}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("dir");
     let file = dir.join("doc.md");
@@ -88,12 +85,7 @@ fn a_consistent_claim_is_written() {
 #[test]
 fn a_fragment_is_not_an_admitted_claim() {
     let file = fixture("fragment", "The door is open.\n");
-    let (ok, stdout, stderr) = run(&[
-        "heal",
-        file.to_str().unwrap(),
-        "--claim",
-        "A quiet room",
-    ]);
+    let (ok, stdout, stderr) = run(&["heal", file.to_str().unwrap(), "--claim", "A quiet room"]);
     if missing_wordnet(&stderr) {
         return;
     }

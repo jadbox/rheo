@@ -35,32 +35,104 @@ pub struct CollectionRow {
 pub const VALUE_ROWS: &[ValueRow] = &[
     // IEEE floating point: the classic trap. `(a+b)+c != a+(b+c)`, and a
     // division can produce NaN/Inf.
-    ValueRow { name: "f64", associative: false, total: false, exact: false },
-    ValueRow { name: "f32", associative: false, total: false, exact: false },
+    ValueRow {
+        name: "f64",
+        associative: false,
+        total: false,
+        exact: false,
+    },
+    ValueRow {
+        name: "f32",
+        associative: false,
+        total: false,
+        exact: false,
+    },
     // A machine integer in debug: associative, exact, but an overflow panics.
-    ValueRow { name: "i32", associative: true, total: false, exact: true },
-    ValueRow { name: "u32", associative: true, total: false, exact: true },
+    ValueRow {
+        name: "i32",
+        associative: true,
+        total: false,
+        exact: true,
+    },
+    ValueRow {
+        name: "u32",
+        associative: true,
+        total: false,
+        exact: true,
+    },
     // Modular arithmetic: a total ring.
-    ValueRow { name: "wrapping-u32", associative: true, total: true, exact: true },
+    ValueRow {
+        name: "wrapping-u32",
+        associative: true,
+        total: true,
+        exact: true,
+    },
     // An exact rational: associative and exact; division by zero is undefined.
-    ValueRow { name: "BigRational", associative: true, total: false, exact: true },
+    ValueRow {
+        name: "BigRational",
+        associative: true,
+        total: false,
+        exact: true,
+    },
     // Python's arbitrary-precision integer: total and exact.
-    ValueRow { name: "py-int", associative: true, total: true, exact: true },
+    ValueRow {
+        name: "py-int",
+        associative: true,
+        total: true,
+        exact: true,
+    },
     // JavaScript numbers are IEEE doubles: exact only below 2^53.
-    ValueRow { name: "js-number", associative: false, total: false, exact: false },
+    ValueRow {
+        name: "js-number",
+        associative: false,
+        total: false,
+        exact: false,
+    },
 ];
 
 pub const COLLECTION_ROWS: &[CollectionRow] = &[
-    CollectionRow { name: "Vec", ordered: true, pure: true },
-    CollectionRow { name: "array", ordered: true, pure: true },
-    CollectionRow { name: "list", ordered: true, pure: true },
-    CollectionRow { name: "BTreeMap", ordered: true, pure: true },
+    CollectionRow {
+        name: "Vec",
+        ordered: true,
+        pure: true,
+    },
+    CollectionRow {
+        name: "array",
+        ordered: true,
+        pure: true,
+    },
+    CollectionRow {
+        name: "list",
+        ordered: true,
+        pure: true,
+    },
+    CollectionRow {
+        name: "BTreeMap",
+        ordered: true,
+        pure: true,
+    },
     // JavaScript `Map`/`Set` iterate in insertion order by specification.
-    CollectionRow { name: "js-map", ordered: true, pure: true },
+    CollectionRow {
+        name: "js-map",
+        ordered: true,
+        pure: true,
+    },
     // A hash map's iteration order is unspecified.
-    CollectionRow { name: "HashMap", ordered: false, pure: true },
-    CollectionRow { name: "HashSet", ordered: false, pure: true },
-    CollectionRow { name: "set", ordered: false, pure: true },
+    CollectionRow {
+        name: "HashMap",
+        ordered: false,
+        pure: true,
+    },
+    CollectionRow {
+        name: "HashSet",
+        ordered: false,
+        pure: true,
+    },
+    CollectionRow {
+        name: "set",
+        ordered: false,
+        pure: true,
+    },
 ];
 
 /// The obligations a law needs of its model.
@@ -97,11 +169,19 @@ pub fn admits(value: &str, collection: &str, need: Requirement) -> bool {
 /// The obligations of a **reorder** law: two folds fused into one pass that
 /// changes the arithmetic order must be associative and total, or the result
 /// is not the source's value.
-pub const REORDER: Requirement = Requirement { associative: true, total: true, ordered: false };
+pub const REORDER: Requirement = Requirement {
+    associative: true,
+    total: true,
+    ordered: false,
+};
 
 /// The obligations of a **fusion** law that keeps the source order: only an
 /// ordered, pure iteration is needed; the arithmetic is untouched.
-pub const FUSION: Requirement = Requirement { associative: false, total: false, ordered: true };
+pub const FUSION: Requirement = Requirement {
+    associative: false,
+    total: false,
+    ordered: true,
+};
 
 #[cfg(test)]
 mod tests {

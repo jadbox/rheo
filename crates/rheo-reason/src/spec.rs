@@ -281,9 +281,11 @@ pub fn spec_sentences(text: &str) -> Vec<String> {
         }
         let between_digits = index > 0
             && chars[index - 1].is_ascii_digit()
-            && chars.get(index + 1).is_some_and(|next| next.is_ascii_digit());
-        let boundary = !between_digits
-            && chars.get(index + 1).is_none_or(|next| next.is_whitespace());
+            && chars
+                .get(index + 1)
+                .is_some_and(|next| next.is_ascii_digit());
+        let boundary =
+            !between_digits && chars.get(index + 1).is_none_or(|next| next.is_whitespace());
         if boundary {
             let sentence = current.trim().to_string();
             if !sentence.is_empty() {
@@ -314,12 +316,7 @@ pub fn clause_subject(main: &str, is_verb: &dyn Fn(&str) -> bool) -> Option<Stri
     }
     let subject = tokens[..vpos]
         .iter()
-        .filter(|token| {
-            !matches!(
-                token.to_ascii_lowercase().as_str(),
-                "the" | "a" | "an"
-            )
-        })
+        .filter(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"))
         .cloned()
         .collect::<Vec<_>>()
         .join(" ");
@@ -342,12 +339,7 @@ pub fn guard_clause_name(subject: &str, guard: &Effect) -> String {
         "ne" => "not_equal".to_string(),
         other => ident(other),
     };
-    format!(
-        "{}_{}_{}",
-        ident(subject),
-        ident(&guard.subject),
-        relation
-    )
+    format!("{}_{}_{}", ident(subject), ident(&guard.subject), relation)
 }
 
 /// One literal in a device plan's test vectors.
@@ -399,10 +391,7 @@ pub struct DevicePlan {
     pub period: Option<u32>,
 }
 
-fn plan_threshold_asserts(
-    operator: &str,
-    threshold: Option<i64>,
-) -> Vec<(Vec<PlanLit>, PlanLit)> {
+fn plan_threshold_asserts(operator: &str, threshold: Option<i64>) -> Vec<(Vec<PlanLit>, PlanLit)> {
     match threshold {
         Some(t) => {
             let (input, other) = match operator {
@@ -482,7 +471,11 @@ pub fn device_clause_plan(spec: &Spec, subject: &str) -> Result<DevicePlan, Stri
             if let Some(error) = action.relation.strip_prefix("report ") {
                 let error = error.replace('"', "").trim().to_string();
                 name = format!("{target}__{}", ident(&action.relation));
-                let (input, other) = if present { (true, false) } else { (false, true) };
+                let (input, other) = if present {
+                    (true, false)
+                } else {
+                    (false, true)
+                };
                 return finish(
                     name,
                     params,
@@ -557,16 +550,19 @@ pub fn device_clause_plan(spec: &Spec, subject: &str) -> Result<DevicePlan, Stri
             },
             vec![match action.relation.as_str() {
                 "on" | "open" | "run" => (vec![], PlanLit::Bool(true)),
-                relation => (
-                    vec![],
-                    PlanLit::Str(relation.replace('"', "")),
-                ),
+                relation => (vec![], PlanLit::Str(relation.replace('"', ""))),
             }],
         );
     }
     // Boolean-state naming law: a guard-only clause states a predicate.
     let guard = guard.ok_or_else(|| "no action to synthesize".to_string())?;
-    if spec.effects.iter().filter(|effect| effect.kind == "guard").count() > 1 {
+    if spec
+        .effects
+        .iter()
+        .filter(|effect| effect.kind == "guard")
+        .count()
+        > 1
+    {
         return Err("multiple guards carry no single predicate".to_string());
     }
     let name = guard_clause_name(subject, guard);
@@ -4232,10 +4228,7 @@ fn strip_one(text: &str) -> &str {
     if depth == 0 { inner } else { text }
 }
 
-pub fn condition_quad(
-    text: &str,
-    is_verb: &dyn Fn(&str) -> bool,
-) -> Option<ConditionQuad> {
+pub fn condition_quad(text: &str, is_verb: &dyn Fn(&str) -> bool) -> Option<ConditionQuad> {
     let normalized = normalize_extracted_condition(text);
     let t = normalized.trim().trim_matches('`').trim();
     if t.is_empty() {
@@ -4315,7 +4308,10 @@ pub fn condition_quad(
         let pair_of = |arm: &str| -> Option<String> {
             ["self", "other"]
                 .iter()
-                .all(|name| arm.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').any(|tok| tok == *name))
+                .all(|name| {
+                    arm.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                        .any(|tok| tok == *name)
+                })
                 .then(|| "self other".to_string())
         };
         if arms.len() >= 2
@@ -4358,7 +4354,12 @@ pub fn condition_quad(
         let unwrapped = rest.trim().trim_start_matches('(').trim_end_matches(')');
         let arms: Vec<&str> = unwrapped
             .split("||")
-            .map(|part| part.trim().trim_start_matches('(').trim_end_matches(')').trim())
+            .map(|part| {
+                part.trim()
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .trim()
+            })
             .collect();
         let haystack_of = |arm: &str| -> Option<String> {
             let at = arm.find(".contains(")?;
@@ -4367,7 +4368,9 @@ pub fn condition_quad(
         };
         if arms.len() >= 2
             && let Some(first) = haystack_of(arms[0])
-            && arms[1..].iter().all(|arm| haystack_of(arm).as_deref() == Some(first.as_str()))
+            && arms[1..]
+                .iter()
+                .all(|arm| haystack_of(arm).as_deref() == Some(first.as_str()))
         {
             return Some(ConditionQuad {
                 subject: first,
@@ -4499,9 +4502,9 @@ pub fn condition_quad(
         };
         if calls.len() >= 2
             && let Some((_, first_arg)) = call_shape(calls[0])
-            && calls[1..].iter().all(|call| {
-                call_shape(call).is_some_and(|(_, arg)| arg == first_arg)
-            })
+            && calls[1..]
+                .iter()
+                .all(|call| call_shape(call).is_some_and(|(_, arg)| arg == first_arg))
         {
             return Some(ConditionQuad {
                 subject: first_arg,
@@ -4599,23 +4602,13 @@ pub fn condition_quad(
         }
         let subject = tokens[..at]
             .iter()
-            .filter(|token| {
-                !matches!(
-                    token.to_ascii_lowercase().as_str(),
-                    "the" | "a" | "an"
-                )
-            })
+            .filter(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"))
             .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" ");
         let object = tokens[idx..]
             .iter()
-            .filter(|token| {
-                !matches!(
-                    token.to_ascii_lowercase().as_str(),
-                    "the" | "a" | "an"
-                )
-            })
+            .filter(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"))
             .map(|token| token.trim_matches('`'))
             .collect::<Vec<_>>()
             .join(" ");
@@ -4665,12 +4658,9 @@ pub fn condition_quad(
         is_verb_form(&bare, is_verb)
     });
     let has_noun_before_head = subject_tokens.len() > 1
-        && subject_tokens[..subject_tokens.len() - 1].iter().any(|token| {
-            !matches!(
-                token.to_ascii_lowercase().as_str(),
-                "the" | "a" | "an"
-            )
-        });
+        && subject_tokens[..subject_tokens.len() - 1]
+            .iter()
+            .any(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"));
     if head_is_verb && !has_noun_before_head && subject_tokens.len() > 1 {
         return None;
     }
@@ -4707,12 +4697,7 @@ pub fn condition_quad(
     }
     let subject = subject_tokens
         .iter()
-        .filter(|token| {
-            !matches!(
-                token.to_ascii_lowercase().as_str(),
-                "the" | "a" | "an"
-            )
-        })
+        .filter(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"))
         .map(|token| token.trim_matches('`'))
         .collect::<Vec<_>>()
         .join(" ");
@@ -4720,16 +4705,11 @@ pub fn condition_quad(
         return None;
     }
     let object = tokens[idx..]
-            .iter()
-            .filter(|token| {
-                !matches!(
-                    token.to_ascii_lowercase().as_str(),
-                    "the" | "a" | "an"
-                )
-            })
-            .map(|token| token.trim_matches('`'))
-            .collect::<Vec<_>>()
-            .join(" ");
+        .iter()
+        .filter(|token| !matches!(token.to_ascii_lowercase().as_str(), "the" | "a" | "an"))
+        .map(|token| token.trim_matches('`'))
+        .collect::<Vec<_>>()
+        .join(" ");
     if object.is_empty() {
         return None;
     }
@@ -4833,9 +4813,14 @@ pub fn extract_guard_sentence(
     let (condition_raw, main_raw) = if let Some(cue_len) = leading {
         let rest = &body[cue_len..];
         // The condition ends at the first comma outside a fence.
-        let comma_rel = rest.match_indices(", ").find(|(rel, _)| !in_fence(cue_len + rel))?;
+        let comma_rel = rest
+            .match_indices(", ")
+            .find(|(rel, _)| !in_fence(cue_len + rel))?;
         let comma = comma_rel.0;
-        (rest[..comma].trim().to_string(), rest[comma + 2..].trim().to_string())
+        (
+            rest[..comma].trim().to_string(),
+            rest[comma + 2..].trim().to_string(),
+        )
     } else {
         let (at, len) = *trailing.first()?;
         // The trailing condition governs the clause it trails, not
@@ -4898,8 +4883,7 @@ pub fn extract_guard_sentence(
                     Some(segment) if !segment.is_empty() => segment.to_string(),
                     Some(_) => tail.to_string(),
                     None => {
-                        let main =
-                            format!("{main}{}", cond_full[rel..rel + sep_len].trim_end());
+                        let main = format!("{main}{}", cond_full[rel..rel + sep_len].trim_end());
                         if tail.is_empty() {
                             main.trim_end().to_string()
                         } else {
@@ -11307,11 +11291,9 @@ mod guard_extraction_value_tests {
     #[test]
     fn a_parenthesized_returns_value_trims_its_punctuation() {
         let is_verb = |word: &str| matches!(word, "refuses" | "returns" | "is");
-        let ext = extract_guard_sentence(
-            "Refuses (returns `None`) when `cue_count != 1`.",
-            &is_verb,
-        )
-        .expect("extracted");
+        let ext =
+            extract_guard_sentence("Refuses (returns `None`) when `cue_count != 1`.", &is_verb)
+                .expect("extracted");
         assert_eq!(ext.value.as_deref(), Some("None"));
         // A call-shaped value keeps its own parentheses: only the token's
         // trailing sentence punctuation comes off.
@@ -11322,7 +11304,10 @@ mod guard_extraction_value_tests {
     #[test]
     fn the_main_trims_to_the_clause_the_condition_governs() {
         let is_verb = |word: &str| {
-            matches!(word, "run" | "provided" | "occur" | "must" | "replace" | "lands")
+            matches!(
+                word,
+                "run" | "provided" | "occur" | "must" | "replace" | "lands"
+            )
         };
         // The cue leads its clause after `;`: the governing main is the
         // clause after the condition, not the unconditional head clause.
@@ -11349,8 +11334,11 @@ mod guard_extraction_value_tests {
         let is_verb = |word: &str| matches!(word, "join" | "hold" | "returns" | "is");
         // Necessary condition read as a guard would invert the claim.
         assert!(
-            extract_guard_sentence("The two terms join only when the obligations hold.", &is_verb)
-                .is_none()
+            extract_guard_sentence(
+                "The two terms join only when the obligations hold.",
+                &is_verb
+            )
+            .is_none()
         );
         // A returns-main's `only when` names the branch guard itself.
         let ext = extract_guard_sentence(
@@ -11461,7 +11449,7 @@ mod finite_clause_quad_tests {
 
 #[cfg(test)]
 mod key_tests {
-    use super::{Effect, Spec, Span, condition_key};
+    use super::{Effect, Span, Spec, condition_key};
 
     fn effect() -> Effect {
         Effect {

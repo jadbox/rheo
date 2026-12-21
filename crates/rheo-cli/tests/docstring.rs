@@ -113,7 +113,10 @@ def parse(text):
     let path = fixture("contract", body);
     let (stdout, _stderr, _code) = audit(&path, Some(&lexicon));
     assert!(stdout.contains("parse · line 2"), "{stdout}");
-    assert!(!stdout.contains(&format!("claim {}", path.display())), "{stdout}");
+    assert!(
+        !stdout.contains(&format!("claim {}", path.display())),
+        "{stdout}"
+    );
     assert!(!stdout.contains("Raises:"), "{stdout}");
     assert!(
         stdout.contains("refused: `parse` docstring at line 2 carries no claim"),

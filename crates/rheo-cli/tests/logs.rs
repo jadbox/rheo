@@ -61,7 +61,11 @@ fn cli_trace_logs_full_args_and_output_sample_and_logs_tail_filters() {
         .find(|row| row["surface"] == "cli" && row["method"] == "version")
         .unwrap_or_else(|| panic!("missing cli trace: {rows:?}"));
     assert_eq!(row["params"], serde_json::json!(["version"]));
-    assert!(row["output_sample"].as_str().is_some_and(|s| s.contains("rheo")));
+    assert!(
+        row["output_sample"]
+            .as_str()
+            .is_some_and(|s| s.contains("rheo"))
+    );
     assert!(
         row["output_sample"]
             .as_str()
@@ -75,10 +79,7 @@ fn cli_trace_logs_full_args_and_output_sample_and_logs_tail_filters() {
         row["output_chars"].as_u64().expect("output chars")
     );
 
-    let tailed = run(
-        &["logs", "tail", "version"],
-        &[("RHEO_TRACE_LOG", &trace)],
-    );
+    let tailed = run(&["logs", "tail", "version"], &[("RHEO_TRACE_LOG", &trace)]);
     assert!(tailed.status.success());
     let text = String::from_utf8_lossy(&tailed.stdout);
     assert!(text.contains("\"method\":\"version\""), "{text}");

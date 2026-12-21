@@ -48,12 +48,13 @@ fn natural_prose_pairs() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -78,16 +79,11 @@ fn natural_prose_pairs() {
 /// condition and the body predicate state the *same proposition*, allowing
 /// paraphrase; `false` when they are genuinely different propositions.
 const EQUIVALENT: [bool; 60] = [
-false, false, true, false, false, false,
-false, false, false, true, false, false,
-true, true, false, false, false, false,
-false, false, false, false, false, false,
-false, false, true, true, false, true,
-false, false, true, false, false, true,
-false, false, false, false, true, false,
-false, true, true, false, false, true,
-false, false, true, false, true, true,
-false, true, false, false, false, false,
+    false, false, true, false, false, false, false, false, false, true, false, false, true, true,
+    false, false, false, false, false, false, false, false, false, false, false, false, true, true,
+    false, true, false, false, true, false, false, true, false, false, false, false, true, false,
+    false, true, true, false, false, true, false, false, true, false, true, true, false, true,
+    false, false, false, false,
 ];
 
 #[test]
@@ -125,12 +121,13 @@ fn comparator_against_the_labels() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -163,10 +160,13 @@ fn comparator_against_the_labels() {
 /// normalisation, requiring at least one *specific* shared lemma (a lemma
 /// that is not a document/type stopword) and a coverage ratio of at least
 /// one third. Nothing is wired; the labels decide.
-fn content_lemmas(text: &str, wordnet: &rheo_read::wordnet::WordNet) -> std::collections::BTreeSet<String> {
+fn content_lemmas(
+    text: &str,
+    wordnet: &rheo_read::wordnet::WordNet,
+) -> std::collections::BTreeSet<String> {
     const STOP: [&str; 18] = [
-        "the", "and", "for", "with", "that", "this", "from", "when", "then", "into", "than",
-        "its", "his", "her", "are", "was", "were", "has",
+        "the", "and", "for", "with", "that", "this", "from", "when", "then", "into", "than", "its",
+        "his", "her", "are", "was", "were", "has",
     ];
     text.to_ascii_lowercase()
         .split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -182,11 +182,7 @@ fn content_lemmas(text: &str, wordnet: &rheo_read::wordnet::WordNet) -> std::col
         .collect()
 }
 
-fn paraphrase_agrees(
-    condition: &str,
-    body: &str,
-    wordnet: &rheo_read::wordnet::WordNet,
-) -> bool {
+fn paraphrase_agrees(condition: &str, body: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
     // A negation on one side and not the other is a different proposition.
     let negated = |text: &str| {
         text.split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -302,7 +298,11 @@ fn caller_guard(file: &std::path::Path, line: usize, name: &str) -> Option<Strin
     Some(guard.to_string())
 }
 
-fn structural_grounded(condition: &str, roles: &str, wordnet: &rheo_read::wordnet::WordNet) -> bool {
+fn structural_grounded(
+    condition: &str,
+    roles: &str,
+    wordnet: &rheo_read::wordnet::WordNet,
+) -> bool {
     if roles.is_empty() {
         return false;
     }
@@ -368,12 +368,13 @@ fn compounding_laws_against_the_labels() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -388,8 +389,7 @@ fn compounding_laws_against_the_labels() {
             for caller in node.callers.iter().take(4) {
                 if let Some((cfile, cline)) = caller.cite.rsplit_once(':')
                     && let Ok(cline) = cline.parse::<usize>()
-                    && let Some(guard) =
-                        caller_guard(Path::new(cfile), cline, &located.name)
+                    && let Some(guard) = caller_guard(Path::new(cfile), cline, &located.name)
                 {
                     caller_lines.push(guard);
                 }
@@ -437,8 +437,16 @@ fn compounding_laws_against_the_labels() {
         }
         index += 1;
     }
-    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
-    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    let precision = if tp + fp == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fp) as f64
+    };
+    let recall = if tp + fn_ == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fn_) as f64
+    };
     eprintln!(
         "COMPOUND pairs={index} equivalent={} own_grounded={own_grounded} flow_grounded={flow_grounded} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutants neg={neg_dead} swap={swap_dead} caller={caller_swap_dead} of {mutant_total}",
         EQUIVALENT.iter().filter(|value| **value).count(),
@@ -477,12 +485,13 @@ fn compounding_laws_against_the_labels() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -521,7 +530,8 @@ fn compounding_laws_against_the_labels() {
             .iter()
             .map(|symbol| &*Box::leak(symbol.clone().into_boxed_str()))
             .collect();
-        pack.entries.push((&*Box::leak(term.clone().into_boxed_str()), leaked));
+        pack.entries
+            .push((&*Box::leak(term.clone().into_boxed_str()), leaked));
     }
     let (mut index, mut tp, mut fp, mut fn_, mut tn) = (0usize, 0usize, 0usize, 0usize, 0usize);
     for (offset, (condition, text, name)) in pairs.iter().enumerate().skip(30) {
@@ -578,12 +588,13 @@ fn compounding_laws_against_the_labels() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -624,14 +635,24 @@ fn compounding_laws_against_the_labels() {
                 .collect::<Vec<_>>()
                 .join(" ");
             let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
-            mutants_dead += (rheo_reason::clause::binding_lines_with(&negated, &lines, &pack).is_empty()) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines_with(&negated, &lines, &pack)
+                .is_empty()) as usize;
             let swapped = rheo_reason::clause::from_condition(&stripped);
-            mutants_dead += (rheo_reason::clause::binding_lines_with(&swapped, &lines, &pack).is_empty()) as usize;
+            mutants_dead += (rheo_reason::clause::binding_lines_with(&swapped, &lines, &pack)
+                .is_empty()) as usize;
         }
         index += 1;
     }
-    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
-    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    let precision = if tp + fp == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fp) as f64
+    };
+    let recall = if tp + fn_ == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fn_) as f64
+    };
     eprintln!(
         "BIND mapped={mapped} mapped_equivalent={mapped_equivalent} pairs={index} equivalent={} agrees={} tp={tp} fp={fp} fn={fn_} tn={tn} precision={precision:.2} recall={recall:.2} mutant_slots={} mutants_dead={mutants_dead}",
         EQUIVALENT.iter().filter(|value| **value).count(),
@@ -682,12 +703,13 @@ fn heldout_pack_gate() {
             continue;
         };
         let flat = located.doc.replace('\n', " ");
-        let Some(condition) = rheo_reason::spec::spec_sentences(&flat)
-            .iter()
-            .find_map(|sentence| {
-                rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
-                    .map(|ext| ext.condition)
-            })
+        let Some(condition) =
+            rheo_reason::spec::spec_sentences(&flat)
+                .iter()
+                .find_map(|sentence| {
+                    rheo_reason::adapter::extract_guard_sentence(sentence, &is_verb)
+                        .map(|ext| ext.condition)
+                })
         else {
             continue;
         };
@@ -709,7 +731,8 @@ fn heldout_pack_gate() {
         if grounded {
             mutant_total += 2;
             let negated = rheo_reason::clause::from_condition(&format!("not {condition}"));
-            mutant_dead += (!rheo_reason::clause::grounded_by_any(&negated, &lines, &pack)) as usize;
+            mutant_dead +=
+                (!rheo_reason::clause::grounded_by_any(&negated, &lines, &pack)) as usize;
             let stripped: String = condition
                 .split_whitespace()
                 .map(|word| if word.len() >= 4 { "zzz" } else { word })
@@ -722,8 +745,16 @@ fn heldout_pack_gate() {
             )) as usize;
         }
     }
-    let precision = if tp + fp == 0 { 0.0 } else { tp as f64 / (tp + fp) as f64 };
-    let recall = if tp + fn_ == 0 { 0.0 } else { tp as f64 / (tp + fn_) as f64 };
+    let precision = if tp + fp == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fp) as f64
+    };
+    let recall = if tp + fn_ == 0 {
+        0.0
+    } else {
+        tp as f64 / (tp + fn_) as f64
+    };
     eprintln!(
         "HELDOUT pairs={index} tp={tp} fp={fp} fn={fn_} precision={precision:.2} recall={recall:.2} mutants={mutant_dead}/{mutant_total}"
     );

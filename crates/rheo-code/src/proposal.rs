@@ -154,9 +154,7 @@ impl Change {
             .map(|file| {
                 (
                     file.path.clone(),
-                    file.before
-                        .as_deref()
-                        .map(rheo_effect::document_hash),
+                    file.before.as_deref().map(rheo_effect::document_hash),
                 )
             })
             .collect();
@@ -322,7 +320,10 @@ impl ChangeSet {
                         if full.exists() {
                             return Err(Refusal::new(
                                 "exists",
-                                format!("{} exists; a generation must not overwrite it", path.display()),
+                                format!(
+                                    "{} exists; a generation must not overwrite it",
+                                    path.display()
+                                ),
                             ));
                         }
                     }
@@ -365,7 +366,10 @@ impl ChangeSet {
             if change.files.is_empty() {
                 return Err(Refusal::new(
                     "no_edits",
-                    format!("{} has no file edit; it is a review, not a write", change.id),
+                    format!(
+                        "{} has no file edit; it is a review, not a write",
+                        change.id
+                    ),
                 ));
             }
             let mut originals: Vec<(PathBuf, Option<String>)> = Vec::new();
@@ -396,7 +400,10 @@ impl ChangeSet {
                     return Err(if file.before.is_none() {
                         Refusal::new(
                             "exists",
-                            format!("{} exists; a generation must not overwrite it", path.display()),
+                            format!(
+                                "{} exists; a generation must not overwrite it",
+                                path.display()
+                            ),
                         )
                     } else {
                         Refusal::new(
@@ -424,8 +431,9 @@ impl ChangeSet {
                             Refusal::new("write", format!("{}: {error}", path.display()))
                         })
                     }
-                    None => std::fs::remove_file(&path)
-                        .map_err(|error| Refusal::new("remove", format!("{}: {error}", path.display()))),
+                    None => std::fs::remove_file(&path).map_err(|error| {
+                        Refusal::new("remove", format!("{}: {error}", path.display()))
+                    }),
                 };
                 if let Err(refusal) = written {
                     restore(&originals)?;
@@ -538,33 +546,22 @@ mod tests {
         let selected = set.select(&accept).expect("select");
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].kind, Kind::Generate);
-        let error = set
-            .select(&Accept::One(vec![4]))
-            .expect_err("out of range");
+        let error = set.select(&Accept::One(vec![4])).expect_err("out of range");
         assert_eq!(error.code, "accept");
     }
 
     #[test]
     fn accept_all_and_and_save_accept_every_change() {
-        let set = ChangeSet::new(vec![
-            change(Kind::Update, 1, 2),
-            change(Kind::Delete, 3, 4),
-        ]);
+        let set = ChangeSet::new(vec![change(Kind::Update, 1, 2), change(Kind::Delete, 3, 4)]);
         assert_eq!(Accept::parse("accept all", &[]), Accept::All);
         assert_eq!(Accept::parse("do it and save", &[]), Accept::All);
-        assert_eq!(
-            Accept::parse("do it", &["--yes".to_string()]),
-            Accept::All
-        );
+        assert_eq!(Accept::parse("do it", &["--yes".to_string()]), Accept::All);
         assert_eq!(set.select(&Accept::All).expect("select").len(), 2);
     }
 
     #[test]
     fn a_stale_hash_a_present_generation_and_a_refused_oracle_refuse() {
-        let root = std::env::temp_dir().join(format!(
-            "rheo-proposal-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("rheo-proposal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).expect("src");
         std::fs::write(root.join("src/lib.rs"), "changed\n").expect("file");
@@ -573,7 +570,9 @@ mod tests {
         stale.before_hashes = BTreeMap::from([(PathBuf::from("src/lib.rs"), Some(0))]);
         let set = ChangeSet::new(vec![stale]);
         assert_eq!(
-            set.certify(&root, &Accept::All, |_| Ok(())).unwrap_err().code,
+            set.certify(&root, &Accept::All, |_| Ok(()))
+                .unwrap_err()
+                .code,
             "stale"
         );
 
@@ -581,18 +580,23 @@ mod tests {
         generate.before_hashes = BTreeMap::from([(PathBuf::from("src/lib.rs"), None)]);
         let set = ChangeSet::new(vec![generate]);
         assert_eq!(
-            set.certify(&root, &Accept::All, |_| Ok(())).unwrap_err().code,
+            set.certify(&root, &Accept::All, |_| Ok(()))
+                .unwrap_err()
+                .code,
             "exists"
         );
 
         let mut refused = change(Kind::Update, 1, 2);
-        refused.before_hashes = BTreeMap::from([(PathBuf::from("src/lib.rs"), Some(
-            rheo_effect::document_hash("changed\n"),
-        ))]);
+        refused.before_hashes = BTreeMap::from([(
+            PathBuf::from("src/lib.rs"),
+            Some(rheo_effect::document_hash("changed\n")),
+        )]);
         refused.oracle = Oracle::Refused("no covering test".to_string());
         let set = ChangeSet::new(vec![refused]);
         assert_eq!(
-            set.certify(&root, &Accept::All, |_| Ok(())).unwrap_err().code,
+            set.certify(&root, &Accept::All, |_| Ok(()))
+                .unwrap_err()
+                .code,
             "oracle"
         );
 
@@ -604,7 +608,10 @@ mod tests {
         let set = ChangeSet::new(vec![change(Kind::Update, 1, 2)]);
         let rendered = set.render();
         assert!(rendered.contains("change 1: update"), "{rendered}");
-        assert!(rendered.contains("spec: docs/whitepaper.md:1"), "{rendered}");
+        assert!(
+            rendered.contains("spec: docs/whitepaper.md:1"),
+            "{rendered}"
+        );
         assert!(rendered.contains("code: src/lib.rs:2"), "{rendered}");
         assert!(rendered.contains("diff:"), "{rendered}");
         assert!(rendered.contains("--- a/src/lib.rs"), "{rendered}");
@@ -619,21 +626,13 @@ mod apply_tests {
     use std::fs;
 
     fn root(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-apply-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("rheo-apply-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("root");
         dir
     }
 
-    fn plan(
-        kind: Kind,
-        path: &str,
-        before: Option<&str>,
-        after: Option<&str>,
-    ) -> Change {
+    fn plan(kind: Kind, path: &str, before: Option<&str>, after: Option<&str>) -> Change {
         Change::new(
             kind,
             Citation::new("docs/whitepaper.md", 1, "law"),
@@ -654,12 +653,7 @@ mod apply_tests {
     fn apply_writes_and_keeps_on_success() {
         let root = root("success");
         fs::write(root.join("a.txt"), "old").unwrap();
-        let set = ChangeSet::new(vec![plan(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         let applied = set
             .apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
             .expect("apply");
@@ -673,12 +667,7 @@ mod apply_tests {
     fn a_failed_oracle_restores_the_original() {
         let root = root("revert");
         fs::write(root.join("a.txt"), "old").unwrap();
-        let set = ChangeSet::new(vec![plan(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         let error = set
             .apply(&root, &Accept::All, &BTreeSet::new(), |_| {
                 Err("the covering test failed".to_string())
@@ -701,12 +690,7 @@ mod apply_tests {
             plan(Kind::Update, "c.txt", Some("old"), Some("new")),
         ]);
         let applied = set
-            .apply(
-                &root,
-                &Accept::One(vec![3]),
-                &BTreeSet::new(),
-                |_| Ok(()),
-            )
+            .apply(&root, &Accept::One(vec![3]), &BTreeSet::new(), |_| Ok(()))
             .expect("apply");
         assert_eq!(applied.changes.len(), 1);
         assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "old");
@@ -719,12 +703,7 @@ mod apply_tests {
     fn preview_a_refused_oracle_and_no_edits_refuse_without_writing() {
         let root = root("refuse");
         fs::write(root.join("a.txt"), "old").unwrap();
-        let set = ChangeSet::new(vec![plan(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         assert_eq!(
             set.apply(&root, &Accept::Preview, &BTreeSet::new(), |_| Ok(()))
                 .unwrap_err()
@@ -767,12 +746,7 @@ mod apply_tests {
     fn stale_existing_and_frozen_refuse_before_a_write() {
         let root = root("guards");
         fs::write(root.join("a.txt"), "changed").unwrap();
-        let set = ChangeSet::new(vec![plan(
-            Kind::Update,
-            "a.txt",
-            Some("old"),
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Update, "a.txt", Some("old"), Some("new"))]);
         assert_eq!(
             set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
                 .unwrap_err()
@@ -780,12 +754,7 @@ mod apply_tests {
             "stale"
         );
 
-        let set = ChangeSet::new(vec![plan(
-            Kind::Generate,
-            "a.txt",
-            None,
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Generate, "a.txt", None, Some("new"))]);
         assert_eq!(
             set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
                 .unwrap_err()
@@ -813,21 +782,11 @@ mod apply_tests {
     #[test]
     fn a_generation_creates_a_file_and_a_delete_removes_it() {
         let root = root("create");
-        let set = ChangeSet::new(vec![plan(
-            Kind::Generate,
-            "new.txt",
-            None,
-            Some("new"),
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Generate, "new.txt", None, Some("new"))]);
         set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
             .expect("generate");
         assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "new");
-        let set = ChangeSet::new(vec![plan(
-            Kind::Delete,
-            "new.txt",
-            Some("new"),
-            None,
-        )]);
+        let set = ChangeSet::new(vec![plan(Kind::Delete, "new.txt", Some("new"), None)]);
         set.apply(&root, &Accept::All, &BTreeSet::new(), |_| Ok(()))
             .expect("delete");
         assert!(!root.join("new.txt").exists());

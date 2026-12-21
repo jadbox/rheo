@@ -19,7 +19,11 @@ fn a_go_flag_is_an_implementation() {
     let surface = rheo_host::surface::surface(&dir);
     assert_eq!(surface.flags_documented, 3);
     assert_eq!(surface.flags_implemented, 3);
-    assert!(surface.flags_missing.is_empty(), "{:?}", surface.flags_missing);
+    assert!(
+        surface.flags_missing.is_empty(),
+        "{:?}",
+        surface.flags_missing
+    );
     assert_eq!(surface.flags_hidden, vec!["--debug".to_string()]);
     let _ = std::fs::remove_dir_all(&dir);
 }

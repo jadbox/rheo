@@ -28,7 +28,9 @@ pub fn plan_for_program(
     match matched.form.name {
         "maze" | "collect" => maze_plan(plan, &matched, binary, request),
         "game_loop" => game_loop_plan(plan, &matched, binary, request),
-        other => Err(format!("test planner gap: no scenario rule for form `{other}`")),
+        other => Err(format!(
+            "test planner gap: no scenario rule for form `{other}`"
+        )),
     }
 }
 
@@ -84,7 +86,10 @@ fn learned_citations(plan: &ProgramPlan) -> Vec<Citation> {
         .iter()
         .map(|contribution| {
             Citation::new(
-                format!("<learned-form:{}:{}>", contribution.scheme, contribution.form),
+                format!(
+                    "<learned-form:{}:{}>",
+                    contribution.scheme, contribution.form
+                ),
                 1,
                 format!(
                     "learned form {} from {}",
@@ -406,11 +411,7 @@ fn maze_plan(
             )],
         ));
     }
-    if let Some(portal_row) = plan
-        .spatial
-        .as_ref()
-        .and_then(|spatial| spatial.portal_row)
-    {
+    if let Some(portal_row) = plan.spatial.as_ref().and_then(|spatial| spatial.portal_row) {
         cases.push(TestCase::new(
             "portal-wrap-across-edge",
             "moving off the portal row wraps to the opposite edge",
@@ -436,7 +437,10 @@ fn maze_plan(
             vec![Step::new(
                 process_env(
                     None,
-                    &[("RHEO_FIXTURE", "adversaries=none,collectibles=actor,sparse=none")],
+                    &[(
+                        "RHEO_FIXTURE",
+                        "adversaries=none,collectibles=actor,sparse=none",
+                    )],
                 ),
                 vec![
                     Assertion::ExitCode(0),
@@ -502,42 +506,64 @@ mod tests {
 
     #[test]
     fn maze_plan_comes_from_core_forms_not_template_or_pacman_names() {
-        let program = plan_program(
-            "a 28x31 pacman maze with pellets, ghosts, score, arrow keys",
-        )
-        .expect("program plan");
+        let program = plan_program("a 28x31 pacman maze with pellets, ghosts, score, arrow keys")
+            .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
         assert_eq!(plan.form.as_deref(), Some("maze"));
         assert_eq!(plan.cases.len(), 4, "{plan:?}");
         assert_eq!(plan.cases[0].id, "maze-render-state");
         assert_eq!(plan.cases[1].id, "arrow-right-moves-player");
-        for id in [
-            "adversary-contact-ends-game",
-            "collectible-exhaustion-wins",
-        ] {
-            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+        for id in ["adversary-contact-ends-game", "collectible-exhaustion-wins"] {
+            assert!(
+                plan.cases.iter().any(|case| case.id == id),
+                "missing {id}: {plan:?}"
+            );
         }
         assert!(plan.acceptance[0].sentence.contains("every board cell"));
-        assert!(plan.acceptance[1].sentence.contains("contact removes the collectible"));
+        assert!(
+            plan.acceptance[1]
+                .sentence
+                .contains("contact removes the collectible")
+        );
         let json = plan.to_json();
         let assertions = &json["cases"][1]["steps"][0]["expect"];
-        assert!(assertions.as_array().is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"actor\":[15,29]")), "{json}");
-        assert!(assertions.as_array().is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"score\":10")), "{json}");
-        assert!(!json.to_string().contains("255;220;0"), "planner must not hardcode Pac-Man colors: {json}");
+        assert!(
+            assertions
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"actor\":[15,29]")),
+            "{json}"
+        );
+        assert!(
+            assertions
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["text"] == "\"score\":10")),
+            "{json}"
+        );
+        assert!(
+            !json.to_string().contains("255;220;0"),
+            "planner must not hardcode Pac-Man colors: {json}"
+        );
     }
 
     #[test]
     fn both_declared_input_families_are_planned_and_unknown_family_refuses() {
-        let program = plan_program(
-            "a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd",
-        )
-        .expect("program plan");
+        let program =
+            plan_program("a 28x31 pacman maze with pellets, ghosts, score, arrow keys and wasd")
+                .expect("program plan");
         let plan = plan_for_program(&program, "pacman", "request").expect("test plan");
         assert_eq!(plan.cases.len(), 5, "{plan:?}");
-        assert!(plan.cases.iter().any(|case| case.id == "arrow-right-moves-player"));
-        assert!(plan.cases.iter().any(|case| case.id == "wasd-right-moves-player"));
+        assert!(
+            plan.cases
+                .iter()
+                .any(|case| case.id == "arrow-right-moves-player")
+        );
+        assert!(
+            plan.cases
+                .iter()
+                .any(|case| case.id == "wasd-right-moves-player")
+        );
 
-        let program = plan_program("a 20x20 maze with ghosts, pellets, score, hjkl") .expect("plan");
+        let program = plan_program("a 20x20 maze with ghosts, pellets, score, hjkl").expect("plan");
         let error = plan_for_program(&program, "maze", "request").expect_err("no input rule");
         assert!(error.contains("no input generator"), "{error}");
     }
@@ -559,9 +585,17 @@ mod tests {
             "portal-wrap-across-edge",
             "collectible-exhaustion-wins",
         ] {
-            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+            assert!(
+                plan.cases.iter().any(|case| case.id == id),
+                "missing {id}: {plan:?}"
+            );
         }
-        assert!(!plan.cases.iter().any(|case| case.id == "adversary-contact-ends-game"));
+        assert!(
+            !plan
+                .cases
+                .iter()
+                .any(|case| case.id == "adversary-contact-ends-game")
+        );
     }
 
     #[test]
@@ -577,17 +611,19 @@ mod tests {
             "arrow-right-moves-player",
             "collectible-exhaustion-wins",
         ] {
-            assert!(plan.cases.iter().any(|case| case.id == id), "missing {id}: {plan:?}");
+            assert!(
+                plan.cases.iter().any(|case| case.id == id),
+                "missing {id}: {plan:?}"
+            );
         }
         assert!(!plan.cases.iter().any(|case| case.id.contains("adversary")));
     }
 
     #[test]
     fn a_non_maze_loop_gets_the_parent_game_loop_form_plan() {
-        let program = plan_program(
-            "a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls",
-        )
-        .expect("plan");
+        let program =
+            plan_program("a 30x15 snake that wraps, eats food, grows, keeps score, wasd controls")
+                .expect("plan");
         let plan = plan_for_program(&program, "snake", "request").expect("loop plan");
         assert_eq!(plan.form.as_deref(), Some("game_loop"));
         assert_eq!(plan.cases.len(), 1);
@@ -595,7 +631,9 @@ mod tests {
         let expect = &plan.cases[0].steps[0].expect;
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"score\":0")));
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\"over\":false")));
-        assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "trace {")));
+        assert!(expect.iter().any(
+            |assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "trace {")
+        ));
     }
 
     #[test]
@@ -604,21 +642,43 @@ mod tests {
             "a 28x31 maze with power pellets, ghosts, lives, release waves, score, arrows and tunnels",
         )
         .expect("program plan");
-        assert_eq!(program.spatial.as_ref().map(|spatial| spatial.form), Some("portal_maze"));
+        assert_eq!(
+            program.spatial.as_ref().map(|spatial| spatial.form),
+            Some("portal_maze")
+        );
         let plan = plan_for_program(&program, "maze", "request").expect("plan");
-        assert!(plan.acceptance.iter().any(|citation| {
-            citation.file.display().to_string().contains("spatial-form:portal_maze")
-                && citation.sentence.contains("portal cells wrap")
-        }), "{:?}", plan.acceptance);
-        assert!(plan.acceptance.iter().any(|citation| {
-            citation.file.display().to_string().contains("kinetic-form:")
-                && citation.sentence.contains("contact effect depends")
-        }), "{:?}", plan.acceptance);
+        assert!(
+            plan.acceptance.iter().any(|citation| {
+                citation
+                    .file
+                    .display()
+                    .to_string()
+                    .contains("spatial-form:portal_maze")
+                    && citation.sentence.contains("portal cells wrap")
+            }),
+            "{:?}",
+            plan.acceptance
+        );
+        assert!(
+            plan.acceptance.iter().any(|citation| {
+                citation
+                    .file
+                    .display()
+                    .to_string()
+                    .contains("kinetic-form:")
+                    && citation.sentence.contains("contact effect depends")
+            }),
+            "{:?}",
+            plan.acceptance
+        );
         let declared = plan_program(
             "a 6x4 maze with ghosts, pellets, score, arrows level: ######|#@...#|#.#.E#|######",
         )
         .expect("declared");
-        assert_eq!(declared.spatial.as_ref().map(|spatial| spatial.form), Some("declared_level"));
+        assert_eq!(
+            declared.spatial.as_ref().map(|spatial| spatial.form),
+            Some("declared_level")
+        );
         assert_eq!(declared.start, (1, 1));
     }
 
@@ -631,7 +691,11 @@ mod tests {
                 scheme: "construction".to_string(),
                 name: "generalized_loop".to_string(),
                 constraints: vec!["phases_sequential".to_string()],
-                slots: vec!["state".to_string(), "input".to_string(), "render".to_string()],
+                slots: vec![
+                    "state".to_string(),
+                    "input".to_string(),
+                    "render".to_string(),
+                ],
                 phases: vec![],
                 tokens: vec![],
                 expression: String::new(),
@@ -646,10 +710,18 @@ mod tests {
         )
         .expect("plan");
         let plan = plan_for_program(&program, "maze", "request").expect("test plan");
-        assert!(plan.acceptance.iter().any(|citation| {
-            citation.file.display().to_string().contains("learned-form:construction:generalized_loop")
-                && citation.sentence.contains("library:books/rust_book.pdf")
-        }), "{:?}", plan.acceptance);
+        assert!(
+            plan.acceptance.iter().any(|citation| {
+                citation
+                    .file
+                    .display()
+                    .to_string()
+                    .contains("learned-form:construction:generalized_loop")
+                    && citation.sentence.contains("library:books/rust_book.pdf")
+            }),
+            "{:?}",
+            plan.acceptance
+        );
         assert!(
             plan.learned_laws
                 .as_ref()
@@ -739,7 +811,16 @@ mod tests {
         assert_eq!(plan.form.as_deref(), Some("maze"));
         let expect = &plan.cases[0].steps[0].expect;
         assert!(expect.iter().any(|assertion| matches!(assertion, Assertion::FileExists(path) if path == ".rheo/frames/frame-000.svg")), "{expect:?}");
-        assert!(!expect.iter().any(|assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\x1b[H")), "{expect:?}");
-        assert!(plan.required_capabilities.iter().any(|capability| capability == "file"));
+        assert!(
+            !expect.iter().any(
+                |assertion| matches!(assertion, Assertion::StdoutContains(text) if text == "\x1b[H")
+            ),
+            "{expect:?}"
+        );
+        assert!(
+            plan.required_capabilities
+                .iter()
+                .any(|capability| capability == "file")
+        );
     }
 }

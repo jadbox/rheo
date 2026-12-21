@@ -103,10 +103,7 @@ impl Certificate {
 }
 
 /// Read the ordered cascade, build its truth table, optimize, emit `CoreIR`.
-pub fn synthesize_cascade(
-    root: &CoreIR,
-    options: Options,
-) -> Result<Certificate, CascadeError> {
+pub fn synthesize_cascade(root: &CoreIR, options: Options) -> Result<Certificate, CascadeError> {
     let cascade = read_cascade(root)?;
     if cascade.conditions.len() > MAX_CONDITIONS {
         return Err(CascadeError::TooWide(cascade.conditions.len()));
@@ -298,7 +295,11 @@ mod tests {
             certificate.core.key(),
             CoreIR::branch(CoreIR::var("c"), CoreIR::lit("Y"), CoreIR::lit("X")).key()
         );
-        assert!(certificate.receipt().contains("checks 14 -> 8"), "{}", certificate.receipt());
+        assert!(
+            certificate.receipt().contains("checks 14 -> 8"),
+            "{}",
+            certificate.receipt()
+        );
     }
 
     #[test]

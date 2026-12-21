@@ -653,10 +653,7 @@ impl Witness {
                 .get("after_timed_out")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            elapsed_ms: value
-                .get("elapsed_ms")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
+            elapsed_ms: value.get("elapsed_ms").and_then(Value::as_u64).unwrap_or(0),
             outcome: WitnessOutcome::from_label(
                 value
                     .get("outcome")

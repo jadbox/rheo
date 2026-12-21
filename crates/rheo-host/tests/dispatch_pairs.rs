@@ -86,9 +86,9 @@ fn dispatch_pairs() {
         repo.join("../dzoglang2d/crates"),
         repo.join("tmpagent"),
     ]
-        .into_iter()
-        .filter(|root| root.is_dir())
-        .collect();
+    .into_iter()
+    .filter(|root| root.is_dir())
+    .collect();
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
     let (mut with_arms, mut with_guard, mut composed, mut synthesized, mut readback) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
@@ -158,8 +158,10 @@ fn dispatch_pairs() {
             continue;
         };
         with_guard += 1;
-        let composed_sentence =
-            format!("`{}` returns `{then}` when `{guard}`; otherwise `{otherwise}`.", node.name);
+        let composed_sentence = format!(
+            "`{}` returns `{then}` when `{guard}`; otherwise `{otherwise}`.",
+            node.name
+        );
         let Ok(spec) = rheo_reason::spec::project_prose("composed", &composed_sentence) else {
             eprintln!("DISPATCH-PROJ {}: {composed_sentence}", node.name);
             continue;

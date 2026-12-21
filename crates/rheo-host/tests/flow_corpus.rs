@@ -8,7 +8,7 @@
 //! all six — a pair grounded only by flow is the point.
 
 use rheo_host::docdrift::{operation_graph, report};
-use rheo_reason::clause::{from_condition, grounded_by_any, TermPack};
+use rheo_reason::clause::{TermPack, from_condition, grounded_by_any};
 use std::collections::BTreeMap;
 
 #[test]
@@ -78,7 +78,13 @@ fn relational_grounding_uses_the_caller_that_states_the_condition() {
     eprintln!(
         "FLOW relational_grounded={relationally_grounded} own_grounded={own_grounded} flow_only={flow_only}"
     );
-    assert_eq!(relationally_grounded, 6, "every doc grounds through its caller");
-    assert_eq!(own_grounded, 0, "the body alone does not state the condition");
+    assert_eq!(
+        relationally_grounded, 6,
+        "every doc grounds through its caller"
+    );
+    assert_eq!(
+        own_grounded, 0,
+        "the body alone does not state the condition"
+    );
     assert_eq!(flow_only, 6, "the mass is exactly the flow");
 }

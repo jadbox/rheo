@@ -3,8 +3,8 @@
 
 use crate::canonical::fnv1a64;
 use crate::form_spec::{
-    Cardinality, FormBody, FormCatalog, FormMember, FormProvenance, FormScheme, FormSlot,
-    FormSpec, FormTier, Grounding, SlotKind, canonical,
+    Cardinality, FormBody, FormCatalog, FormMember, FormProvenance, FormScheme, FormSlot, FormSpec,
+    FormTier, Grounding, SlotKind, canonical,
 };
 use std::collections::BTreeMap;
 
@@ -58,7 +58,9 @@ pub fn parse_guide(source: &str, path: Option<&str>) -> Result<GuidePack, String
                 index += 1;
             }
             if !closed {
-                return Err(format!("guide: form `{id}` (line {open_line}) is not closed"));
+                return Err(format!(
+                    "guide: form `{id}` (line {open_line}) is not closed"
+                ));
             }
             forms.push(parse_form(&id, &body, path, &digest)?);
             index += 1;
@@ -130,10 +132,7 @@ fn parse_form(
                     }
                     let slot = parse_slot(id, item)?;
                     if slots.iter().any(|known| known.name == slot.name) {
-                        return Err(format!(
-                            "guide form `{id}`: duplicate slot `{}`",
-                            slot.name
-                        ));
+                        return Err(format!("guide form `{id}`: duplicate slot `{}`", slot.name));
                     }
                     slots.push(slot);
                 }
@@ -216,19 +215,16 @@ fn parse_form(
                             .chars()
                             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
                     {
-                        return Err(format!(
-                            "guide form `{id}`: style key `{key}` is invalid"
-                        ));
+                        return Err(format!("guide form `{id}`: style key `{key}` is invalid"));
                     }
                     if style_value.is_empty() {
-                        return Err(format!(
-                            "guide form `{id}`: style `{key}` is empty"
-                        ));
+                        return Err(format!("guide form `{id}`: style `{key}` is empty"));
                     }
-                    if styles.insert(key.to_string(), style_value.to_string()).is_some() {
-                        return Err(format!(
-                            "guide form `{id}`: duplicate style key `{key}`"
-                        ));
+                    if styles
+                        .insert(key.to_string(), style_value.to_string())
+                        .is_some()
+                    {
+                        return Err(format!("guide form `{id}`: duplicate style key `{key}`"));
                     }
                 }
             }
@@ -333,9 +329,9 @@ fn parse_form(
 }
 
 fn parse_slot(id: &str, item: &str) -> Result<FormSlot, String> {
-    let (name_part, kind_part) = item.split_once(':').ok_or_else(|| {
-        format!("guide form `{id}`: slot `{item}` needs `name: kind`")
-    })?;
+    let (name_part, kind_part) = item
+        .split_once(':')
+        .ok_or_else(|| format!("guide form `{id}`: slot `{item}` needs `name: kind`"))?;
     let name_part = name_part.trim();
     let kind_part = kind_part.trim();
     if name_part.is_empty() || kind_part.is_empty() {
@@ -446,17 +442,27 @@ renderer: paper_sections
         assert_eq!(pack.name, "Writing Shapes");
         assert_eq!(pack.license.as_deref(), Some("CC-BY-4.0"));
         assert_eq!(pack.forms.len(), 2);
-        let paragraph = pack.forms.iter().find(|form| form.id == "paragraph").expect("paragraph");
+        let paragraph = pack
+            .forms
+            .iter()
+            .find(|form| form.id == "paragraph")
+            .expect("paragraph");
         assert_eq!(paragraph.scheme, FormScheme::Composite);
         assert_eq!(paragraph.tier, FormTier::Observed);
-        assert_eq!(paragraph.slot("evidence").expect("evidence").kind, SlotKind::Evidence);
+        assert_eq!(
+            paragraph.slot("evidence").expect("evidence").kind,
+            SlotKind::Evidence
+        );
         assert_eq!(
             paragraph.slot("evidence").expect("evidence").cardinality,
             Cardinality::Many { min: 0, max: None }
         );
         assert!(paragraph.slot("evidence").expect("evidence").required);
         assert_eq!(
-            paragraph.slot("explanation").expect("explanation").cardinality,
+            paragraph
+                .slot("explanation")
+                .expect("explanation")
+                .cardinality,
             Cardinality::Optional
         );
         assert_eq!(
@@ -467,14 +473,24 @@ renderer: paper_sections
             paragraph.slot("evidence").expect("evidence").grounding,
             Grounding::SourceSpan
         );
-        assert_eq!(paragraph.order, vec![
-            ("claim".to_string(), "evidence".to_string()),
-            ("evidence".to_string(), "explanation".to_string())
-        ]);
+        assert_eq!(
+            paragraph.order,
+            vec![
+                ("claim".to_string(), "evidence".to_string()),
+                ("evidence".to_string(), "explanation".to_string())
+            ]
+        );
         assert!(paragraph.provenance.sources[0].starts_with("guide:"));
 
-        let paper = pack.forms.iter().find(|form| form.id == "paper").expect("paper");
-        assert_eq!(paper.defaults.get("body.paragraphs").map(String::as_str), Some("4"));
+        let paper = pack
+            .forms
+            .iter()
+            .find(|form| form.id == "paper")
+            .expect("paper");
+        assert_eq!(
+            paper.defaults.get("body.paragraphs").map(String::as_str),
+            Some("4")
+        );
         assert_eq!(paper.effects, vec!["paper_sections".to_string()]);
 
         let mut catalog = FormCatalog::from_context(&LearnedContext::default());
@@ -501,19 +517,43 @@ renderer: paper_sections
     #[test]
     fn malformed_guides_refuse_by_name() {
         let cases = [
-            ("```rheo-form x\nslots: claim: claim\n```\n```rheo-form x\nslots: thesis: claim\n```", "duplicate form id"),
-            ("```rheo-form x\nslots: claim claim\n```", "needs `name: kind`"),
-            ("```rheo-form x\nslots: claim: wobble\n```", "unknown kind `wobble`"),
-            ("```rheo-form x\nslots: claim: claim\nbogus: thing\n```", "unsupported field `bogus`"),
-            ("```rheo-form x\nslots: claim: claim\norder: claim -> missing\n```", "unknown slot `missing`"),
-            ("```rheo-form x\nslots: claim: claim\ngrounding: evidence => finding\n```", "unknown slot/kind `evidence`"),
-            ("```rheo-form x\nslots: claim: claim\ncardinality: body = 4\n```", "unknown slot `body`"),
+            (
+                "```rheo-form x\nslots: claim: claim\n```\n```rheo-form x\nslots: thesis: claim\n```",
+                "duplicate form id",
+            ),
+            (
+                "```rheo-form x\nslots: claim claim\n```",
+                "needs `name: kind`",
+            ),
+            (
+                "```rheo-form x\nslots: claim: wobble\n```",
+                "unknown kind `wobble`",
+            ),
+            (
+                "```rheo-form x\nslots: claim: claim\nbogus: thing\n```",
+                "unsupported field `bogus`",
+            ),
+            (
+                "```rheo-form x\nslots: claim: claim\norder: claim -> missing\n```",
+                "unknown slot `missing`",
+            ),
+            (
+                "```rheo-form x\nslots: claim: claim\ngrounding: evidence => finding\n```",
+                "unknown slot/kind `evidence`",
+            ),
+            (
+                "```rheo-form x\nslots: claim: claim\ncardinality: body = 4\n```",
+                "unknown slot `body`",
+            ),
             ("```rheo-form x\nslots: claim: claim\n", "not closed"),
             ("plain prose only", "no `rheo-form` blocks found"),
         ];
         for (source, expected) in cases {
             let error = parse_guide(source, None).expect_err(expected);
-            assert!(error.contains(expected), "expected `{expected}`, got `{error}`");
+            assert!(
+                error.contains(expected),
+                "expected `{expected}`, got `{error}`"
+            );
         }
     }
 
@@ -548,4 +588,3 @@ renderer: paper_sections
         let _ = fs::remove_dir_all(&root);
     }
 }
-

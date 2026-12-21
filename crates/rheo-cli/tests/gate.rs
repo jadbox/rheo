@@ -21,7 +21,20 @@ fn repo(tag: &str) -> PathBuf {
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "-A"]);
     assert!(
-        git(&dir, &["-c", "user.email=g@e", "-c", "user.name=g", "commit", "-qm", "base"]).status.success()
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.email=g@e",
+                "-c",
+                "user.name=g",
+                "commit",
+                "-qm",
+                "base"
+            ]
+        )
+        .status
+        .success()
     );
     dir
 }

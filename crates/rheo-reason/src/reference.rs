@@ -54,9 +54,9 @@ impl ReferenceVerdict {
 
     pub fn oracle(&self) -> &str {
         match self {
-            Self::Dead { oracle, .. } | Self::Live { oracle, .. } | Self::Unknown { oracle, .. } => {
-                oracle
-            }
+            Self::Dead { oracle, .. }
+            | Self::Live { oracle, .. }
+            | Self::Unknown { oracle, .. } => oracle,
         }
     }
 

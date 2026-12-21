@@ -563,7 +563,8 @@ pub fn verify_certificate(knowledge: &Knowledge) -> Result<(), String> {
         return Err("proof graph has an unreachable node".to_string());
     }
 
-    crate::reason::strata(knowledge.canonical_rules()).map_err(|error| format!("stratification: {error}"))?;
+    crate::reason::strata(knowledge.canonical_rules())
+        .map_err(|error| format!("stratification: {error}"))?;
     for (index, rule) in knowledge.canonical_rules().iter().enumerate() {
         check_canonical_atom(&knowledge.aliases, &rule.head)?;
         for atom in &rule.body {

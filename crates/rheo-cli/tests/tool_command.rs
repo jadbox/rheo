@@ -128,14 +128,33 @@ fn read_and_grep_return_content_with_structural_insight() {
     .expect("lib");
     let root = dir.to_str().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["read", "src/lib.rs", "--function", "total", "--root", root, "--json"])
+        .args([
+            "read",
+            "src/lib.rs",
+            "--function",
+            "total",
+            "--root",
+            root,
+            "--json",
+        ])
         .output()
         .expect("read json");
-    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(value["kind"], "code", "{value}");
-    assert!(value["content"].as_str().unwrap().contains("pub fn total"), "{value}");
-    assert!(!value["content"].as_str().unwrap().contains("pub fn twice"), "{value}");
+    assert!(
+        value["content"].as_str().unwrap().contains("pub fn total"),
+        "{value}"
+    );
+    assert!(
+        !value["content"].as_str().unwrap().contains("pub fn twice"),
+        "{value}"
+    );
     assert!(value["function_hashes"]["total"].is_string(), "{value}");
     assert!(
         value["insights"]
@@ -159,10 +178,17 @@ fn read_and_grep_return_content_with_structural_insight() {
         .args(["grep", "total", "--root", root, "--json"])
         .output()
         .expect("grep json");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     let files = value["files"].as_array().expect("files");
-    let source = files.iter().find(|file| file["path"] == "src/lib.rs").expect("lib");
+    let source = files
+        .iter()
+        .find(|file| file["path"] == "src/lib.rs")
+        .expect("lib");
     assert!(
         source["matches"]
             .as_array()

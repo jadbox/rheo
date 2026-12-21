@@ -1,11 +1,11 @@
 //! `rheo read` and `rheo grep`: content plus structural insight.
 
-use rheo_host::insight::{GrepOptions, ReadOptions};
+use rheo_host::insight::{GrepOptions, ReadBatchItem, ReadOptions};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage_read() -> &'static str {
-    "usage: rheo read <path> [--root DIR] [--start N] [--end N] [--function NAME] [--json]\n\
+    "usage: rheo read <path> [--root DIR] [--start N] [--end N] [--function NAME] [--meta-only] [--batch-json JSON] [--json]\n\
        returns requested content plus kind/language, outline, hashes, contract/coverage insights, and next calls"
 }
 
@@ -16,6 +16,7 @@ fn usage_grep() -> &'static str {
 
 pub(crate) fn read_command(args: &[String]) -> Result<ExitCode, String> {
     let mut path: Option<String> = None;
+    let mut batch_json: Option<String> = None;
     let mut root = PathBuf::from(".");
     let mut options = ReadOptions::default();
     let mut json = false;
@@ -29,6 +30,18 @@ pub(crate) fn read_command(args: &[String]) -> Result<ExitCode, String> {
             "--json" => {
                 json = true;
                 index += 1;
+            }
+            "--meta-only" | "--outline-only" => {
+                options.meta_only = true;
+                index += 1;
+            }
+            "--batch-json" => {
+                batch_json = Some(
+                    args.get(index + 1)
+                        .ok_or_else(|| "`--batch-json` requires a JSON array".to_string())?
+                        .clone(),
+                );
+                index += 2;
             }
             "--root" => {
                 root = PathBuf::from(
@@ -62,6 +75,24 @@ pub(crate) fn read_command(args: &[String]) -> Result<ExitCode, String> {
                 index += 1;
             }
         }
+    }
+    if let Some(raw_batch) = batch_json {
+        let items: Vec<ReadBatchItem> = serde_json::from_str(&raw_batch)
+            .map_err(|error| format!("invalid `--batch-json`: {error}"))?;
+        let report = rheo_host::insight::read_batch_report(&root, &items)?;
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string(&report).map_err(|error| error.to_string())?
+            );
+        } else {
+            print!("{}", rheo_host::insight::render_read_batch(&report));
+        }
+        return if report.get("status").and_then(serde_json::Value::as_str) == Some("error") {
+            Ok(ExitCode::from(1))
+        } else {
+            Ok(ExitCode::SUCCESS)
+        };
     }
     let path = path.ok_or_else(|| usage_read().to_string())?;
     let report = rheo_host::insight::read_report(&root, &path, &options)?;

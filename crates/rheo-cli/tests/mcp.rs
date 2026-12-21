@@ -198,8 +198,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
     let first = lines.next().expect("git hash line");
     let hash = first.strip_prefix("git ").expect("git hash prefix");
     assert!(
-        hash == "unknown"
-            || (hash.len() == 40 && hash.chars().all(|ch| ch.is_ascii_hexdigit())),
+        hash == "unknown" || (hash.len() == 40 && hash.chars().all(|ch| ch.is_ascii_hexdigit())),
         "expected a git hash or unknown, got `{first}`"
     );
     let second = lines.next().expect("version line");
@@ -214,7 +213,10 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
     let review_text = review["result"]["content"][0]["text"]
         .as_str()
         .expect("review audit text");
-    assert!(review_text.contains("1 functions, 1 explained"), "{review_text}");
+    assert!(
+        review_text.contains("1 functions, 1 explained"),
+        "{review_text}"
+    );
     let checked = responses
         .iter()
         .find(|response| response["id"] == 9)
@@ -235,7 +237,8 @@ fn generate_code_previews_clarifies_and_writes_through_the_gate() {
         .nth(2)
         .expect("workspace root")
         .join("crates/rheo-code/tests/fixtures/pacman.md");
-    let preview_root = std::env::temp_dir().join(format!("rheo-mcp-preview-{}", std::process::id()));
+    let preview_root =
+        std::env::temp_dir().join(format!("rheo-mcp-preview-{}", std::process::id()));
     let write_root = std::env::temp_dir().join(format!("rheo-mcp-write-{}", std::process::id()));
     for root in [&preview_root, &write_root] {
         let _ = std::fs::remove_dir_all(root);
@@ -318,7 +321,10 @@ fn generate_code_previews_clarifies_and_writes_through_the_gate() {
         assert!(properties.contains_key(key), "missing {key}: {tool:?}");
     }
 
-    let preview = responses.iter().find(|response| response["id"] == 3).expect("preview");
+    let preview = responses
+        .iter()
+        .find(|response| response["id"] == 3)
+        .expect("preview");
     assert_eq!(preview["result"]["isError"], false, "{preview:?}");
     let preview_text = preview["result"]["content"][0]["text"]
         .as_str()
@@ -326,14 +332,22 @@ fn generate_code_previews_clarifies_and_writes_through_the_gate() {
     assert!(preview_text.contains("status: preview"), "{preview_text}");
     let preview_json = &preview["result"]["structuredContent"];
     assert_eq!(preview_json["status"], "preview", "{preview_json}");
-    assert_eq!(preview_json["changes"].as_array().expect("changes").len(), 1);
-    assert!(preview_json["changes"][0]["spec"]["sentence"]
-        .as_str()
-        .is_some_and(|sentence| sentence.contains("20x20 maze")));
+    assert_eq!(
+        preview_json["changes"].as_array().expect("changes").len(),
+        1
+    );
+    assert!(
+        preview_json["changes"][0]["spec"]["sentence"]
+            .as_str()
+            .is_some_and(|sentence| sentence.contains("20x20 maze"))
+    );
     assert!(preview_json["receipt"].is_null());
     assert_eq!(std::fs::read_dir(&preview_root).expect("root").count(), 0);
 
-    let clarify = responses.iter().find(|response| response["id"] == 4).expect("clarify");
+    let clarify = responses
+        .iter()
+        .find(|response| response["id"] == 4)
+        .expect("clarify");
     assert_eq!(clarify["result"]["isError"], true, "{clarify:?}");
     let clarify_text = clarify["result"]["content"][0]["text"]
         .as_str()
@@ -341,11 +355,16 @@ fn generate_code_previews_clarifies_and_writes_through_the_gate() {
     assert!(clarify_text.contains("clarify"), "{clarify_text}");
     let clarify_json = &clarify["result"]["structuredContent"];
     assert_eq!(clarify_json["status"], "clarify", "{clarify_json}");
-    assert!(clarify_json["clarify"]
-        .as_str()
-        .is_some_and(|text| !text.is_empty()));
+    assert!(
+        clarify_json["clarify"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
 
-    let written = responses.iter().find(|response| response["id"] == 5).expect("written");
+    let written = responses
+        .iter()
+        .find(|response| response["id"] == 5)
+        .expect("written");
     assert_eq!(written["result"]["isError"], false, "{written:?}");
     let written_text = written["result"]["content"][0]["text"]
         .as_str()
@@ -651,15 +670,13 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
     assert_eq!(follow["applied"], false, "{follow}");
     let hints = follow["hints"].as_array().expect("hints");
     assert!(
-        hints.iter().any(|hint| {
-            hint["kind"] == "broken_link" && hint["target"] == "missing.md"
-        }),
+        hints
+            .iter()
+            .any(|hint| { hint["kind"] == "broken_link" && hint["target"] == "missing.md" }),
         "{hints:?}"
     );
     assert!(
-        hints
-            .iter()
-            .any(|hint| hint["kind"] == "unparsed_claim"),
+        hints.iter().any(|hint| hint["kind"] == "unparsed_claim"),
         "{hints:?}"
     );
     assert!(
@@ -668,14 +685,18 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
             .filter(|hint| hint["kind"] == "unparsed_claim")
             .all(|hint| !matches!(
                 hint["detail"].as_str(),
-                Some("heading" | "noun phrase, not a clause" | "table row" | "code fence" | "horizontal rule")
+                Some(
+                    "heading"
+                        | "noun phrase, not a clause"
+                        | "table row"
+                        | "code fence"
+                        | "horizontal rule"
+                )
             )),
         "structural skips are not follow-up claims: {hints:?}"
     );
     assert!(
-        hints
-            .iter()
-            .any(|hint| hint["kind"] == "duplicate_heading"),
+        hints.iter().any(|hint| hint["kind"] == "duplicate_heading"),
         "{hints:?}"
     );
     assert!(
@@ -684,9 +705,18 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
             .any(|hint| hint["kind"] == "stale_anchor" && hint["target"] == "#nowhere"),
         "{hints:?}"
     );
-    assert_eq!(structured["report"]["receipt"]["file"], "doc.md", "{structured}");
-    assert_eq!(structured["report"]["oracle"]["kind"], "prose", "{structured}");
-    assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
+    assert_eq!(
+        structured["report"]["receipt"]["file"], "doc.md",
+        "{structured}"
+    );
+    assert_eq!(
+        structured["report"]["oracle"]["kind"], "prose",
+        "{structured}"
+    );
+    assert!(
+        structured["report"]["receipt"]["plan_id"].is_string(),
+        "{structured}"
+    );
     assert!(
         structured["report"]["next"]
             .as_array()
@@ -755,10 +785,15 @@ fn a_mcp_preview_returns_a_structured_plan_without_writing() {
         "{units:?}"
     );
     assert!(
-        structured["checks"].as_array().is_some_and(|rows| !rows.is_empty()),
+        structured["checks"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
         "{structured}"
     );
-    assert_eq!(structured["report"]["oracle"]["planned"], true, "{structured}");
+    assert_eq!(
+        structured["report"]["oracle"]["planned"], true,
+        "{structured}"
+    );
     assert!(
         structured["report"]["diff_summary"]["added"]
             .as_u64()
@@ -835,7 +870,10 @@ fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
     assert_eq!(response["result"]["isError"], false, "{response}");
     let structured = &response["result"]["structuredContent"];
     let diff = structured["diff"].as_str().expect("diff");
-    assert!(diff.contains("+/// Returns the product of values."), "{diff}");
+    assert!(
+        diff.contains("+/// Returns the product of values."),
+        "{diff}"
+    );
     assert!(diff.contains("+pub fn product"), "{diff}");
     assert_eq!(
         structured["report"]["diff_summary"]["added"], 10,
@@ -846,11 +884,9 @@ fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
         "{structured}"
     );
     assert!(
-        structured["checks"]
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|row| {
-                row["name"] == "product" && row["status"] == "proved"
-            })),
+        structured["checks"].as_array().is_some_and(|rows| rows
+            .iter()
+            .any(|row| { row["name"] == "product" && row["status"] == "proved" })),
         "product doc should prove `values.iter().product()`: {structured}"
     );
     assert!(
@@ -867,9 +903,9 @@ fn a_mcp_preview_diff_shows_visibility_and_counts_the_whole_file_change() {
     assert!(text.contains("diff: +10/-0"), "{text}");
     let tips = structured["report"]["tips"].as_array().expect("tips");
     assert!(
-        !tips
-            .iter()
-            .any(|tip| tip["text"].as_str().is_some_and(|text| text.contains("expect_hashes"))),
+        !tips.iter().any(|tip| tip["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("expect_hashes"))),
         "{tips:?}"
     );
     assert_eq!(std::fs::read_to_string(&file).expect("file"), before);
@@ -1089,8 +1125,14 @@ fn a_structured_write_reports_path_units_and_guards_path_hashes() {
             .any(|unit| unit["kind"] == "path" && unit["name"] == "$.b"),
         "{units:?}"
     );
-    assert_eq!(structured["report"]["oracle"]["kind"], "json", "{structured}");
-    assert!(structured["report"]["receipt"]["plan_id"].is_string(), "{structured}");
+    assert_eq!(
+        structured["report"]["oracle"]["kind"], "json",
+        "{structured}"
+    );
+    assert!(
+        structured["report"]["receipt"]["plan_id"].is_string(),
+        "{structured}"
+    );
     assert!(
         structured["report"]["next"]
             .as_array()
@@ -1222,23 +1264,19 @@ fn rheo_write_advertises_the_patch_shape() {
         );
     }
     assert_eq!(
-        write["inputSchema"]["properties"]["replace_all"]["type"],
-        "boolean",
+        write["inputSchema"]["properties"]["replace_all"]["type"], "boolean",
         "{write}"
     );
     assert_eq!(
-        write["inputSchema"]["properties"]["snapshot_files"]["type"],
-        "array",
+        write["inputSchema"]["properties"]["snapshot_files"]["type"], "array",
         "{write}"
     );
     assert_eq!(
-        write["inputSchema"]["properties"]["edits"]["type"],
-        "array",
+        write["inputSchema"]["properties"]["edits"]["type"], "array",
         "{write}"
     );
     assert_eq!(
-        write["inputSchema"]["properties"]["create"]["type"],
-        "boolean",
+        write["inputSchema"]["properties"]["create"]["type"], "boolean",
         "{write}"
     );
     for absent in ["target", "lossy", "document", "prompt"] {
@@ -1500,15 +1538,17 @@ fn rheo_write_cancels_a_suite_over_ten_seconds_and_writes() {
     );
     assert!(text.contains("write was made to the file"), "{text}");
     assert!(text.contains("status: written"), "{text}");
-    let warning = response["result"]["structuredContent"]["report"]["warnings"][0]
-        ["message"]
+    let warning = response["result"]["structuredContent"]["report"]["warnings"][0]["message"]
         .as_str()
         .unwrap_or_default();
     assert!(
         warning.starts_with("WARNING: suite was cancelled after running for too long"),
         "{response}"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("mathx.py")).expect("read"), after);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("mathx.py")).expect("read"),
+        after
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1633,8 +1673,8 @@ fn rheo_inspect_img_reads_an_image() {
     std::fs::write(
         dir.join("shot.png"),
         [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
-            b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R',
+            0, 0, 0, 1, 0, 0, 0, 1,
         ],
     )
     .expect("image");
@@ -1696,7 +1736,10 @@ fn rheo_inspect_img_reads_an_image() {
     assert!(text.contains("A test scene with a door."), "{text}");
     assert!(text.contains("advisory, not attested"), "{text}");
     let seen = std::fs::read_to_string(&capture).expect("capture");
-    assert!(seen.contains("region of interest is [0, 0, 1, 1]"), "{seen}");
+    assert!(
+        seen.contains("region of interest is [0, 0, 1, 1]"),
+        "{seen}"
+    );
     assert!(seen.contains("OVERALL"), "{seen}");
     assert!(!seen.contains("The reviewer asks"), "{seen}");
     assert!(!seen.contains("FOCUS CHECK"), "{seen}");
@@ -1712,8 +1755,8 @@ fn rheo_ask_reads_an_image_with_a_question() {
     std::fs::write(
         dir.join("shot.png"),
         [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
-            b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R',
+            0, 0, 0, 1, 0, 0, 0, 1,
         ],
     )
     .expect("image");
@@ -1956,7 +1999,15 @@ fn rheo_inspect_video_samples_a_short_clip_and_refuses_a_long_one() {
 }
 
 const PANELS_PNG: [u8; 144] = [
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9, 0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0, 0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B, 0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44, 0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x20, 0x08, 0x02, 0x00, 0x00, 0x00, 0x2D, 0xFF, 0xE9,
+    0xD3, 0x00, 0x00, 0x00, 0x57, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0xD5, 0xCE, 0x01, 0x0D, 0xC0,
+    0x30, 0x10, 0x80, 0x40, 0x8A, 0x90, 0x97, 0x55, 0x91, 0x53, 0x32, 0x59, 0x15, 0xB1, 0x34, 0x0B,
+    0x27, 0x80, 0xB0, 0xDE, 0x19, 0x6E, 0xDA, 0x3C, 0x57, 0xFB, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71,
+    0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12,
+    0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0x12, 0x27,
+    0x71, 0x12, 0x27, 0x71, 0x12, 0x27, 0x71, 0xFE, 0x3D, 0xF0, 0xD5, 0x01, 0x5B, 0xEB, 0x02, 0x44,
+    0x38, 0xC2, 0xB0, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
 #[test]
@@ -2011,8 +2062,8 @@ fn rheo_inspect_img_accepts_a_question() {
     std::fs::write(
         dir.join("shot.png"),
         [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D',
-            b'R', 0, 0, 0, 1, 0, 0, 0, 1,
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R',
+            0, 0, 0, 1, 0, 0, 0, 1,
         ],
     )
     .expect("image");
@@ -2142,13 +2193,22 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
         .iter()
         .find(|tool| tool["name"] == "inspect_image")
         .expect("inspect_image");
-    assert_eq!(inspect["inputSchema"]["properties"]["panels"]["type"], json!(["string", "integer"]));
-    assert_eq!(inspect["inputSchema"]["properties"]["roles"]["type"], "array");
-    assert_eq!(inspect["inputSchema"]["properties"]["paths"]["type"], "array");
+    assert_eq!(
+        inspect["inputSchema"]["properties"]["panels"]["type"],
+        json!(["string", "integer"])
+    );
+    assert_eq!(
+        inspect["inputSchema"]["properties"]["roles"]["type"],
+        "array"
+    );
+    assert_eq!(
+        inspect["inputSchema"]["properties"]["paths"]["type"],
+        "array"
+    );
     assert!(
         inspect["description"]
             .as_str()
-            .is_some_and(|text| text.contains("at most 4 panels")),
+            .is_some_and(|text| text.contains("at most 3 panels")),
         "{inspect}"
     );
     let video = tools["result"]["tools"]
@@ -2157,8 +2217,14 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
         .iter()
         .find(|tool| tool["name"] == "inspect_video")
         .expect("inspect_video");
-    assert!(video["inputSchema"]["properties"].get("panels").is_none(), "{video}");
-    assert!(video["inputSchema"]["properties"].get("roles").is_none(), "{video}");
+    assert!(
+        video["inputSchema"]["properties"].get("panels").is_none(),
+        "{video}"
+    );
+    assert!(
+        video["inputSchema"]["properties"].get("roles").is_none(),
+        "{video}"
+    );
     for id in [3, 4] {
         let response = responses
             .iter()
@@ -2166,9 +2232,9 @@ fn mcp_refuses_tile_grids_larger_than_two_by_two_and_advertises_panels() {
             .expect("response");
         let message = response["error"]["message"].as_str().unwrap_or_default();
         assert!(
-            message.contains("at most 4 panels per call")
-                && message.contains("labelled tile grid up to 2x2")
-                && message.contains("2x1, 1x2, or 2x2"),
+            message.contains("at most 3 panels per call")
+                && message.contains("single horizontal or vertical strip")
+                && message.contains("2x1, 1x2, 3x1, or 1x3"),
             "{response}"
         );
     }
@@ -2433,7 +2499,10 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
     }
     drop(stdin);
     let _ = child.wait_with_output().expect("rheo-mcp output");
-    assert!(!dir.join("trace-2000-01-01.jsonl").exists(), "old day removed");
+    assert!(
+        !dir.join("trace-2000-01-01.jsonl").exists(),
+        "old day removed"
+    );
     let daily: Vec<_> = std::fs::read_dir(&dir)
         .expect("trace dir")
         .flatten()
@@ -2456,7 +2525,10 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
         .find(|row| row["surface"] == "mcp" && row["method"] == "tools/call")
         .unwrap_or_else(|| panic!("missing mcp tools/call trace: {rows:?}"));
     assert_eq!(call["params"]["name"], "ask", "{call:?}");
-    assert_eq!(call["params"]["arguments"]["question"], question, "{call:?}");
+    assert_eq!(
+        call["params"]["arguments"]["question"], question,
+        "{call:?}"
+    );
     let sample = call["output_sample"].as_str().expect("sample");
     assert!(sample.chars().count() <= 144, "{sample:?}");
     assert!(!sample.is_empty(), "{call:?}");
@@ -2468,7 +2540,10 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
         call["output_chars"].as_u64().expect("output chars")
     );
     assert!(raw.chars().count() > 144, "{raw:?}");
-    assert!(raw.contains('\n'), "raw sidecar keeps unescaped text: {raw:?}");
+    assert!(
+        raw.contains('\n'),
+        "raw sidecar keeps unescaped text: {raw:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2482,7 +2557,10 @@ fn missing_explicit_code_paths_refuse_instead_of_reading_the_library() {
     let requests = [
         ("ask", json!({"question":"explain missing.rs","root":root})),
         ("summarize", json!({"path":"missing.rs","root":root})),
-        ("review", json!({"path":"missing.ts","mode":"explain","root":root})),
+        (
+            "review",
+            json!({"path":"missing.ts","mode":"explain","root":root}),
+        ),
         ("ask", json!({"question":"audit missing.py","root":root})),
     ];
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
@@ -2681,7 +2759,10 @@ fn a_missing_image_can_be_retried_after_the_writer_finishes() {
     let first_text = first["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
-    assert!(first_text.contains("retry once the writer finishes"), "{first_text}");
+    assert!(
+        first_text.contains("retry once the writer finishes"),
+        "{first_text}"
+    );
 
     std::fs::write(&image, PANELS_PNG).expect("image appears");
     writeln!(stdin, "{}", request(2)).expect("second request");
@@ -2697,7 +2778,10 @@ fn a_missing_image_can_be_retried_after_the_writer_finishes() {
         second_text.contains("A test scene that appeared later."),
         "{second_text}"
     );
-    assert!(second_text.contains("advisory, not attested"), "{second_text}");
+    assert!(
+        second_text.contains("advisory, not attested"),
+        "{second_text}"
+    );
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2963,7 +3047,11 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
         .expect("instructions");
     assert!(instructions.contains("read"), "{instructions}");
     assert!(instructions.contains("grep"), "{instructions}");
-    assert!(instructions.len() < 1600, "instructions too long: {}", instructions.len());
+    assert!(
+        instructions.len() < 1600,
+        "instructions too long: {}",
+        instructions.len()
+    );
     let tools = reply(2)["result"]["tools"].as_array().expect("tools");
     let names: Vec<&str> = tools
         .iter()
@@ -2974,25 +3062,43 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     }
     let read_pos = names.iter().position(|name| *name == "read").unwrap();
     let ask_pos = names.iter().position(|name| *name == "ask").unwrap();
-    assert!(read_pos < ask_pos, "read should lead the catalog: {names:?}");
+    assert!(
+        read_pos < ask_pos,
+        "read should lead the catalog: {names:?}"
+    );
 
     let compact = reply(3)["result"]["content"][0]["text"]
         .as_str()
         .expect("help");
-    assert!(compact.len() < 5000, "help should be compact: {}", compact.len());
+    assert!(
+        compact.len() < 5000,
+        "help should be compact: {}",
+        compact.len()
+    );
     assert!(compact.contains("# Rheo — the Language Derivation Engine (LDE)"));
     assert!(compact.contains("read <path>"), "{compact}");
     assert!(!compact.contains("## Quick start"), "{compact}");
     let full = reply(4)["result"]["content"][0]["text"]
         .as_str()
         .expect("full help");
-    assert!(full.contains("## Quick start"), "full help lacks README: {full}");
+    assert!(
+        full.contains("## Quick start"),
+        "full help lacks README: {full}"
+    );
     assert!(full.len() > compact.len());
     let full_structured = &reply(4)["result"]["structuredContent"];
-    assert_eq!(full_structured["text"].as_str(), Some(full), "{full_structured}");
+    assert_eq!(
+        full_structured["text"].as_str(),
+        Some(full),
+        "{full_structured}"
+    );
     assert_eq!(full_structured["full"], true, "{full_structured}");
     let compact_structured = &reply(3)["result"]["structuredContent"];
-    assert_eq!(compact_structured["text"].as_str(), Some(compact), "{compact_structured}");
+    assert_eq!(
+        compact_structured["text"].as_str(),
+        Some(compact),
+        "{compact_structured}"
+    );
     assert_eq!(compact_structured["full"], false, "{compact_structured}");
 
     let read = &reply(5)["result"];
@@ -3000,8 +3106,16 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     let read_json = &read["structuredContent"];
     assert_eq!(read_json["kind"], "code", "{read_json}");
     assert_eq!(read_json["path"], "src/lib.rs", "{read_json}");
-    assert!(read_json["content"].as_str().unwrap().contains("pub fn total"));
-    assert!(read_json["function_hashes"]["total"].is_string(), "{read_json}");
+    assert!(
+        read_json["content"]
+            .as_str()
+            .unwrap()
+            .contains("pub fn total")
+    );
+    assert!(
+        read_json["function_hashes"]["total"].is_string(),
+        "{read_json}"
+    );
     assert!(
         read_json["insights"]
             .as_array()
@@ -3009,9 +3123,15 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
         "{read_json}"
     );
     let read_text = read["content"][0]["text"].as_str().expect("read text");
-    assert!(read_text.contains("rheo insight: src/lib.rs"), "{read_text}");
+    assert!(
+        read_text.contains("rheo insight: src/lib.rs"),
+        "{read_text}"
+    );
     assert!(read_text.contains("pub fn total"), "{read_text}");
-    assert!(!read_text.contains("tip: keep Rheo MCP in the loop"), "{read_text}");
+    assert!(
+        !read_text.contains("tip: keep Rheo MCP in the loop"),
+        "{read_text}"
+    );
 
     let grep = &reply(6)["result"];
     assert_eq!(grep["isError"], false, "{grep}");
@@ -3033,7 +3153,10 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     );
     let grep_text = grep["content"][0]["text"].as_str().expect("grep text");
     assert!(grep_text.contains("rheo grep insight"), "{grep_text}");
-    assert!(!grep_text.contains("tip: keep Rheo MCP in the loop"), "{grep_text}");
+    assert!(
+        !grep_text.contains("tip: keep Rheo MCP in the loop"),
+        "{grep_text}"
+    );
 
     let change = &reply(7)["result"];
     assert_eq!(change["isError"], false, "{change}");
@@ -3060,7 +3183,10 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
     let change_text = change["content"][0]["text"].as_str().expect("change text");
     assert!(change_text.contains("rheo write tips"), "{change_text}");
     assert!(change_text.contains("--- rheo report ---"), "{change_text}");
-    assert!(change_text.contains("--- rheo write tips ---"), "{change_text}");
+    assert!(
+        change_text.contains("--- rheo write tips ---"),
+        "{change_text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3716,7 +3842,10 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
     let preview_text = preview["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
-    assert!(preview_text.contains("change impact: total"), "{preview_text}");
+    assert!(
+        preview_text.contains("change impact: total"),
+        "{preview_text}"
+    );
     let change_impact = &preview["result"]["structuredContent"]["report"]["change_impact"];
     assert_eq!(change_impact[0]["symbol"], "total", "{change_impact}");
     assert!(
@@ -3754,7 +3883,10 @@ fn symbol_change_uses_hash_guard_impact_panel_and_ranked_hints() {
     assert!(test.contains("total_counts"), "{test}");
     assert!(!test.contains("twice_works"), "{test}");
     let after_file = std::fs::read_to_string(&lib).expect("written lib");
-    assert!(after_file.contains("let count = values.len();"), "{after_file}");
+    assert!(
+        after_file.contains("let count = values.len();"),
+        "{after_file}"
+    );
     assert!(after_file.contains("pub fn twice"), "{after_file}");
     assert!(!after_file.contains("pub pub"), "{after_file}");
     assert_eq!(

@@ -5633,6 +5633,10 @@ impl Server {
                         .get("function")
                         .and_then(Value::as_str)
                         .map(str::to_string),
+                    meta_only: args
+                        .get("meta_only")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 };
                 rheo_host::insight::read_report(self.host.root(), path, &options)
                     .map_err(|error| (-32602, error))
@@ -5742,7 +5746,9 @@ impl Server {
 /// cells carried in JSON.
 fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> Option<Intent> {
     let statement = rheo_reason::propositional::truth_query(prompt)?;
-    let document = documents.iter().find(|document| !is_code_document(document))?;
+    let document = documents
+        .iter()
+        .find(|document| !is_code_document(document))?;
     let text = document.text.as_str();
     if rheo_reason::first_order::looks_first_order(text, &statement) {
         return Some(
@@ -5763,8 +5769,7 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
                     let mut lines: Vec<usize> = outcome.premises.clone();
                     lines.sort_unstable();
                     lines.dedup();
-                    let spans: Vec<String> =
-                        lines.iter().map(|line| format!("p{line}")).collect();
+                    let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
                     if json_mode {
                         let row = json!({
                             "label": "answer",
@@ -5843,75 +5848,74 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
             },
         );
     }
-    Some(match rheo_reason::propositional::evaluate_document(text, &statement) {
-        Ok(outcome) => {
-            let label = outcome.truth.label();
-            let explanation = match outcome.truth {
-                rheo_reason::propositional::Truth::True => "the premises entail the statement",
-                rheo_reason::propositional::Truth::False => {
-                    "the premises entail the negation of the statement"
+    Some(
+        match rheo_reason::propositional::evaluate_document(text, &statement) {
+            Ok(outcome) => {
+                let label = outcome.truth.label();
+                let explanation = match outcome.truth {
+                    rheo_reason::propositional::Truth::True => "the premises entail the statement",
+                    rheo_reason::propositional::Truth::False => {
+                        "the premises entail the negation of the statement"
+                    }
+                    rheo_reason::propositional::Truth::Uncertain => {
+                        "the premises entail neither the statement nor its negation"
+                    }
+                };
+                let mut lines: Vec<usize> = outcome.premises.clone();
+                lines.sort_unstable();
+                lines.dedup();
+                let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
+                let probes: Vec<Value> =
+                    outcome.probes.iter().map(|probe| probe.to_json()).collect();
+                if json_mode {
+                    let row = json!({
+                        "label": "answer",
+                        "detail": label,
+                        "answer": label,
+                        "basis": "propositional_entailment",
+                        "explanation": explanation,
+                        "atoms": outcome.atoms,
+                        "spans": spans,
+                        "abductive_probes": probes,
+                    });
+                    Intent::Direct(json!({
+                        "status": "ok",
+                        "reason_code": "answered",
+                        "rows": [row],
+                        "source": {"kind": "explicit", "target": document.name},
+                    }))
+                } else {
+                    let mut text = format!(
+                        "answer: {label}\nbasis: propositional entailment over {} atom(s); {explanation}",
+                        outcome.atoms
+                    );
+                    for probe in &outcome.probes {
+                        text.push_str(&format!(
+                            "\nprobe: {} · {} · hypothetical",
+                            probe.kind.label(),
+                            probe.gap
+                        ));
+                    }
+                    if !spans.is_empty() {
+                        text.push_str(&format!("\nspans: {}", spans.join(", ")));
+                    }
+                    Intent::Observed(text)
                 }
-                rheo_reason::propositional::Truth::Uncertain => {
-                    "the premises entail neither the statement nor its negation"
-                }
-            };
-            let mut lines: Vec<usize> = outcome.premises.clone();
-            lines.sort_unstable();
-            lines.dedup();
-            let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
-            let probes: Vec<Value> = outcome
-                .probes
-                .iter()
-                .map(|probe| probe.to_json())
-                .collect();
-            if json_mode {
-                let row = json!({
-                    "label": "answer",
-                    "detail": label,
-                    "answer": label,
-                    "basis": "propositional_entailment",
-                    "explanation": explanation,
-                    "atoms": outcome.atoms,
-                    "spans": spans,
-                    "abductive_probes": probes,
-                });
-                Intent::Direct(json!({
-                    "status": "ok",
-                    "reason_code": "answered",
-                    "rows": [row],
-                    "source": {"kind": "explicit", "target": document.name},
-                }))
-            } else {
-                let mut text = format!(
-                    "answer: {label}\nbasis: propositional entailment over {} atom(s); {explanation}",
-                    outcome.atoms
-                );
-                for probe in &outcome.probes {
-                    text.push_str(&format!(
-                        "\nprobe: {} · {} · hypothetical",
-                        probe.kind.label(),
-                        probe.gap
-                    ));
-                }
-                if !spans.is_empty() {
-                    text.push_str(&format!("\nspans: {}", spans.join(", ")));
-                }
-                Intent::Observed(text)
             }
-        }
-        Err(error) => {
-            if json_mode {
-                Intent::Direct(json!({
-                    "status": "refused",
-                    "reason_code": "propositional_out_of_fragment",
-                    "reason": format!("propositional fragment: {error}"),
-                    "next": ["Restate each premise without quantifiers or idioms outside propositional frames"],
-                }))
-            } else {
-                Intent::Refuse(format!("propositional fragment: {error}"))
+            Err(error) => {
+                if json_mode {
+                    Intent::Direct(json!({
+                        "status": "refused",
+                        "reason_code": "propositional_out_of_fragment",
+                        "reason": format!("propositional fragment: {error}"),
+                        "next": ["Restate each premise without quantifiers or idioms outside propositional frames"],
+                    }))
+                } else {
+                    Intent::Refuse(format!("propositional fragment: {error}"))
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 enum Intent {
@@ -7797,10 +7801,7 @@ fn code_question(prompt: &str) -> Option<&str> {
         let Some(found) = text.get(start..end) else {
             continue;
         };
-        let found = found
-            .trim()
-            .trim_matches(['`', '"', '\''])
-            .trim();
+        let found = found.trim().trim_matches(['`', '"', '\'']).trim();
         if !found.is_empty() {
             return Some(found);
         }
@@ -8291,12 +8292,8 @@ impl Server {
                 effective_tokens.push("--chapter".to_string());
                 effective_tokens.push(ch);
             }
-            let mut result = self.compact_prose_for_chat(
-                &path,
-                is_workspace_file,
-                &effective_tokens,
-                display,
-            );
+            let mut result =
+                self.compact_prose_for_chat(&path, is_workspace_file, &effective_tokens, display);
             if let Ok(ref mut outcome) = result
                 && !rheo_simplify::wants_page_numbers(prompt)
             {
@@ -10976,7 +10973,9 @@ mod tests {
             "add a function named doubled(values: &[i64]) -> Vec<i64> that maps each value in values to value * 2 to src/lib.rs"
         );
         assert_eq!(
-            strip_write_suffix("update function total in src/lib.rs to returns the product of values and overwrite"),
+            strip_write_suffix(
+                "update function total in src/lib.rs to returns the product of values and overwrite"
+            ),
             "update function total in src/lib.rs to returns the product of values"
         );
     }
@@ -11003,9 +11002,7 @@ mod tests {
             .expect("probes");
         assert!(!probes.is_empty(), "{value}");
         assert!(
-            probes
-                .iter()
-                .all(|probe| probe["tier"] == "hypothetical"),
+            probes.iter().all(|probe| probe["tier"] == "hypothetical"),
             "{value}"
         );
 
@@ -11025,7 +11022,10 @@ mod tests {
         assert_eq!(value["rows"][0]["basis"], "propositional_entailment");
         assert_eq!(value["rows"][0]["answer"], "UNCERTAIN");
         assert_eq!(value["rows"][0]["abductive_probes"][0]["kind"], "question");
-        assert_eq!(value["rows"][0]["abductive_probes"][0]["tier"], "hypothetical");
+        assert_eq!(
+            value["rows"][0]["abductive_probes"][0]["tier"],
+            "hypothetical"
+        );
     }
 
     #[test]

@@ -31,38 +31,126 @@ pub struct SchemaSpec {
 }
 
 const SHELL_CUES: [RoleCue; 3] = [
-    RoleCue { role: "command", kind: "operation", aliases: &["command", "commands"] },
-    RoleCue { role: "option", kind: "operation", aliases: &["option", "options"] },
-    RoleCue { role: "function", kind: "function", aliases: &["function", "functions"] },
+    RoleCue {
+        role: "command",
+        kind: "operation",
+        aliases: &["command", "commands"],
+    },
+    RoleCue {
+        role: "option",
+        kind: "operation",
+        aliases: &["option", "options"],
+    },
+    RoleCue {
+        role: "function",
+        kind: "function",
+        aliases: &["function", "functions"],
+    },
 ];
 const LANGUAGE_CUES: [RoleCue; 2] = [
-    RoleCue { role: "type", kind: "type", aliases: &["type", "types"] },
-    RoleCue { role: "function", kind: "function", aliases: &["function", "functions"] },
+    RoleCue {
+        role: "type",
+        kind: "type",
+        aliases: &["type", "types"],
+    },
+    RoleCue {
+        role: "function",
+        kind: "function",
+        aliases: &["function", "functions"],
+    },
 ];
 const MARKUP_CUES: [RoleCue; 2] = [
-    RoleCue { role: "element", kind: "type", aliases: &["element", "elements"] },
-    RoleCue { role: "attribute", kind: "type", aliases: &["attribute", "attributes"] },
+    RoleCue {
+        role: "element",
+        kind: "type",
+        aliases: &["element", "elements"],
+    },
+    RoleCue {
+        role: "attribute",
+        kind: "type",
+        aliases: &["attribute", "attributes"],
+    },
 ];
-const LOGIC_CUES: [RoleCue; 1] = [
-    RoleCue { role: "proposition", kind: "type", aliases: &["proposition", "propositions"] },
-];
-const MATH_CUES: [RoleCue; 1] = [
-    RoleCue { role: "function", kind: "function", aliases: &["function", "functions"] },
-];
-const LAW_CUES: [RoleCue; 1] = [
-    RoleCue { role: "norm", kind: "law", aliases: &["law", "laws", "constitution", "constitutional"] },
-];
+const LOGIC_CUES: [RoleCue; 1] = [RoleCue {
+    role: "proposition",
+    kind: "type",
+    aliases: &["proposition", "propositions"],
+}];
+const MATH_CUES: [RoleCue; 1] = [RoleCue {
+    role: "function",
+    kind: "function",
+    aliases: &["function", "functions"],
+}];
+const LAW_CUES: [RoleCue; 1] = [RoleCue {
+    role: "norm",
+    kind: "law",
+    aliases: &["law", "laws", "constitution", "constitutional"],
+}];
 
 const SHELL_KINDS: [KindCue; 3] = [
-    KindCue { kind: "operation", markers: &["command", "option", "argument", "pipeline", "redirect", "operator", "quoting", "expansion", "substitution"] },
-    KindCue { kind: "component", markers: &["variable", "parameter", "array"] },
-    KindCue { kind: "function", markers: &["function", "script"] },
+    KindCue {
+        kind: "operation",
+        markers: &[
+            "command",
+            "option",
+            "argument",
+            "pipeline",
+            "redirect",
+            "operator",
+            "quoting",
+            "expansion",
+            "substitution",
+        ],
+    },
+    KindCue {
+        kind: "component",
+        markers: &["variable", "parameter", "array"],
+    },
+    KindCue {
+        kind: "function",
+        markers: &["function", "script"],
+    },
 ];
 const LANGUAGE_KINDS: [KindCue; 4] = [
-    KindCue { kind: "type", markers: &["type", "scalar", "vector", "matrix", "array", "struct", "pointer", "atomic"] },
-    KindCue { kind: "function", markers: &["function", "call", "entry"] },
-    KindCue { kind: "component", markers: &["attribute", "binding", "buffer", "texture", "uniform", "storage"] },
-    KindCue { kind: "operation", markers: &["expression", "operator", "variable", "control", "statement", "loop", "switch", "for", "if", "while", "let", "const", "override"] },
+    KindCue {
+        kind: "type",
+        markers: &[
+            "type", "scalar", "vector", "matrix", "array", "struct", "pointer", "atomic",
+        ],
+    },
+    KindCue {
+        kind: "function",
+        markers: &["function", "call", "entry"],
+    },
+    KindCue {
+        kind: "component",
+        markers: &[
+            "attribute",
+            "binding",
+            "buffer",
+            "texture",
+            "uniform",
+            "storage",
+        ],
+    },
+    KindCue {
+        kind: "operation",
+        markers: &[
+            "expression",
+            "operator",
+            "variable",
+            "control",
+            "statement",
+            "loop",
+            "switch",
+            "for",
+            "if",
+            "while",
+            "let",
+            "const",
+            "override",
+        ],
+    },
 ];
 
 pub static SCHEMAS: [SchemaSpec; 7] = [
@@ -74,7 +162,17 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["type", "element", "attribute", "recipe", "relation"],
         role_cues: &MARKUP_CUES,
         kind_cues: &[],
-        detect_words: &["element", "attribute", "tag", "markup", "html", "css", "selector", "stylesheet", "dom"],
+        detect_words: &[
+            "element",
+            "attribute",
+            "tag",
+            "markup",
+            "html",
+            "css",
+            "selector",
+            "stylesheet",
+            "dom",
+        ],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -82,10 +180,28 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         kind: "programming_language",
         role: "type",
         role_kind: "type",
-        allowed_kinds: &["type", "function", "operation", "component", "structure", "relation"],
+        allowed_kinds: &[
+            "type",
+            "function",
+            "operation",
+            "component",
+            "structure",
+            "relation",
+        ],
         role_cues: &LANGUAGE_CUES,
         kind_cues: &LANGUAGE_KINDS,
-        detect_words: &["function", "type", "struct", "module", "package", "variable", "expression", "statement", "borrow", "interface"],
+        detect_words: &[
+            "function",
+            "type",
+            "struct",
+            "module",
+            "package",
+            "variable",
+            "expression",
+            "statement",
+            "borrow",
+            "interface",
+        ],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -93,10 +209,31 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         kind: "shell",
         role: "command",
         role_kind: "operation",
-        allowed_kinds: &["operation", "component", "function", "topic", "command", "option", "relation"],
+        allowed_kinds: &[
+            "operation",
+            "component",
+            "function",
+            "topic",
+            "command",
+            "option",
+            "relation",
+        ],
         role_cues: &SHELL_CUES,
         kind_cues: &SHELL_KINDS,
-        detect_words: &["command", "option", "pipeline", "redirection", "shell", "script", "quoting", "subshell", "job", "exit", "alias", "history"],
+        detect_words: &[
+            "command",
+            "option",
+            "pipeline",
+            "redirection",
+            "shell",
+            "script",
+            "quoting",
+            "subshell",
+            "job",
+            "exit",
+            "alias",
+            "history",
+        ],
         default_kind: "topic",
     },
     SchemaSpec {
@@ -107,7 +244,22 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["type", "proposition", "structure", "relation", "law"],
         role_cues: &LOGIC_CUES,
         kind_cues: &[],
-        detect_words: &["argument", "premise", "conclusion", "valid", "invalid", "sound", "proposition", "sentence", "entail", "tautology", "contradiction", "connective", "quantifier", "inference"],
+        detect_words: &[
+            "argument",
+            "premise",
+            "conclusion",
+            "valid",
+            "invalid",
+            "sound",
+            "proposition",
+            "sentence",
+            "entail",
+            "tautology",
+            "contradiction",
+            "connective",
+            "quantifier",
+            "inference",
+        ],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -115,10 +267,32 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         kind: "mathematics",
         role: "function",
         role_kind: "function",
-        allowed_kinds: &["function", "type", "structure", "relation", "operation", "law"],
+        allowed_kinds: &[
+            "function",
+            "type",
+            "structure",
+            "relation",
+            "operation",
+            "law",
+        ],
         role_cues: &MATH_CUES,
         kind_cues: &[],
-        detect_words: &["function", "limit", "derivative", "integral", "theorem", "lemma", "equation", "variable", "graph", "continuity", "series", "sequence", "vector", "matrix"],
+        detect_words: &[
+            "function",
+            "limit",
+            "derivative",
+            "integral",
+            "theorem",
+            "lemma",
+            "equation",
+            "variable",
+            "graph",
+            "continuity",
+            "series",
+            "sequence",
+            "vector",
+            "matrix",
+        ],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -129,7 +303,22 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["law", "structure", "relation", "type"],
         role_cues: &LAW_CUES,
         kind_cues: &[],
-        detect_words: &["law", "article", "section", "constitution", "court", "statute", "right", "obligation", "jurisdiction", "contract", "crime", "tort", "plaintiff", "defendant"],
+        detect_words: &[
+            "law",
+            "article",
+            "section",
+            "constitution",
+            "court",
+            "statute",
+            "right",
+            "obligation",
+            "jurisdiction",
+            "contract",
+            "crime",
+            "tort",
+            "plaintiff",
+            "defendant",
+        ],
         default_kind: "structure",
     },
     SchemaSpec {
@@ -140,7 +329,15 @@ pub static SCHEMAS: [SchemaSpec; 7] = [
         allowed_kinds: &["component", "structure", "relation", "type"],
         role_cues: &[],
         kind_cues: &[],
-        detect_words: &["component", "process", "system", "module", "state", "interface", "protocol"],
+        detect_words: &[
+            "component",
+            "process",
+            "system",
+            "module",
+            "state",
+            "interface",
+            "protocol",
+        ],
         default_kind: "structure",
     },
 ];
@@ -263,14 +460,22 @@ mod tests {
 
     #[test]
     fn schema_table_is_the_single_route_and_cue_source() {
-        assert_eq!(route("markup"), Some(("markup_language", "element", "type")));
-        assert_eq!(route("language"), Some(("programming_language", "type", "type")));
+        assert_eq!(
+            route("markup"),
+            Some(("markup_language", "element", "type"))
+        );
+        assert_eq!(
+            route("language"),
+            Some(("programming_language", "type", "type"))
+        );
         assert_eq!(route("shell"), Some(("shell", "command", "operation")));
         assert_eq!(heading_kind("Concrete scalars", "language"), "type");
         assert_eq!(heading_kind("Pipelines", "shell"), "operation");
-        assert!(role_cues("language")
-            .iter()
-            .any(|cue| cue.role == "type" && cue.aliases.contains(&"types")));
+        assert!(
+            role_cues("language")
+                .iter()
+                .any(|cue| cue.role == "type" && cue.aliases.contains(&"types"))
+        );
         assert!(is_reserved_term("uses"));
         assert!(is_reserved_term("kind"));
         assert!(!is_reserved_term("widget"));
