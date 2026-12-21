@@ -58,19 +58,15 @@ fn canonical_root(root: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("{}: {error}", root.display()))
 }
 
-fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String> {
+fn resolve_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     let candidate = if Path::new(path).is_absolute() {
         PathBuf::from(path)
     } else {
         root.join(path)
     };
-    let target = candidate
+    candidate
         .canonicalize()
-        .map_err(|_| format!("path does not exist: {path}"))?;
-    if !target.starts_with(root) {
-        return Err(format!("path escapes root: {path}"));
-    }
-    Ok(target)
+        .map_err(|_| format!("path does not exist: {path}"))
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -386,7 +382,7 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
 /// Read a file or directory with structural insight attached.
 pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
-    let target = resolve_in_root(&root, path)?;
+    let target = resolve_path(&root, path)?;
     let relative_path = relative(&root, &target);
     if target.is_dir() {
         let mut entries: Vec<String> = std::fs::read_dir(&target)
@@ -1228,7 +1224,7 @@ fn rg_matching_files(
         let path = path
             .canonicalize()
             .unwrap_or_else(|_| path.components().collect());
-        if path.starts_with(root) && path.is_file() {
+        if path.starts_with(scope) && path.is_file() {
             files.push(path);
         }
     }
@@ -1375,7 +1371,7 @@ pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<
     let matcher = LineMatcher::compile(pattern, options.regex, options.ignore_case)?;
     let limit = options.limit.clamp(1, 200);
     let scope = match options.path.as_deref() {
-        Some(path) => resolve_in_root(&root, path)?,
+        Some(path) => resolve_path(&root, path)?,
         None => root.clone(),
     };
     let scope_label = relative(&root, &scope);
@@ -2307,5 +2303,41 @@ mod tests {
         let (start, end, content) =
             selected_range("one\ntwo\nthree\n", &options).expect("clamped range");
         assert_eq!((start, end, content.as_str()), (2, 3, "two\nthree\n"));
+    }
+
+    #[test]
+    fn read_and_grep_allow_paths_outside_root() {
+        let parent = scratch("outside-root");
+        let root = parent.join("repo");
+        let sibling_dir = parent.join("notes");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::create_dir_all(&sibling_dir).expect("sibling dir");
+        std::fs::write(sibling_dir.join("book.md"), "# Book\n\ncontact matrix\n")
+            .expect("book");
+
+        let read = read_report(&root, "../notes/book.md", &ReadOptions::default())
+            .expect("read outside root");
+        assert!(
+            read["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("contact matrix"),
+            "{read}"
+        );
+
+        let grep_file = grep_report(&root, "contact matrix", &GrepOptions {
+            path: Some("../notes/book.md".to_string()),
+            ..GrepOptions::default()
+        })
+        .expect("grep file outside root");
+        assert_eq!(grep_file["total_matches"], 1, "{grep_file}");
+
+        let grep_dir = grep_report(&root, "contact matrix", &GrepOptions {
+            path: Some("../notes".to_string()),
+            ..GrepOptions::default()
+        })
+        .expect("grep dir outside root");
+        assert_eq!(grep_dir["total_matches"], 1, "{grep_dir}");
+        let _ = std::fs::remove_dir_all(&parent);
     }
 }
