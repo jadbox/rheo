@@ -200,6 +200,26 @@ mod tests {
     }
 
     #[test]
+    fn trailing_shape_question_falls_back_when_the_model_snapshot_fails() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-writing-broken-model-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("model dir");
+        std::fs::write(dir.join("domain-model.rheom"), "not json").expect("broken model");
+        let mut args = vec![
+            "What does a kidney do in 3 paragraphs?".to_string(),
+            "--model-dir".to_string(),
+            dir.display().to_string(),
+        ];
+        let result = maybe_answer(&mut args).expect("fallback must not surface model error");
+        assert!(result.is_none());
+        assert_eq!(args[0], "What does a kidney do?");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn code_generation_prompts_are_not_prose_shapes() {
         let mut args = vec!["write a hello world program in Rust".to_string()];
         assert!(maybe_answer(&mut args).unwrap().is_none());

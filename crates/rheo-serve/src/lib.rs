@@ -10481,6 +10481,46 @@ mod tests {
     }
 
     #[test]
+    fn trailing_shape_question_does_not_surface_a_writing_model_error() {
+        let dir = rheo_host::test_support::temp_crate("serve-writing-fallback", &[]);
+        std::fs::create_dir_all(dir.join("models")).expect("models");
+        std::fs::write(dir.join("models/domain-model.rheom"), "not json").expect("broken model");
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let req = Request {
+            method: "POST".to_string(),
+            path: "/v1/chat/completions".to_string(),
+            body: serde_json::to_vec(&json!({
+                "model": "rheo",
+                "messages": [{"role": "user", "content": "What does a kidney do in 3 paragraphs?"}]
+            }))
+            .unwrap(),
+        };
+        let Reply::Json(200, reply) = service.chat(&req) else {
+            panic!("expected 200 json");
+        };
+        let content = reply["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(!content.contains("writing:"), "{content}");
+        assert!(!content.contains("domain model"), "{content}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn chat_attaches_grounded_guidance_and_keeps_session_private_facts_out_of_other_sessions() {
         let dir = rheo_host::test_support::temp_crate("serve-guidance", &[]);
         std::fs::create_dir_all(dir.join("models")).expect("models");
