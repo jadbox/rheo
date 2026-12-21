@@ -6,8 +6,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use rheo_host::session::ProjectSession;
-
 /// One verified or advisory check row shared by code and document writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GateCheck {
@@ -483,9 +481,7 @@ fn insert_plan_fields(
     fields.insert("snapshot_after".to_string(), json!(applied.snapshot_after));
     fields.insert(
         "policy_digest".to_string(),
-        json!(ProjectSession::open(root)
-            .map(|session| session.policy_digest().to_string())
-            .unwrap_or_default()),
+        json!(crate::policy::digest(root)),
     );
     fields.insert(
         "plan_receipt".to_string(),

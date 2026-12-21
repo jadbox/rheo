@@ -1,6 +1,15 @@
 /// One policy law lives in `rheo-host::session`; this module is the CLI
 /// re-export plus its existing regression tests.
 pub(crate) use rheo_host::session::{Policy, root_for};
+use std::path::Path;
+
+/// The policy digest alone, without hashing the project files.
+pub(crate) fn digest(root: &Path) -> String {
+    match Policy::load(root) {
+        Ok(policy) => policy.unwrap_or_default().digest(),
+        Err(_) => String::new(),
+    }
+}
 
 
 #[cfg(test)]

@@ -3356,6 +3356,15 @@ fn change_edits_auto_snapshots_a_dirty_target() {
         structured["report"]["accepted"]["oracle"]["tree"]["state"], "dirty-snapshot",
         "{structured}"
     );
+    let expected_snapshot = rheo_host::session::ProjectSession::open(&dir)
+        .expect("session")
+        .snapshot_id()
+        .to_string();
+    assert_eq!(
+        structured["snapshot"].as_str(),
+        Some(expected_snapshot.as_str()),
+        "{structured}"
+    );
     let written = std::fs::read_to_string(&lib).expect("lib");
     assert!(written.contains("values.iter().sum()"), "{written}");
     assert!(written.contains("total(&[1, 2]), 3"), "{written}");

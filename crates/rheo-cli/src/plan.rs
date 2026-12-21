@@ -703,7 +703,6 @@ fn apply_inner(
         let probe = witness_probe.expect("probe captured");
         let witness = witness::finish_witness(&project_session, &after_session, spec, probe)
             .map_err(|error| Refusal::new("oracle", error))?;
-        let _ = &after_session;
         if !witness.passed() {
             let reason = witness.summary.clone();
             let _ = backup.restore(&root);
@@ -734,9 +733,7 @@ fn apply_inner(
                 ),
             ));
         }
-        let final_session =
-            ProjectSession::open(&root).map_err(|error| Refusal::new("session", error))?;
-        snapshot_after = final_session.snapshot_id().to_string();
+        snapshot_after = after_session.snapshot_id().to_string();
         recorded_witness = Some(witness);
     } else {
         let mut oracle_error = None;
@@ -1264,7 +1261,7 @@ fn write_receipt(
             "before": snapshot_before,
             "after": snapshot_after,
         },
-        "policy_digest": ProjectSession::open(root).map(|session| session.policy_digest().to_string()).unwrap_or_default(),
+        "policy_digest": crate::policy::digest(root),
         "witness": witness.map(Witness::to_json),
         "undo_dir": undo_dir.strip_prefix(root).unwrap_or(undo_dir).display().to_string(),
         "recovery": "version control is durable recovery; undo is the session-local last-plan safety net",

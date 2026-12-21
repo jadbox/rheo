@@ -1614,7 +1614,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             .unwrap_or_else(|| Path::new("."));
         let root_path = operation_root(&operation);
         let attaches_snapshot = operation_attaches_snapshot(&operation);
-        let snapshot_before = if attaches_snapshot {
+        let snapshot_before = if attaches_snapshot && !operation_mutates(&operation) {
             sessions.snapshot(&root_path).ok()
         } else {
             None
@@ -1675,7 +1675,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         let root = operation.root();
         let root_path = operation_root(&operation);
         let attaches_snapshot = operation_attaches_snapshot(&operation);
-        let snapshot_before = if attaches_snapshot {
+        let mutates = operation_mutates(&operation);
+        let snapshot_before = if attaches_snapshot && !mutates {
             sessions.snapshot(&root_path).ok()
         } else {
             None
@@ -1816,7 +1817,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         };
         let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
         let snapshot = if attaches_snapshot {
-            if operation_mutates(&operation) {
+            if mutates {
                 sessions.refresh(&root_path).ok()
             } else {
                 snapshot_before
