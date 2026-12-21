@@ -1762,3 +1762,18 @@ tier, scope, interval, or order level.
   --start 1 --end 220` **0.42s -> 0.025s** and `--function default` **0.047s**
   with no spurious impact. Falsifiers: `insight::tests` **10 passed**;
   `tool_command` read test passed; clippy clean for `rheo-host`.
+
+- `[x]` **V12.8 — Dec 21 dzog trace fixes.** Fixed `read`/`grep` rejecting
+  paths outside `root` (`resolve_in_root` -> `resolve_path`, and
+  `rg_matching_files` filters by `scope` instead of `root`), so sibling files
+  like `../The_Undivided_universe.md` work (`0a8f505d`). Fixed `inspect_image`
+  telling callers to pass unsupported `panels:"3x1"`; `composite_grid_error`
+  now recommends `panels` only when `parse_panel_grid` accepts the grid. Added
+  double-escape diagnostics (`\\n`/`\\r`/`\\t`/`\\"`) in `replace_with_diagnostics_at`
+  and dirty-file naming in `tree_state_for_write` refusals (`e6ba1e57`).
+  Falsifiers: `insight::tests` **11 passed** (red-before confirmed),
+  `image::tests`/`operations::tests`/`content_gate` dirty test passed
+  (red-before confirmed), clippy clean for `rheo-host` and `rheo-cli`.
+  Remaining opportunity: large-doc prose `change` still parses the whole file
+  and runs full library comparison (`tasks.md` **3.8s**, `docs/whitepaper.md`
+  **9.4s** with `0 compared, 0 conflicts`).
