@@ -16,6 +16,7 @@ const MAX_GREP_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_GREP_FILES: usize = 2000;
 const MAX_OUTLINE: usize = 80;
 const MAX_INLINE_CHECK_BYTES: usize = 128 * 1024;
+const MAX_COMMON_IMPACT_FILES: usize = 40;
 
 #[derive(Clone, Debug, Default)]
 pub struct ReadOptions {
@@ -152,6 +153,38 @@ fn push_impact_location(
     }
 }
 
+fn ambiguous_impact(
+    symbol: &str,
+    bare: &str,
+    target_rel: &str,
+    def_start: usize,
+    def_end: usize,
+    candidate_files: usize,
+) -> Value {
+    json!({
+        "symbol": symbol,
+        "bare": bare,
+        "file": target_rel,
+        "definition": {"start_line": def_start, "end_line": def_end},
+        "method": "identifier-scan",
+        "ambiguous": true,
+        "note": format!(
+            "`{bare}` matches {candidate_files} candidate file(s); a bare identifier scan is too broad to be symbol-specific"
+        ),
+        "counts": {
+            "references": 0,
+            "tests": 0,
+            "docs": 0,
+            "files": 0,
+            "candidate_files": candidate_files,
+        },
+        "references": [],
+        "tests": [],
+        "docs": [],
+        "truncated": true,
+    })
+}
+
 /// Cross-file change impact for one symbol, from a bounded identifier scan.
 /// This is deliberately labelled `identifier-scan`, not semantic LSP
 /// references: it finds source callers, covering-test mentions, and docs.
@@ -177,26 +210,25 @@ pub fn impact_for_symbol(
         code_reader::function_line_range(language, &source, symbol)
     });
     let (def_start, def_end) = definition.unwrap_or((0, 0));
-    let candidates = candidate_files(
-        &root_path,
-        &root_path,
-        bare,
-        &GrepOptions {
-            path: None,
-            regex: false,
-            ignore_case: false,
-            limit: 200,
-            context_lines: 0,
-        },
-    )
-    .map(|(files, _)| files)
-    .unwrap_or_default();
+    let (candidates, engine) = identifier_candidates(&root_path, bare).unwrap_or_default();
+    let candidate_count = candidates.len();
+    if engine == "ripgrep" && candidate_count > MAX_COMMON_IMPACT_FILES {
+        return ambiguous_impact(
+            symbol,
+            bare,
+            &target_rel,
+            def_start,
+            def_end,
+            candidate_count,
+        );
+    }
     let mut references = Vec::new();
     let mut tests = Vec::new();
     let mut docs = Vec::new();
     let (mut reference_count, mut test_count, mut doc_count) = (0usize, 0usize, 0usize);
     let mut files_scanned = 0usize;
-    let mut truncated = candidates.len() > 300;
+    let mut matched_files = 0usize;
+    let mut truncated = candidate_count > 300;
     for path in candidates.into_iter().take(300) {
         if !path.is_file() {
             continue;
@@ -228,10 +260,12 @@ pub fn impact_for_symbol(
         } else {
             None
         };
+        let mut matched_here = false;
         for (index, line) in text.lines().enumerate() {
             if !line_has_identifier(line, bare) {
                 continue;
             }
+            matched_here = true;
             let line_number = index + 1;
             if is_target && def_start > 0 && line_number >= def_start && line_number <= def_end {
                 continue;
@@ -268,6 +302,19 @@ pub fn impact_for_symbol(
                 ),
             }
         }
+        if matched_here {
+            matched_files += 1;
+            if matched_files > MAX_COMMON_IMPACT_FILES {
+                return ambiguous_impact(
+                    symbol,
+                    bare,
+                    &target_rel,
+                    def_start,
+                    def_end,
+                    candidate_count.max(matched_files),
+                );
+            }
+        }
     }
     json!({
         "symbol": symbol,
@@ -290,6 +337,13 @@ pub fn impact_for_symbol(
 }
 
 pub fn impact_summary(impact: &Value) -> String {
+    if impact["ambiguous"].as_bool() == Some(true) {
+        return format!(
+            "`{}` is too common for a bare identifier scan ({} candidate file(s)); not symbol-specific",
+            impact["bare"].as_str().unwrap_or("?"),
+            impact["counts"]["candidate_files"].as_u64().unwrap_or(0),
+        );
+    }
     let counts = &impact["counts"];
     format!(
         "{} source reference(s), {} test mention(s), {} doc mention(s) across {} file(s) (identifier scan)",
@@ -517,25 +571,34 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                     "text": format!("{}: no `read` pass; {}", adapter.name, adapter.capabilities())
                 }));
             }
-            let focus = options.function.as_deref().or_else(|| {
-                if options.start_line.is_some() || options.end_line.is_some() {
+            let focus = if let Some(function) = options.function.as_deref() {
+                Some(function.to_string())
+            } else if options.start_line.is_some() || options.end_line.is_some() {
+                if start <= 1 && end >= total {
+                    None
+                } else {
                     audit
                         .iter()
-                        .find(|function| {
-                            slice_ranges
-                                .get(&function.name)
-                                .is_some_and(|(at, end_at)| {
-                                    let first = line_at(&line_index, *at);
-                                    let last =
-                                        line_at(&line_index, end_at.saturating_sub(1).max(*at));
-                                    first <= end && last >= start
-                                })
+                        .filter_map(|function| {
+                            let (at, end_at) = slice_ranges.get(&function.name)?;
+                            let first = line_at(&line_index, *at);
+                            let last = line_at(&line_index, end_at.saturating_sub(1).max(*at));
+                            if first > end || last < start {
+                                return None;
+                            }
+                            let overlap = last.min(end) - first.max(start) + 1;
+                            Some((overlap, function.line, function.name.clone()))
                         })
-                        .map(|function| function.name.as_str())
-                } else {
-                    None
+                        .max_by(|left, right| {
+                            left.0
+                                .cmp(&right.0)
+                                .then_with(|| right.1.cmp(&left.1))
+                        })
+                        .map(|(_, _, name)| name)
                 }
-            });
+            } else {
+                None
+            };
             for (index, function) in audit.iter().enumerate() {
                 let range = slice_ranges
                     .get(&function.name)
@@ -659,6 +722,7 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 }
             }
             if let Some(name) = focus {
+                let name = name.as_str();
                 let found = audit.iter().find(|function| function.name == name);
                 let line = found.map(|function| function.line).unwrap_or(0);
                 if let Some(function) = found {
@@ -706,11 +770,15 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                 if let Some(risk) = code_reader::body_contract(language, &source, name) {
                     insights.push(json!({"kind": "risk", "line": line, "text": risk}));
                 }
-                if language == Language::Rust
-                    && let Some(crate_dir) = cargo_root(&target)
-                {
+                let impact_value =
+                    impact_for_symbol(&root, &relative_path, name, Some((start, end)));
+                let impact_ambiguous = impact_value["ambiguous"].as_bool().unwrap_or(false);
+                if !impact_ambiguous && language == Language::Rust {
                     let bare = name.rsplit(['.', ':']).next().unwrap_or(name);
-                    let covered = crate::update::covering_test(&crate_dir, bare);
+                    let covered = impact_value["counts"]["tests"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        > 0;
                     insights.push(json!({
                         "kind": "coverage",
                         "line": line,
@@ -754,8 +822,6 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
                         }
                     }
                 }
-                let impact_value =
-                    impact_for_symbol(&root, &relative_path, name, Some((start, end)));
                 insights.push(json!({
                     "kind": "impact",
                     "line": line,
@@ -844,19 +910,25 @@ pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Val
         let outline_data = doc_outline::outline(&source);
         let headings = &outline_data.markdown_headings;
         let total = line_count(&source);
-        for heading in headings.iter().take(MAX_OUTLINE) {
-            let end = headings
-                .iter()
-                .find(|next| next.line > heading.line)
+        let ranged = options.start_line.is_some() || options.end_line.is_some();
+        for (index, heading) in headings.iter().enumerate() {
+            let section_end = headings
+                .get(index + 1)
                 .map(|next| next.line.saturating_sub(1))
                 .unwrap_or(total);
+            if ranged && (heading.line > end || section_end < start) {
+                continue;
+            }
+            if outline.len() >= MAX_OUTLINE {
+                break;
+            }
             outline.push(json!({
                 "kind": "heading",
                 "level": heading.level,
                 "title": heading.title,
                 "line": heading.line,
                 "start_line": heading.line,
-                "end_line": end,
+                "end_line": section_end,
             }));
         }
         insights.push(json!({
@@ -999,16 +1071,6 @@ fn read_text_file(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{}: binary file (not UTF-8)", path.display()))
 }
 
-fn cargo_root(path: &Path) -> Option<PathBuf> {
-    let mut dir = path.parent()?;
-    loop {
-        if dir.join("Cargo.toml").is_file() {
-            return Some(dir.to_path_buf());
-        }
-        dir = dir.parent()?;
-    }
-}
-
 #[derive(Clone)]
 enum LineMatcher {
     Literal { needle: String, ignore_case: bool },
@@ -1108,6 +1170,7 @@ fn rg_matching_files(
     scope: &Path,
     pattern: &str,
     options: &GrepOptions,
+    word: bool,
 ) -> Result<Option<Vec<PathBuf>>, String> {
     if !rg_enabled() {
         return Ok(None);
@@ -1130,6 +1193,9 @@ fn rg_matching_files(
     }
     if options.ignore_case {
         command.arg("--ignore-case");
+    }
+    if word {
+        command.arg("--word-regexp");
     }
     let relative_scope = relative(root, scope);
     command
@@ -1180,7 +1246,7 @@ fn candidate_files(
     if !scope.is_dir() {
         return Ok((vec![scope.to_path_buf()], "direct"));
     }
-    if let Some(mut files) = rg_matching_files(root, scope, pattern, options)? {
+    if let Some(mut files) = rg_matching_files(root, scope, pattern, options, false)? {
         let truncated = files.len() > MAX_GREP_FILES;
         files.truncate(MAX_GREP_FILES);
         let _ = truncated;
@@ -1188,6 +1254,26 @@ fn candidate_files(
     }
     let mut all = Vec::new();
     walk_files(scope, &mut all);
+    Ok((all, "walk"))
+}
+
+fn identifier_candidates(
+    root: &Path,
+    token: &str,
+) -> Result<(Vec<PathBuf>, &'static str), String> {
+    let options = GrepOptions {
+        path: None,
+        regex: false,
+        ignore_case: false,
+        limit: 200,
+        context_lines: 0,
+    };
+    if let Some(mut files) = rg_matching_files(root, root, token, &options, true)? {
+        files.truncate(MAX_GREP_FILES);
+        return Ok((files, "ripgrep"));
+    }
+    let mut all = Vec::new();
+    walk_files(root, &mut all);
     Ok((all, "walk"))
 }
 
@@ -1860,6 +1946,80 @@ mod tests {
     }
 
     #[test]
+    fn read_range_focuses_largest_overlap_and_full_file_has_no_focus() {
+        let dir = scratch("range-focus");
+        let source = "pub fn alpha() -> i64 {\n    1\n}\n\npub fn beta() -> i64 {\n    2\n}\n\npub fn gamma() -> i64 {\n    3\n}\n";
+        std::fs::write(dir.join("lib.rs"), source).unwrap();
+        let report = read_report(
+            &dir,
+            "lib.rs",
+            &ReadOptions {
+                start_line: Some(2),
+                end_line: Some(8),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("range read");
+        assert_eq!(report["impact"]["symbol"], "beta", "{report}");
+        let whole = read_report(
+            &dir,
+            "lib.rs",
+            &ReadOptions {
+                start_line: Some(1),
+                end_line: Some(11),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("whole range read");
+        assert!(whole["impact"].is_null(), "{whole}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_marks_common_bare_names_as_ambiguous_impact_and_skips_coverage() {
+        let dir = scratch("common-impact");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"common_impact\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn validate() -> i64 {\n    1\n}\n").unwrap();
+        for index in 0..45 {
+            std::fs::write(
+                dir.join(format!("src/other{index}.rs")),
+                "// validate\n",
+            )
+            .unwrap();
+        }
+        let report = read_report(
+            &dir,
+            "src/lib.rs",
+            &ReadOptions {
+                function: Some("validate".to_string()),
+                ..ReadOptions::default()
+            },
+        )
+        .expect("common impact read");
+        assert_eq!(report["impact"]["ambiguous"], true, "{report}");
+        let insights = report["insights"].as_array().unwrap();
+        assert!(
+            insights.iter().any(|row| {
+                row["kind"] == "impact"
+                    && row["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("not symbol-specific"))
+            }),
+            "{insights:?}"
+        );
+        assert!(
+            !insights.iter().any(|row| row["kind"] == "coverage"),
+            "common names have no coverage verdict: {insights:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn read_outlines_markdown_sections_and_data_keys() {
         let dir = scratch("read-prose");
         std::fs::write(
@@ -1882,6 +2042,10 @@ mod tests {
         assert!(
             outline.iter().any(|row| row["title"] == "Install"),
             "{outline:?}"
+        );
+        assert!(
+            !outline.iter().any(|row| row["title"] == "Guide"),
+            "a ranged prose read shows only overlapping sections: {outline:?}"
         );
         let insights = report["insights"].as_array().expect("insights");
         assert!(
