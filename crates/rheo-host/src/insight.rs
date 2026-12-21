@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 const MAX_READ_BYTES: usize = 2 * 1024 * 1024;
 const MAX_GREP_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_GREP_FILES: usize = 2000;
+const MAX_GREP_EXPLAIN_LINES: usize = 400;
 const MAX_OUTLINE: usize = 80;
 const MAX_INLINE_CHECK_BYTES: usize = 128 * 1024;
 const MAX_COMMON_IMPACT_FILES: usize = 40;
@@ -1832,6 +1833,12 @@ fn grep_report_with_cache(
                 let detail = symbol_details
                     .entry(name.clone())
                     .or_insert_with(|| {
+                        // Explaining a multi-thousand-line function scans its whole
+                        // body; grep only needs the enclosing name, span, and a cheap
+                        // first-line summary for oversized functions.
+                        if (*end).saturating_sub(*start) + 1 > MAX_GREP_EXPLAIN_LINES {
+                            return summary.clone();
+                        }
                         language
                             .and_then(|language| {
                                 let sentence = code_reader::explain(language, &text, name).ok()?;
@@ -2673,6 +2680,48 @@ mod tests {
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grep_skips_explain_for_very_large_functions() {
+        let dir = scratch("grep-large-function");
+        let mut source = String::from("pub fn needle() -> i64 { 1 }\n\npub fn giant(x: i64) -> i64 {\n");
+        for _ in 0..405 {
+            source.push_str("    x += 1;\n");
+        }
+        source.push_str("    x\n}\n");
+        std::fs::write(dir.join("lib.rs"), source).expect("write");
+        let report = grep_report(
+            &dir,
+            "needle|giant",
+            &GrepOptions {
+                regex: true,
+                ..GrepOptions::default()
+            },
+        )
+        .expect("grep");
+        let file = &report["files"][0];
+        let matches = file["matches"].as_array().expect("matches");
+        let giant = matches
+            .iter()
+            .find(|row| row["symbol"]["name"] == "giant")
+            .expect("giant");
+        assert_eq!(
+            giant["symbol"]["summary"],
+            "fn giant(x: i64) -> i64 {",
+            "{giant}"
+        );
+        let needle = matches
+            .iter()
+            .find(|row| row["symbol"]["name"] == "needle")
+            .expect("needle");
+        assert!(
+            needle["symbol"]["summary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("takes no arguments")),
+            "{needle}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
