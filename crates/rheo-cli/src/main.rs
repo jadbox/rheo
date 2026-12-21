@@ -1261,7 +1261,7 @@ Library:
   rheo ls [--index] [--json]
   rheo rm <name>
   rheo ledger [add <name>|reindex]
-  rheo train library [--model-dir DIR] [--json]
+  rheo train library [--skip-existing] [--model-dir DIR] [--json]
   rheo train <dir> [--model-dir DIR] [--json]
   rheo train usage [--root DIR] [--model-dir DIR] [--json]
   rheo model verify|stats|show|construction|domains|movement|connect <form>... [--model-dir DIR] [--json]

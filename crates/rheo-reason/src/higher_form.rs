@@ -1661,36 +1661,64 @@ pub fn higher_order_digest(orders: &[HigherOrderForm]) -> String {
 
 /// Join the maximal connectors of local provenance orders into higher orders,
 /// recursing level by level until no two children share a contact or the
-/// level cap refuses. If a connector set exceeds the order member bound, the
-/// bound refuses rather than exploding.
+/// level cap refuses. When a connector set exceeds the order member bound,
+/// sorted deterministic chunks up to `MAX_ORDER_MEMBERS` are joined so large
+/// library catalogs still project higher-order structure without exploding.
 pub fn maximal_higher_orders(first_order: &[HigherForm]) -> Vec<HigherOrderForm> {
     let mut result = Vec::new();
-    if first_order.len() < 2 {
+    let mut seen_orders: BTreeSet<String> = BTreeSet::new();
+    let mut sorted_first: Vec<HigherForm> = Vec::new();
+    let mut seen_first: BTreeSet<String> = BTreeSet::new();
+    for form in first_order {
+        if seen_first.insert(form.difference_key()) {
+            sorted_first.push(form.clone());
+        }
+    }
+    sorted_first.sort_by_key(HigherForm::difference_key);
+    if sorted_first.len() < 2 {
         return result;
     }
-    let mut current = match crate::order::highest(first_order) {
-        crate::order::Highest::Found(found) => vec![found.form],
-        crate::order::Highest::Frontier(items) => items.into_iter().map(|item| item.form).collect(),
-        crate::order::Highest::Refused(_) => return result,
-    };
+    let mut current = highest_bounded(&sorted_first);
     while !current.is_empty() {
-        result.extend(current.iter().cloned());
-        if current.len() < 2 {
+        let mut next_round = Vec::new();
+        for order in current {
+            if seen_orders.insert(order.order_key()) {
+                result.push(order.clone());
+                next_round.push(order);
+            }
+        }
+        if next_round.len() < 2 {
             break;
         }
-        let next = match crate::order::highest(&current) {
-            crate::order::Highest::Found(found) => vec![found.form],
-            crate::order::Highest::Frontier(items) => {
-                items.into_iter().map(|item| item.form).collect()
-            }
-            crate::order::Highest::Refused(_) => break,
-        };
+        next_round.sort_by_key(HigherOrderForm::order_key);
+        let next = highest_bounded(&next_round);
         if next.is_empty() {
             break;
         }
         current = next;
     }
     result
+}
+
+fn highest_bounded<D: crate::order::Distinction>(members: &[D]) -> Vec<D::Form>
+where
+    D::Form: Clone,
+{
+    let cap = crate::order::MAX_ORDER_MEMBERS;
+    let mut out = Vec::new();
+    for chunk in members.chunks(cap) {
+        if chunk.len() < 2 {
+            continue;
+        }
+        match crate::order::highest(chunk) {
+            crate::order::Highest::Found(found) => out.push(found.form),
+            crate::order::Highest::Frontier(items) => {
+                out.extend(items.into_iter().map(|item| item.form));
+            }
+            crate::order::Highest::Refused(_) => {}
+        }
+    }
+    out
 }
 
 /// Higher-order forms derived from the catalog's local provenance orders.
@@ -2424,6 +2452,36 @@ mod tests {
                 .any(|atom| atom.contains("loop=present"))
         );
         assert!(!orders[0].differences.is_empty());
+        assert_eq!(
+            higher_order_digest(&orders),
+            higher_order_digest(&higher_orders_of_catalog(&catalog))
+        );
+    }
+
+    #[test]
+    fn catalog_higher_orders_fold_deterministically_beyond_member_cap() {
+        let mut forms = Vec::new();
+        for index in 0..40 {
+            let group = format!("library:book_{index:02}.txt");
+            let tag = format!("tag_{index:02}");
+            for side in ["left", "right"] {
+                let id = format!("book_{index:02}_{side}");
+                let mut form = body_form(&id, Vec::new());
+                form.effects = vec!["loop".to_string(), tag.clone()];
+                form.provenance.sources = vec![group.clone()];
+                forms.push(form);
+            }
+        }
+        let catalog = FormCatalog {
+            builtin: Vec::new(),
+            learned: forms,
+            guide_digests: BTreeMap::new(),
+        };
+        let orders = higher_orders_of_catalog(&catalog);
+        assert!(
+            !orders.is_empty(),
+            "catalog exceeding MAX_ORDER_MEMBERS must fold deterministic chunks"
+        );
         assert_eq!(
             higher_order_digest(&orders),
             higher_order_digest(&higher_orders_of_catalog(&catalog))

@@ -396,6 +396,72 @@ pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
     Ok(inputs)
 }
 
+/// Collect global library documents whose canonical `library:*` key is not in
+/// `skip`, avoiding reading and hashing already-scanned books from disk.
+/// Returns `(inputs, skipped_count)`.
+pub fn library_inputs_excluding(skip: &BTreeSet<String>) -> Result<(Vec<TrainInput>, usize), String> {
+    let entries = rheo_library::enumerate()?;
+    let mut inputs = Vec::new();
+    let mut skipped = 0usize;
+    for entry in entries {
+        if entry.broken {
+            let key = format!("library:{}", entry.name);
+            if skip.contains(&key) {
+                skipped += 1;
+                continue;
+            }
+            inputs.push(TrainInput {
+                key,
+                path: entry.path,
+                kind: "library".to_string(),
+                content: Err("broken_library_entry".to_string()),
+            });
+            continue;
+        }
+        match entry.kind {
+            rheo_library::EntryKind::File => {
+                let key = format!("library:{}", entry.name);
+                if skip.contains(&key) {
+                    skipped += 1;
+                    continue;
+                }
+                let content = if rheo_library::is_text_path(&entry.path) {
+                    fs::read_to_string(&entry.path).map_err(|error| error.to_string())
+                } else {
+                    Err("unsupported_library_file".to_string())
+                };
+                inputs.push(TrainInput {
+                    key,
+                    path: entry.path,
+                    kind: "library".to_string(),
+                    content,
+                });
+            }
+            rheo_library::EntryKind::Folder => {
+                for doc in entry.docs {
+                    let key = format!("library:{}", doc.relpath);
+                    if skip.contains(&key) {
+                        skipped += 1;
+                        continue;
+                    }
+                    let content = if doc.is_text {
+                        fs::read_to_string(&doc.text_path).map_err(|error| error.to_string())
+                    } else {
+                        Err("pending_pdf_conversion".to_string())
+                    };
+                    inputs.push(TrainInput {
+                        key,
+                        path: doc.text_path,
+                        kind: "library".to_string(),
+                        content,
+                    });
+                }
+            }
+        }
+    }
+    Ok((inputs, skipped))
+}
+
 /// Walk a directory once for either model. Shape training includes code and
 /// documents; domain training includes documents only.
 pub fn directory_inputs(
@@ -686,5 +752,21 @@ mod tests {
         assert!(sections[0].has_domain_form());
         let json = serde_json::to_string(&sections).unwrap();
         assert!(!json.contains("plain prose"));
+    }
+
+    #[test]
+    fn library_inputs_excluding_skips_matching_keys() {
+        let (all, skipped_none) = library_inputs_excluding(&BTreeSet::new()).unwrap();
+        assert_eq!(skipped_none, 0);
+        let default = library_inputs().unwrap();
+        assert_eq!(all.len(), default.len());
+        if let Some(first) = all.first() {
+            let mut skip = BTreeSet::new();
+            skip.insert(first.key.clone());
+            let (filtered, skipped_one) = library_inputs_excluding(&skip).unwrap();
+            assert_eq!(skipped_one, 1);
+            assert_eq!(filtered.len() + 1, all.len());
+            assert!(filtered.iter().all(|item| item.key != first.key));
+        }
     }
 }

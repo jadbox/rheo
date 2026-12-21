@@ -191,6 +191,13 @@ fn phrase_score(query: &str, phrase: &str) -> u32 {
 }
 
 pub fn lookup_findings(model: &DomainModel, query: &str) -> Vec<Finding> {
+    lookup_findings_scored(model, query)
+        .into_iter()
+        .map(|(_, finding)| finding)
+        .collect()
+}
+
+pub fn lookup_findings_scored(model: &DomainModel, query: &str) -> Vec<(u32, Finding)> {
     let normalized = normalize_question(query);
     if normalized.is_empty() {
         return Vec::new();
@@ -215,7 +222,7 @@ pub fn lookup_findings(model: &DomainModel, query: &str) -> Vec<Finding> {
             .then_with(|| left.1.form.cmp(&right.1.form))
             .then_with(|| left.1.key.cmp(&right.1.key))
     });
-    scored.into_iter().map(|(_, finding)| finding).collect()
+    scored
 }
 
 pub const MAX_FINDING_SPANS: usize = 32;
@@ -589,6 +596,12 @@ impl DomainModel {
         lookup_findings(self, query)
     }
 
+    /// Resolve a question to scored canonical findings so callers can
+    /// distinguish exact/phrase hits (`>= 800`) from weak partial overlap.
+    pub fn lookup_findings_scored(&self, query: &str) -> Vec<(u32, Finding)> {
+        lookup_findings_scored(self, query)
+    }
+
     pub fn form_efficacy(&self, shape_model: &crate::model::ShapeModel) -> Vec<FormEfficacy> {
         form_efficacy(shape_model, self)
     }
@@ -605,6 +618,40 @@ mod tests {
         assert_eq!(phrase_score("restricted shell", "restricted shell"), 1_000);
         assert_eq!(phrase_score("kidney", "restricted shell"), 0);
         assert_eq!(phrase_score("clifford math", "clifford algebra"), 50);
+        assert!(phrase_score("binary search", "search issues") < 800);
+        assert_eq!(phrase_score("binary search", "binary search"), 1_000);
+    }
+
+    #[test]
+    fn lookup_findings_scored_separates_exact_hits_from_partial_overlap() {
+        let mut model = DomainModel::empty();
+        model.terms.push(crate::domain::CanonicalTerm {
+            id: "term_search_issues".to_string(),
+            name: "search_issues".to_string(),
+            kind: "function".to_string(),
+            aliases: Vec::new(),
+            sources: vec!["book:a".to_string()],
+            domains: Vec::new(),
+            support: 1,
+            kinds: BTreeMap::new(),
+        });
+        model.terms.push(crate::domain::CanonicalTerm {
+            id: "term_binary_search".to_string(),
+            name: "binary_search".to_string(),
+            kind: "algorithm".to_string(),
+            aliases: Vec::new(),
+            sources: vec!["book:b".to_string()],
+            domains: Vec::new(),
+            support: 1,
+            kinds: BTreeMap::new(),
+        });
+        let scored = model.lookup_findings_scored("what is binary search?");
+        assert_eq!(scored[0].1.key, "binary_search");
+        assert_eq!(scored[0].0, 1_000);
+        assert_eq!(scored[1].1.key, "search_issues");
+        assert!(scored[1].0 < 800);
+        let ranked = lookup_findings(&model, "what is binary search?");
+        assert_eq!(ranked[0].key, "binary_search");
     }
 
     use serde_json::json;

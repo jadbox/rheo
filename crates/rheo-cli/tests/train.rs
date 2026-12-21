@@ -819,3 +819,78 @@ fn train_library_also_trains_domains_from_the_blessed_catalog() {
     assert!(models.join("domain-model.manifest.json").is_file());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn train_library_skip_existing_processes_only_newly_added_books() {
+    let root = scratch("skip-existing");
+    let library = root.join("library");
+    let ledger = root.join("ledger");
+    let text = root.join("text");
+    let models = root.join("models");
+    fs::create_dir_all(&library).unwrap();
+    fs::write(
+        library.join("first.md"),
+        "# First\n\nDefinition: A widget is a bounded unit.\n",
+    )
+    .unwrap();
+    let envs = [
+        ("RHEO_LIBRARY_DIR", library.as_path()),
+        ("RHEO_LEDGER_DIR", ledger.as_path()),
+        ("RHEO_TEXT_DIR", text.as_path()),
+    ];
+    let first = run(
+        &[
+            "train",
+            "library",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let first_json = json(&first);
+    assert_eq!(first_json["analyzed"], 1, "{first_json}");
+
+    let repeat = run(
+        &[
+            "train",
+            "library",
+            "--skip-existing",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(repeat.status.success(), "{}", String::from_utf8_lossy(&repeat.stderr));
+    let repeat_json = json(&repeat);
+    assert_eq!(repeat_json["analyzed"], 0, "{repeat_json}");
+    assert_eq!(repeat_json["skipped"], 1, "{repeat_json}");
+    assert_eq!(repeat_json["domains"]["analyzed"], 0, "{repeat_json}");
+    assert_eq!(repeat_json["domains"]["skipped"], 1, "{repeat_json}");
+
+    fs::write(
+        library.join("second.md"),
+        "# Second\n\nDefinition: A gadget is a composable unit.\n",
+    )
+    .unwrap();
+    let added = run(
+        &[
+            "train",
+            "library",
+            "--skip-existing",
+            "--model-dir",
+            models.to_str().unwrap(),
+            "--json",
+        ],
+        &envs,
+    );
+    assert!(added.status.success(), "{}", String::from_utf8_lossy(&added.stderr));
+    let added_json = json(&added);
+    assert_eq!(added_json["analyzed"], 1, "{added_json}");
+    assert_eq!(added_json["skipped"], 1, "{added_json}");
+    assert_eq!(added_json["domains"]["analyzed"], 1, "{added_json}");
+    assert_eq!(added_json["domains"]["skipped"], 1, "{added_json}");
+    let _ = fs::remove_dir_all(&root);
+}

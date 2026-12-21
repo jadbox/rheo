@@ -101,6 +101,94 @@ pub(crate) static RUST_EFFECT_CUES: &[RustEffectCue] = &[
         role: "concurrency",
         prose: &["thread pool", "threads"],
     },
+    RustEffectCue {
+        surface: "fs::write",
+        api: "fs_write",
+        effect: "file_write",
+        effect_kind: "file_effect",
+        role: "output",
+        prose: &["write to a file", "writing a file", "write the contents"],
+    },
+    RustEffectCue {
+        surface: "File::create",
+        api: "file_create",
+        effect: "file_creation",
+        effect_kind: "file_effect",
+        role: "output",
+        prose: &["create a file", "File::create"],
+    },
+    RustEffectCue {
+        surface: "BufReader",
+        api: "buf_reader",
+        effect: "buffered_read",
+        effect_kind: "file_effect",
+        role: "input",
+        prose: &["buffered reader", "BufReader"],
+    },
+    RustEffectCue {
+        surface: "BufWriter",
+        api: "buf_writer",
+        effect: "buffered_write",
+        effect_kind: "file_effect",
+        role: "output",
+        prose: &["buffered writer", "BufWriter"],
+    },
+    RustEffectCue {
+        surface: "HashMap",
+        api: "hash_map",
+        effect: "hash_map_storage",
+        effect_kind: "collection_effect",
+        role: "store",
+        prose: &["hash map", "HashMap"],
+    },
+    RustEffectCue {
+        surface: "BTreeMap",
+        api: "btree_map",
+        effect: "ordered_map_storage",
+        effect_kind: "collection_effect",
+        role: "store",
+        prose: &["BTreeMap", "ordered map"],
+    },
+    RustEffectCue {
+        surface: "Vec::new",
+        api: "vec_new",
+        effect: "vector_storage",
+        effect_kind: "collection_effect",
+        role: "store",
+        prose: &["vector", "Vec::new"],
+    },
+    RustEffectCue {
+        surface: "TcpStream",
+        api: "tcp_stream",
+        effect: "network_stream",
+        effect_kind: "network_effect",
+        role: "transport",
+        prose: &["TcpStream", "TCP stream"],
+    },
+    RustEffectCue {
+        surface: "Command::new",
+        api: "command_new",
+        effect: "process_spawn",
+        effect_kind: "process_effect",
+        role: "exec",
+        prose: &["Command::new", "subprocess", "child process"],
+    },
+    RustEffectCue {
+        surface: "Mutex::new",
+        api: "mutex_new",
+        effect: "mutual_exclusion",
+        effect_kind: "concurrency_effect",
+        role: "sync",
+        prose: &["mutex", "mutual exclusion"],
+    },
+    RustEffectCue {
+        surface: "Arc::new",
+        api: "arc_new",
+        effect: "atomic_refcount",
+        effect_kind: "concurrency_effect",
+        role: "sync",
+        prose: &["atomic reference", "multiple ownership"],
+    },
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -477,5 +565,22 @@ mod tests {
         assert!(listings[0].line_numbers.contains(&4));
         let witnesses = effect_witnesses(&lines, &listings[0]);
         assert!(witnesses.iter().any(|w| w.api == "println"));
+    }
+
+    #[test]
+    fn expanded_rust_stdlib_cues_witness_collections_io_process_and_sync() {
+        let text = "We store counts in a hash map and protect state with a mutex.\n```rust\nfn main() {\n    let map = HashMap::new();\n    let shared = Arc::new(Mutex::new(map));\n    let _ = fs::write(\"out.txt\", \"ok\");\n    let _ = Command::new(\"ls\");\n}\n```\n";
+        let lines: Vec<&str> = text.lines().collect();
+        let listings = code_listings(&lines);
+        let witnesses = effect_witnesses(&lines, &listings[0]);
+        for api in ["hash_map", "arc_new", "mutex_new", "fs_write", "command_new"] {
+            assert!(
+                witnesses.iter().any(|w| w.api == api),
+                "missing cue {api}: {witnesses:?}"
+            );
+        }
+        let hash_map = witnesses.iter().find(|w| w.api == "hash_map").unwrap();
+        assert_eq!(hash_map.role, "store");
+        assert_eq!(hash_map.prose_line, Some(1));
     }
 }

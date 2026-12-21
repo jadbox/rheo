@@ -105,6 +105,7 @@ fn name_tokens(name: &str) -> Vec<String> {
         "formal",
         "mathematics",
         "math",
+        "algebra",
         "theory",
         "system",
         "systems",
@@ -148,7 +149,7 @@ pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
     }
     let left_specific = name_tokens(left);
     let right_specific = name_tokens(right);
-    if left_specific.is_empty() || right_specific.is_empty() {
+    if left_specific.is_empty() && right_specific.is_empty() {
         let left_all = raw_name_tokens(left);
         let right_all = raw_name_tokens(right);
         return left_all.iter().any(|left| {
@@ -156,6 +157,9 @@ pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
                 .iter()
                 .any(|right| token_family_match(left, right))
         });
+    }
+    if left_specific.is_empty() || right_specific.is_empty() {
+        return false;
     }
     left_specific.iter().any(|left| {
         right_specific
@@ -1831,6 +1835,11 @@ pub(crate) fn identifier_from_text(text: &str) -> String {
         "any", "no", "not", "but", "which", "who", "whose", "where", "there", "here", "into",
         "over", "under", "between", "through", "during", "before", "after", "above", "below",
     ];
+    const TRAILING_STOP: &[&str] = &[
+        "he", "she", "his", "her", "their", "my", "our", "your", "i", "me", "us", "them", "can",
+        "may", "might", "must", "will", "shall", "would", "could", "should", "mean", "means", "cf",
+        "also", "only", "still", "even", "such", "own",
+    ];
     let mut picked: Vec<String> = Vec::new();
     for token in text
         .split(|ch: char| !ch.is_ascii_alphanumeric())
@@ -1848,6 +1857,12 @@ pub(crate) fn identifier_from_text(text: &str) -> String {
         if picked.len() >= 4 {
             break;
         }
+    }
+    while picked
+        .last()
+        .is_some_and(|word| STOP.contains(&word.as_str()) || TRAILING_STOP.contains(&word.as_str()))
+    {
+        picked.pop();
     }
     let mut name = picked.join("_");
     if name.len() > 48 {
@@ -2011,7 +2026,9 @@ fn extract_outline_theory_book(
             continue;
         }
         builder.add_concept(&name, kind);
-        builder.add_relation("has_component", &head_name, &name);
+        if !block.title.trim().is_empty() {
+            builder.add_relation("has_component", &head_name, &name);
+        }
         builder.add_relation("asserts", &head_name, &name);
         builder.add_unit_span(
             &block.kind,
@@ -2066,7 +2083,6 @@ fn extract_outline_theory_book(
             }
             let section = section_for(line_no);
             builder.add_concept(&name, kind);
-            builder.add_relation("has_component", &head_name, &name);
             builder.add_relation("asserts", &head_name, &name);
             builder.add_unit_span(form, &name, kind, &section, line_no, line_no);
             builder.claims += 1;
@@ -4212,6 +4228,9 @@ mod tests {
         assert!(domain_names_similar("calculus", "calculus"));
         assert!(!domain_names_similar("business_law", "constitutional_law"));
         assert!(!domain_names_similar("ethics", "formal_logic"));
+        assert!(!domain_names_similar("algebra", "clifford_algebra"));
+        assert!(!domain_names_similar("linear_algebra", "clifford_algebra"));
+        assert!(domain_names_similar("logic", "formal_logic"));
     }
 
     fn js_page_language_book() -> String {

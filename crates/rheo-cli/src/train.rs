@@ -6,8 +6,72 @@
 //! already analyzed files are skipped by content hash in the manifest.
 
 use rheo_host::model::{self, TrainReport};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+fn skip_keys_for_shape(dir: &Path) -> Result<BTreeSet<String>, String> {
+    let Some(manifest) = model::load_manifest(dir)? else {
+        return Ok(BTreeSet::new());
+    };
+    if manifest.extractor != model::MODEL_EXTRACTOR {
+        return Err(format!(
+            "`--skip-existing` refused: shape manifest extractor `{}` differs from `{}`; rerun without `--skip-existing`",
+            manifest.extractor,
+            model::MODEL_EXTRACTOR
+        ));
+    }
+    Ok(manifest.sources.into_keys().collect())
+}
+
+fn skip_keys_for_domain(dir: &Path) -> Result<BTreeSet<String>, String> {
+    let Some(manifest) = rheo_host::domain::load_domain_manifest(dir)? else {
+        return Ok(BTreeSet::new());
+    };
+    if manifest.extractor != rheo_host::domain::DOMAIN_EXTRACTOR {
+        return Err(format!(
+            "`--skip-existing` refused: domain manifest extractor `{}` differs from `{}`; rerun without `--skip-existing`",
+            manifest.extractor,
+            rheo_host::domain::DOMAIN_EXTRACTOR
+        ));
+    }
+    Ok(manifest.sources.into_keys().collect())
+}
+
+fn existing_shape_report(dir: &Path, skipped: usize) -> Result<TrainReport, String> {
+    let existing = model::load(dir)?.unwrap_or_else(model::ShapeModel::empty);
+    let (model_path, manifest_path) = model::model_paths(dir);
+    Ok(TrainReport {
+        model_id: existing.model_id,
+        parent_id: existing.parent_id,
+        skipped,
+        shapes_total: existing.shapes.len(),
+        model_path,
+        manifest_path,
+        ..TrainReport::default()
+    })
+}
+
+fn existing_domain_report(
+    dir: &Path,
+    skipped: usize,
+) -> Result<rheo_host::domain::DomainTrainReport, String> {
+    let existing = rheo_host::domain::load_domain_model(dir)?
+        .unwrap_or_else(rheo_host::domain::DomainModel::empty);
+    let (model_path, manifest_path) = rheo_host::domain::domain_paths(dir);
+    let ledger = existing.ledger_stats();
+    let domains_total = existing.domains.len();
+    Ok(rheo_host::domain::DomainTrainReport {
+        model_id: existing.model_id,
+        parent_id: existing.parent_id,
+        skipped,
+        domains_total,
+        ledger,
+        model_path,
+        manifest_path,
+        ..rheo_host::domain::DomainTrainReport::default()
+    })
+}
 
 pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
@@ -16,22 +80,25 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut domain_source: Option<String> = None;
     let mut core_path: Option<PathBuf> = None;
     let mut blessed_catalog: Option<PathBuf> = None;
+    let mut skip_existing = false;
     let mut json_out = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo train library [--model-dir DIR] [--json]\n\
+                    "usage: rheo train library [--skip-existing] [--model-dir DIR] [--json]\n\
                      \x20      rheo train <dir> [--model-dir DIR] [--json]\n\
-                     \x20      rheo train domains [library|DIR] [--model-dir DIR] [--json]\n\
+                     \x20      rheo train domains [library|DIR] [--skip-existing] [--model-dir DIR] [--json]\n\
                      \n\
                      Learn a text-free shape model (`shape-model.rheom`) and a file-hash\n\
                      cache (`shape-model.manifest.json`). Default model dir: ./models\n\
                      (or $RHEO_MODEL_DIR). `library` trains the shape model and the domain\n\
                      model over the full global library; `<dir>` recursively scans code and\n\
                      documents. Unchanged files whose hash matches the manifest are skipped;\n\
-                     the source tree is never modified. `usage` learns only from applied plan\n\
+                     `--skip-existing` skips reading and hashing library books whose keys\n\
+                     are already recorded in the manifest (refuses on extractor mismatch).\n\
+                     The source tree is never modified. `usage` learns only from applied plan\n\
                      receipts with passed witnesses under --root. `--core FILE` and\n\
                      `--blessed-catalog FILE` seed domain training (library defaults:\n\
                      ./domains/core.rhl and ./domains/catalog.json)."
@@ -66,6 +133,10 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 root = PathBuf::from(value);
                 index += 2;
             }
+            "--skip-existing" => {
+                skip_existing = true;
+                index += 1;
+            }
             "--json" => {
                 json_out = true;
                 index += 1;
@@ -91,10 +162,17 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let target = target.ok_or("usage: rheo train library | rheo train <dir>")?;
     let dir = model::model_dir(model_dir.as_deref())?;
     if target == "domains" {
+        let mut skipped_existing = 0usize;
         let (label, inputs) = if domain_source.as_deref() == Some("library") {
             crate::library::convert_missing_folder_pdfs(None);
-            let inputs = rheo_host::domain::library_inputs()?;
-            if inputs.is_empty() {
+            let skip = if skip_existing {
+                skip_keys_for_domain(&dir)?
+            } else {
+                BTreeSet::new()
+            };
+            let (inputs, skipped) = rheo_host::learn::library_inputs_excluding(&skip)?;
+            skipped_existing = skipped;
+            if inputs.is_empty() && skipped_existing == 0 {
                 return Err(
                     "global library is empty; add documents with `rheo add <file|folder>`"
                         .to_string(),
@@ -129,13 +207,19 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 .filter(|path| path.is_file())
         });
         let mut accepted = Vec::new();
-        let report = rheo_host::domain::train_domains_with_seeds_progress(
-            &dir,
-            inputs,
-            core.as_deref(),
-            catalog.as_deref(),
-            &mut |event| print_domain_progress(&event, &mut accepted),
-        )?;
+        let report = if inputs.is_empty() && skipped_existing > 0 {
+            existing_domain_report(&dir, skipped_existing)?
+        } else {
+            let mut report = rheo_host::domain::train_domains_with_seeds_progress(
+                &dir,
+                inputs,
+                core.as_deref(),
+                catalog.as_deref(),
+                &mut |event| print_domain_progress(&event, &mut accepted),
+            )?;
+            report.skipped += skipped_existing;
+            report
+        };
         let _ = absorb_domain_forms(&dir, &mut None)?;
         if json_out {
             println!(
@@ -192,14 +276,31 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut domain_report: Option<rheo_host::domain::DomainTrainReport> = None;
     let (label, report) = if target == "library" {
         crate::library::convert_missing_folder_pdfs(None);
-        let inputs = model::library_inputs()?;
-        if inputs.is_empty() {
+        let shape_skip = if skip_existing {
+            skip_keys_for_shape(&dir)?
+        } else {
+            BTreeSet::new()
+        };
+        let (inputs, shape_skipped) = rheo_host::learn::library_inputs_excluding(&shape_skip)?;
+        if inputs.is_empty() && shape_skipped == 0 {
             return Err(
                 "global library is empty; add documents with `rheo add <file|folder>`".to_string(),
             );
         }
-        let mut report = model::train_inputs(&dir, inputs)?;
-        let domain_inputs = rheo_host::domain::library_inputs()?;
+        let mut report = if inputs.is_empty() {
+            existing_shape_report(&dir, shape_skipped)?
+        } else {
+            let mut report = model::train_inputs(&dir, inputs)?;
+            report.skipped += shape_skipped;
+            report
+        };
+        let domain_skip = if skip_existing {
+            skip_keys_for_domain(&dir)?
+        } else {
+            BTreeSet::new()
+        };
+        let (domain_inputs, domain_skipped) =
+            rheo_host::learn::library_inputs_excluding(&domain_skip)?;
         if !domain_inputs.is_empty() {
             let core = core_path.clone().or_else(|| {
                 PathBuf::from("domains/core.rhl")
@@ -212,15 +313,19 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                     .then(|| PathBuf::from("domains/catalog.json"))
             });
             let mut accepted = Vec::new();
-            domain_report = Some(rheo_host::domain::train_domains_with_seeds_progress(
+            let mut trained_domains = rheo_host::domain::train_domains_with_seeds_progress(
                 &dir,
                 domain_inputs,
                 core.as_deref(),
                 catalog.as_deref(),
                 &mut |event| print_domain_progress(&event, &mut accepted),
-            )?);
+            )?;
+            trained_domains.skipped += domain_skipped;
+            domain_report = Some(trained_domains);
             let mut shape_report = Some(&mut report);
             let _ = absorb_domain_forms(&dir, &mut shape_report)?;
+        } else if domain_skipped > 0 {
+            domain_report = Some(existing_domain_report(&dir, domain_skipped)?);
         }
         ("library".to_string(), report)
     } else if target == "usage" {

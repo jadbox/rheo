@@ -189,7 +189,12 @@ pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> 
     } else {
         Vec::new()
     };
-    let mut findings = model.lookup_findings(&question);
+    let mut findings: Vec<_> = model
+        .lookup_findings_scored(&question)
+        .into_iter()
+        .filter(|(score, _)| *score >= 800)
+        .map(|(_, finding)| finding)
+        .collect();
     let library_spans = rheo_host::finding::attach_library_spans(&mut findings, &documents);
     let top_finding = findings.into_iter().next();
     match model.answer_question(&question) {
