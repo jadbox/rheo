@@ -1044,7 +1044,8 @@ rheo overview src/lib.rs
   TypeScript existing whole-file and diff writes run the same red-before gate
   with `node --test`; Python also supports `rebuild`. `.sh`/`.bash` writes use
   a syntax-only `bash -n` gate (receipt `red: none (syntax)`). The diff write
-  handles `.rs`/`.py`/`.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.md`/`.txt`/`.sh`/`.bash`.
+  handles `.rs`/`.py`/`.ts`/`.tsx`/`.js`/`.mjs`/`.cjs`/`.md`/`.txt`/`.sh`/`.bash`;
+  `.wgsl` is a content witness (static WGSL review, no behavioral red-before).
   A new file needs no working-tree snapshot; when the edited file itself is
   dirty, the gate auto-snapshots that target (`dirty-snapshot`) while refusing
   to pull unrelated dirty files in silently; pass `snapshot_files` to overlay

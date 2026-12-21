@@ -1699,3 +1699,14 @@ tier, scope, interval, or order level.
   Falsifiers: `cargo test -p rheo-cli --test selfhost_feature` **1 passed**;
   `cargo test -p rheo-cli --bins worktree::tests::warm_worktree_resets_to_the_repository_head`
   **1 passed**; clippy `-D warnings` clean for `rheo-read` and `rheo-cli`.
+
+- `[x]` **V12.3 — WGSL diff as content witness (E4i).** A recognised source
+  language with no behavioral diff gate (WGSL) is no longer classified as an
+  unchecked manifest/bench/example/build script. `content_witness_path` keeps
+  its after image in `diff_red`, marks a changed WGSL file as production
+  content for `content_only`, and leaves the Rust side's red-before intact.
+  Multi-file `.rs` + `.wgsl` patches write through `heal --diff` without
+  `unchecked files`; WGSL-only diffs receive a content-witness receipt instead
+  of a fake red. Falsifiers: new `cargo test -p rheo-cli --test wgsl_diff`
+  **1 passed**; `diff_write` **29 passed**; `wgsl` **10 passed**; clippy
+  `-D warnings` clean for `rheo-cli`.

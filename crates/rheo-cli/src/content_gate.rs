@@ -2909,9 +2909,24 @@ fn is_shell_path(path: &str) -> bool {
     )
 }
 
+/// A recognised source language with no behavioral diff gate (WGSL): the
+/// file is still source, not a manifest or build script, so a patch gets a
+/// content-witness receipt and the crate suite runs when another file needs
+/// one, rather than an `unchecked` refusal.
+fn content_witness_path(path: &str) -> bool {
+    if path.starts_with("benches/")
+        || path.starts_with("examples/")
+        || path == "build.rs"
+    {
+        return false;
+    }
+    rheo_code::code_reader::adapter_for(Path::new(path))
+        .is_some_and(|adapter| adapter.language.is_some() && !adapter.diff_gate)
+}
+
 fn unchecked_path(path: &str) -> bool {
     let prose = path.ends_with(".md") || path.ends_with(".txt");
-    if prose || is_shell_path(path) {
+    if prose || is_shell_path(path) || content_witness_path(path) {
         return false;
     }
     let gate = rheo_code::code_reader::adapter_for(Path::new(path))
@@ -3959,6 +3974,14 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         if unchecked_path(path) {
             return true;
         }
+        if content_witness_path(path) {
+            let unchanged = before.get(path).and_then(|value| value.as_ref())
+                == after.get(path).and_then(|value| value.as_ref());
+            if !unchanged {
+                production_changed = true;
+            }
+            return unchanged;
+        }
         let Some(language) = rheo_code::code_reader::adapter_for(Path::new(path))
             .and_then(|adapter| adapter.language)
         else {
@@ -4563,7 +4586,7 @@ fn diff_red(
     for path in files {
         let b = before.get(path).and_then(|value| value.as_ref());
         let a = after.get(path).and_then(|value| value.as_ref());
-        if unchecked_path(path) {
+        if unchecked_path(path) || content_witness_path(path) {
             red.insert(path.clone(), a.cloned());
             continue;
         }
