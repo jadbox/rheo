@@ -1710,3 +1710,15 @@ tier, scope, interval, or order level.
   of a fake red. Falsifiers: new `cargo test -p rheo-cli --test wgsl_diff`
   **1 passed**; `diff_write` **29 passed**; `wgsl` **10 passed**; clippy
   `-D warnings` clean for `rheo-cli`.
+
+- `[x]` **V12.4 — Log-driven write latency and pragmatism polish.** Reading
+  the recent dzog3d trace showed writes taking ~19–20s while the oracle took
+  0.9s: every plan/session snapshot re-read all 1.4GB of `sources/*.mp4`, and
+  the MCP/plan layer repeated the scan. Files above 1MiB now use a bounded
+  metadata + 64KiB head/tail stamp instead of full content hashing, so small
+  source/docs remain exact and large media scans stay cheap. Also accepted
+  quoted `panels` strings (`"2x2"`) and auto-forward `--base HEAD` for clean
+  `edits` targets on a dirty tree. Measured on a 512MiB fixture: MCP change
+  write **1.76s** (down from the 20.4s trace pattern); targeted `session` tests
+  **6 passed**, MCP snapshot tests **2 passed**, operations/image unit suites
+  passed; clippy `-D warnings` clean for `rheo-host` and `rheo-cli`.
