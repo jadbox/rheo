@@ -897,7 +897,10 @@ impl Grid {
 /// Parse an explicit tile grid: 1, 2/2x1, 1x2, or 2x2. An explicit grid is
 /// the caller's tile option for a contact sheet/comparison image.
 pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
-    let value = value.trim();
+    let value = value
+        .trim()
+        .trim_matches(|ch| matches!(ch, '"' | '\'' | '`'))
+        .trim();
     let (cols, rows) = match value.split_once('x').or_else(|| value.split_once('X')) {
         Some((cols, rows)) => (cols, rows),
         None => (value, "1"),
@@ -3360,6 +3363,8 @@ mod tests {
         assert_eq!(parse_panel_grid("2x1"), Ok(Grid { cols: 2, rows: 1 }));
         assert_eq!(parse_panel_grid("1x2"), Ok(Grid { cols: 1, rows: 2 }));
         assert_eq!(parse_panel_grid("2x2"), Ok(Grid { cols: 2, rows: 2 }));
+        assert_eq!(parse_panel_grid("\"2x2\""), Ok(Grid { cols: 2, rows: 2 }));
+        assert_eq!(parse_panel_grid("'2x1'"), Ok(Grid { cols: 2, rows: 1 }));
         for value in ["3", "3x1", "4", "5", "5x1", "3x2", "4x4"] {
             let error = parse_panel_grid(value).expect_err(value);
             assert!(error.contains("at most 4 panels per call"), "{error}");

@@ -4,6 +4,8 @@
 use plugin_lsp::{Symbol, TestedReport, WorkspaceIndex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -733,21 +735,59 @@ pub fn pin_model_snapshot(value: &mut serde_json::Value, target: &Path) -> bool 
     inserted
 }
 
+/// Files above this size (videos, models, large assets) are pinned by metadata
+/// plus a bounded head/tail digest instead of reading the whole file into the
+/// snapshot hash on every operation.
+const FAST_STAMP_FILE_BYTES: u64 = 1024 * 1024;
+const FAST_STAMP_CHUNK_BYTES: u64 = 64 * 1024;
+
 fn read_stamp(path: &Path) -> Result<Option<FileStamp>, String> {
     match std::fs::metadata(path) {
         Ok(meta) if meta.is_file() => {
-            let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-            let hash = content_digest(&bytes);
+            let len = meta.len();
+            let hash = if len <= FAST_STAMP_FILE_BYTES {
+                let bytes =
+                    std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+                content_digest(&bytes)
+            } else {
+                large_file_stamp(path, &meta)?
+            };
             Ok(Some(FileStamp {
                 exists: true,
                 hash,
-                len: meta.len(),
+                len,
             }))
         }
         Ok(_) => Ok(None),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("{}: {error}", path.display())),
     }
+}
+
+fn large_file_stamp(path: &Path, meta: &std::fs::Metadata) -> Result<String, String> {
+    let mut file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let len = meta.len();
+    let chunk = len.min(FAST_STAMP_CHUNK_BYTES) as usize;
+    let mut head = vec![0u8; chunk];
+    file.read_exact(&mut head)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.seek(SeekFrom::Start(len.saturating_sub(chunk as u64)))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut tail = vec![0u8; chunk];
+    file.read_exact(&mut tail)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut canonical = Vec::with_capacity(16 + head.len() + tail.len());
+    canonical.extend_from_slice(&len.to_le_bytes());
+    canonical.extend_from_slice(&modified.to_le_bytes());
+    canonical.extend_from_slice(&head);
+    canonical.extend_from_slice(&tail);
+    Ok(format!("fast-{}", content_digest(&canonical)))
 }
 
 /// Stable content digest shared by session pins and witness receipts.
@@ -885,6 +925,33 @@ mod tests {
             session.read(Path::new("src/lib.rs")).unwrap().as_deref(),
             Some("pub fn f() -> i32 { 2 }\n")
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_large_file_is_pinned_by_metadata_and_bounded_edges() {
+        let root = scratch("large-stamp");
+        let path = root.join("clip.bin");
+        let size = 1024 * 1024 + 1024;
+        std::fs::write(&path, vec![7u8; size]).unwrap();
+        let stamp = read_stamp(&path).unwrap().unwrap();
+        assert!(stamp.hash.starts_with("fast-"), "{stamp:?}");
+        let session = ProjectSession::open(&root).expect("session");
+        let first = session.snapshot_id().to_string();
+        assert_eq!(
+            ProjectSession::open(&root).unwrap().snapshot_id(),
+            first,
+            "large-file metadata pin is deterministic"
+        );
+        assert_eq!(
+            session.read(Path::new("clip.bin")).err().as_deref(),
+            None,
+            "a large text file remains readable"
+        );
+        std::fs::write(&path, vec![8u8; size]).unwrap();
+        let mut session = session;
+        assert!(session.refresh_if_stale().unwrap());
+        assert_ne!(session.snapshot_id(), first);
         let _ = std::fs::remove_dir_all(&root);
     }
 

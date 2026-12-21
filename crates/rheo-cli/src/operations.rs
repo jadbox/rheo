@@ -695,7 +695,12 @@ fn optional_panels(arguments: &Value) -> Result<Option<String>, String> {
     }
     let text = match value {
         Value::Number(number) => number.as_u64().map(|number| number.to_string()),
-        Value::String(text) => Some(text.trim().to_string()),
+        Value::String(text) => Some(
+            text.trim()
+                .trim_matches(|ch| matches!(ch, '"' | '\'' | '`'))
+                .trim()
+                .to_string(),
+        ),
         _ => None,
     };
     let Some(text) = text.filter(|text| !text.is_empty()) else {
@@ -1740,6 +1745,9 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     }
     snapshots.sort();
     snapshots.dedup();
+    let auto_base = args.base.is_none()
+        && snapshots.is_empty()
+        && crate::worktree::dirty(&git_root)?;
     let proposed = content_file(&patch)?;
     let mut cli = vec![
         "heal".to_string(),
@@ -1764,6 +1772,9 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     if let Some(base) = &args.base {
         cli.push("--base".to_string());
         cli.push(base.clone());
+    } else if auto_base {
+        cli.push("--base".to_string());
+        cli.push("HEAD".to_string());
     }
     if let Some(suite) = &args.suite {
         cli.push("--test".to_string());
@@ -2402,6 +2413,15 @@ mod tests {
             panic!("inspect image");
         };
         assert_eq!(args.roles.as_deref(), Some("tl,tr,bl,br"));
+        let quoted = parse(
+            "inspect_image",
+            &json!({"path": "sheet.png", "panels": "\"2x2\""}),
+        )
+        .expect("quoted panel grid");
+        let Operation::InspectImage(args) = quoted else {
+            panic!("inspect image");
+        };
+        assert_eq!(args.panels.as_deref(), Some("2x2"));
     }
 
     #[test]
@@ -2954,6 +2974,27 @@ mod tests {
         assert!(
             !cli.iter().any(|arg| arg == "--snapshot-file"),
             "clean target with base needs no snapshot: {cli:?}"
+        );
+        if let Some(path) = cleanup {
+            let _ = std::fs::remove_file(path);
+        }
+        let auto_base = parse(
+            "change",
+            &json!({
+                "root": dir.display().to_string(),
+                "edits": [{"path": "src/lib.rs", "old_string": "fn a() {}", "new_string": "fn a() {  }"}]
+            }),
+        )
+        .expect("dirty tree clean-target edits");
+        let (cli, cleanup) = auto_base.prepare_cli().expect("auto base edits cli");
+        assert!(
+            cli.windows(2)
+                .any(|pair| pair[0] == "--base" && pair[1] == "HEAD"),
+            "{cli:?}"
+        );
+        assert!(
+            !cli.iter().any(|arg| arg == "--snapshot-file"),
+            "clean target needs no snapshot: {cli:?}"
         );
         if let Some(path) = cleanup {
             let _ = std::fs::remove_file(path);
