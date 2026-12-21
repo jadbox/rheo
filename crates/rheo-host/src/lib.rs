@@ -40,6 +40,7 @@ pub mod ocr;
 pub mod outcome;
 pub mod paths;
 mod plan;
+pub mod privacy;
 mod program;
 mod query;
 pub mod reflect;

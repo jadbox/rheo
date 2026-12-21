@@ -3395,7 +3395,7 @@ fn record_program_query(
     }
     let _ = rheo_host::ledger::record_query_participation(
         &dir,
-        &format!("query:{}", request.trim()),
+        &rheo_host::privacy::query_key_for(request),
         participation,
         refusal.map(str::to_string),
     );

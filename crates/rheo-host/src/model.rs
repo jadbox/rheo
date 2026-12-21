@@ -56,6 +56,8 @@ pub struct ShapeRecord {
     #[serde(default)]
     pub provenance: Vec<ShapeProvenance>,
     pub tier: String,
+    #[serde(default)]
+    pub scope: crate::privacy::Scope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -175,7 +177,11 @@ impl ShapeModel {
         surface: &str,
         source_hash: &str,
     ) {
-        if role.trim().is_empty() || surface.trim().is_empty() || source_hash.trim().is_empty() {
+        if role.trim().is_empty()
+            || surface.trim().is_empty()
+            || source_hash.trim().is_empty()
+            || !crate::privacy::is_public_surface(surface)
+        {
             return;
         }
         let row = json!({
@@ -314,6 +320,26 @@ impl ShapeModel {
             .collect()
     }
 
+    pub fn verify_privacy(&self) -> Result<(), String> {
+        for shape in &self.shapes {
+            crate::privacy::verify_scope(&shape.scope)?;
+            for provenance in &shape.provenance {
+                crate::privacy::verify_source_privacy(&provenance.source)?;
+            }
+        }
+        for section in &self.sections {
+            crate::privacy::verify_source_privacy(&section.source)?;
+        }
+        for binding in &self.surface_bindings {
+            let surface = binding
+                .get("surface")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "shape model privacy: surface binding has no surface".to_string())?;
+            crate::privacy::verify_surface_privacy(surface)?;
+        }
+        Ok(())
+    }
+
     pub fn verify(&self) -> Result<(), String> {
         if self.semantics != MODEL_SEMANTICS {
             return Err(format!(
@@ -327,6 +353,7 @@ impl ShapeModel {
                 self.vocabulary
             ));
         }
+        self.verify_privacy()?;
         let mut seen = BTreeSet::new();
         for shape in &self.shapes {
             if !seen.insert(shape.id.as_str()) {
@@ -481,6 +508,7 @@ impl ShapeRecord {
             constraints: Vec::new(),
             provenance,
             tier: SHAPE_TIER.to_string(),
+            scope: crate::privacy::Scope::Shared,
         };
         record.provenance.sort();
         record.provenance.dedup();
@@ -726,10 +754,11 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         };
         let hash = crate::session::content_digest(content.as_bytes());
-        if cache.hit(&manifest.sources, &input.key, &hash, &input.kind)
+        let source_key = crate::privacy::source_ref(&input.kind, &input.key);
+        if cache.hit(&manifest.sources, &source_key, &hash, &input.kind)
             && manifest
                 .sources
-                .get(&input.key)
+                .get(&source_key)
                 .and_then(|row| row.ledger_event.as_deref())
                 .is_some_and(|event_id| ledger.events.iter().any(|record| record.id == event_id))
         {
@@ -759,7 +788,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         let mut grouped: BTreeMap<String, (ShapeRecord, BTreeSet<(String, String)>)> =
             BTreeMap::new();
         for shape in extracted {
-            let (prepared, bindings) = shape.into_provenance(&input.key, &hash, &input.kind);
+            let (prepared, bindings) = shape.into_provenance(&source_key, &hash, &input.kind);
             let id = prepared.id.clone();
             if let Some((_, known_bindings)) = grouped.get_mut(&id) {
                 // One source contributes one representative witness per shape;
@@ -795,10 +824,10 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             }
         }
         let normalized = learn::normalize_document(&content);
-        let sections = section_index(&input.key, &hash, &input.kind, &normalized);
+        let sections = section_index(&source_key, &hash, &input.kind, &normalized);
         model
             .sections
-            .retain(|section| section.source != input.key || section.source_hash == hash);
+            .retain(|section| section.source != source_key || section.source_hash == hash);
         for section in sections {
             if !model.sections.contains(&section) {
                 model.sections.push(section);
@@ -808,7 +837,7 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
         let observe = crate::ledger::ObserveEvent {
             model: "shape-model".to_string(),
             schema: "shape".to_string(),
-            source: input.key.clone(),
+            source: source_key.clone(),
             source_hash: hash.clone(),
             evidence: format!("shape_source:{hash}"),
             units: count,
@@ -824,9 +853,13 @@ pub fn train_inputs(model_dir: &Path, mut inputs: Vec<TrainInput>) -> Result<Tra
             ledger_dirty = true;
         }
         manifest.sources.insert(
-            input.key,
+            source_key.clone(),
             TrainedSource {
-                path: input.path.display().to_string(),
+                path: if source_key == input.key {
+                    input.path.display().to_string()
+                } else {
+                    source_key.clone()
+                },
                 hash,
                 kind: input.kind,
                 extractor: MODEL_EXTRACTOR.to_string(),
@@ -964,7 +997,7 @@ pub fn absorb_domain_forms(
                 domain_form_slots(form),
                 json!({"form": form}),
                 vec![ShapeProvenance {
-                    source: evidence.source.clone(),
+                    source: crate::privacy::source_ref("domain", &evidence.source),
                     source_hash: evidence.source_hash.clone(),
                     kind: "domain".to_string(),
                     locator: unit.locator.clone(),
@@ -3360,6 +3393,112 @@ Listing 1-2: Listening with a thread.\n";
                 && binding.get("surface").and_then(Value::as_str) == Some("fn")
         }));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn private_paths_and_symbols_stay_out_of_shared_shape_storage() {
+        let dir = scratch("privacy-train");
+        let model_dir = dir.join("models");
+        let source = dir.join("acme").join("auth.rs");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        let content = "pub struct AcmeSecretVault;\nimpl AcmeSecretVault {\n    pub fn unlock_token(&self) -> u64 { 42 }\n}\n";
+        fs::write(&source, content).unwrap();
+        let inputs = vec![TrainInput {
+            key: format!("dir:{}", source.display()),
+            path: source.clone(),
+            kind: "code".to_string(),
+            content: Ok(content.to_string()),
+        }];
+        train_inputs(&model_dir, inputs).unwrap();
+        let model = load(&model_dir).unwrap().unwrap();
+        model.verify().unwrap();
+        let model_text = fs::read_to_string(model_paths(&model_dir).0).unwrap();
+        let ledger_text = fs::read_to_string(crate::ledger::ledger_path(&model_dir)).unwrap();
+        for leaked in ["acme", "auth.rs", "AcmeSecretVault", "unlock_token"] {
+            assert!(
+                !model_text.contains(leaked),
+                "model leaked {leaked}: {model_text}"
+            );
+            assert!(
+                !ledger_text.contains(leaked),
+                "ledger leaked {leaked}: {ledger_text}"
+            );
+        }
+        assert!(
+            model
+                .shapes
+                .iter()
+                .flat_map(|shape| &shape.provenance)
+                .all(|prov| prov.source.starts_with("blind:")),
+            "private provenance must be blind: {:?}",
+            model
+                .shapes
+                .iter()
+                .map(|shape| &shape.provenance)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            model
+                .surface_bindings
+                .iter()
+                .all(|binding| binding["surface"] == "fn")
+        );
+        let manifest = load_manifest(&model_dir).unwrap().unwrap();
+        assert!(
+            manifest.sources.keys().all(|key| key.starts_with("blind:")),
+            "manifest keys leaked: {:?}",
+            manifest.sources.keys().collect::<Vec<_>>()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn model_verify_privacy_refuses_private_paths_and_non_allowlisted_surfaces() {
+        let mut model = ShapeModel::empty();
+        let mut shape = ShapeRecord::new(
+            "claim",
+            BTreeMap::new(),
+            json!({"form": "claim"}),
+            vec![ShapeProvenance {
+                source: "/private/acme/auth.rs".to_string(),
+                source_hash: "h".to_string(),
+                kind: "code".to_string(),
+                locator: "line:1".to_string(),
+            }],
+        );
+        shape.id = shape.compute_id();
+        model.upsert(shape);
+        model.normalize();
+        model.model_id = model.compute_id();
+        let path_error = model.verify().unwrap_err();
+        assert!(path_error.contains("private source"), "{path_error}");
+
+        let mut clean = ShapeModel::empty();
+        let mut shape = ShapeRecord::new(
+            "claim",
+            BTreeMap::new(),
+            json!({"form": "claim"}),
+            vec![ShapeProvenance {
+                source: "blind:abc".to_string(),
+                source_hash: "h".to_string(),
+                kind: "code".to_string(),
+                locator: "line:1".to_string(),
+            }],
+        );
+        shape.id = shape.compute_id();
+        clean.upsert(shape);
+        clean.normalize();
+        clean.model_id = clean.compute_id();
+        clean.verify().unwrap();
+        clean.surface_bindings.push(json!({
+            "shape": clean.shapes[0].id,
+            "role": "token",
+            "surface": "AcmeSecretVault",
+            "source_hash": "h"
+        }));
+        clean.model_id = clean.compute_id();
+        let surface_error = clean.verify().unwrap_err();
+        assert!(surface_error.contains("allowlist"), "{surface_error}");
     }
 
     #[test]

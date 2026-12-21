@@ -294,6 +294,27 @@ impl LearningLedger {
         id
     }
 
+    /// Append a batch of events while updating the ledger digest once at the
+    /// end. Avoids O(n^2) canonicalization when rebuilding large ledgers.
+    pub fn append_many(
+        &mut self,
+        events: impl IntoIterator<Item = LearningEvent>,
+    ) -> Result<Vec<String>, String> {
+        let mut ids = Vec::new();
+        for event in events {
+            let parent = self.tail().to_string();
+            let id = Self::event_id(&parent, &event)?;
+            self.events.push(LedgerRecord {
+                id: id.clone(),
+                parent,
+                event,
+            });
+            ids.push(id);
+        }
+        self.ledger_id = self.compute_id();
+        Ok(ids)
+    }
+
     /// Append only when the same event payload is not already in the chain.
     /// This keeps repeated or cached training runs idempotent while preserving
     /// the parent chain.
@@ -303,6 +324,44 @@ impl LearningLedger {
         }
         let id = self.append(event);
         (id, true)
+    }
+
+    pub fn verify_privacy(&self) -> Result<(), String> {
+        for record in &self.events {
+            match &record.event {
+                LearningEvent::Query { participation } => {
+                    if !crate::privacy::is_hashed_query_key(&participation.query_key) {
+                        return Err(format!(
+                            "learning ledger privacy: query key `{}` must be hashed",
+                            participation.query_key
+                        ));
+                    }
+                }
+                LearningEvent::Unresolved {
+                    query_key, tokens, ..
+                } => {
+                    if !crate::privacy::is_hashed_query_key(query_key) {
+                        return Err(format!(
+                            "learning ledger privacy: unresolved key `{query_key}` must be hashed"
+                        ));
+                    }
+                    if tokens.is_empty() || tokens.iter().any(|token| !token.starts_with("gap:")) {
+                        return Err(
+                            "learning ledger privacy: unresolved tokens must be abstract gap signatures"
+                                .to_string(),
+                        );
+                    }
+                }
+                LearningEvent::Observe { observe } => {
+                    crate::privacy::verify_source_privacy(&observe.source)?;
+                }
+                LearningEvent::Distinction { distinction } => {
+                    crate::privacy::verify_source_privacy(&distinction.source)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     pub fn verify(&self) -> Result<(), String> {
@@ -321,6 +380,7 @@ impl LearningLedger {
         if self.ledger_id != self.compute_id() {
             return Err("learning ledger: ledger_id hash mismatch".to_string());
         }
+        self.verify_privacy()?;
         let mut parent = self.root.as_str();
         let mut seen = BTreeSet::new();
         for record in &self.events {
@@ -748,17 +808,15 @@ pub fn record_unresolved(
     if movement_child() {
         return Ok(None);
     }
-    let query_key = crate::finding::question_key(query);
-    if query_key.is_empty() {
+    let normalized = crate::finding::question_key(query);
+    if normalized.is_empty() {
         return Ok(None);
     }
-    let mut tokens: Vec<String> = query_key
-        .split_whitespace()
-        .filter(|token| token.len() >= 2)
-        .map(str::to_string)
-        .collect();
-    tokens.sort();
-    tokens.dedup();
+    let query_key = format!("query:{}", short_digest(&normalized));
+    let tokens = vec![format!(
+        "gap:{}",
+        crate::privacy::abstract_gap_signature(reason_code)
+    )];
     let mut ledger = load(dir)?.unwrap_or_default();
     let (event_id, added) = ledger.append_once(LearningEvent::Unresolved {
         query_key,
@@ -850,9 +908,10 @@ pub fn record_query_participation(
     if query_key.trim().is_empty() || movement_child() {
         return Ok(None);
     }
+    let query_key = crate::privacy::hash_existing_query_key(query_key);
     let mut ledger = load(dir)?.unwrap_or_default();
     let (event_id, added) = ledger.append_once(LearningEvent::Query {
-        participation: QueryParticipation::from_participation(query_key, participation, refusal),
+        participation: QueryParticipation::from_participation(&query_key, participation, refusal),
     });
     if added {
         save(dir, &ledger)?;
@@ -900,7 +959,7 @@ pub fn observe_prompt_participation(
 ) -> Result<(rheo_reason::form_spec::FormParticipation, Option<String>), String> {
     let catalog = rheo_reason::form_spec::FormCatalog::from_context(learned);
     let participation = catalog.participation_from_prompt(prompt);
-    let key = format!("query:{}", prompt.trim());
+    let key = crate::privacy::query_key_for(prompt);
     let event = record_query_participation(dir, &key, &participation, refusal)?;
     Ok((participation, event))
 }
@@ -1435,6 +1494,41 @@ mod tests {
         assert_eq!(after.queries().len(), 2);
         assert_ne!(before, after.holomovement_digest());
         assert_eq!(after.event_kinds().get("query"), Some(&2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prompt_query_and_unresolved_events_are_hashed_and_abstract() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-ledger-privacy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let learned = rheo_reason::learned::LearnedContext::default();
+        let sentinel = "PROJECT_ZEPHYR_SECRET_42";
+        let (_, first) = observe_prompt_participation(&dir, sentinel, &learned, None)
+            .expect("observe prompt");
+        let (_, again) = observe_prompt_participation(&dir, sentinel, &learned, None)
+            .expect("replay prompt");
+        assert_eq!(first, again);
+        record_unresolved(&dir, sentinel, "model_unmatched", "domain_test")
+            .expect("record unresolved");
+        let raw = fs::read_to_string(ledger_path(&dir)).expect("ledger file");
+        assert!(!raw.contains("ZEPHYR"), "raw sentinel leaked: {raw}");
+        assert!(!raw.contains("SECRET_42"), "raw sentinel leaked: {raw}");
+        let ledger = load(&dir).unwrap().unwrap();
+        ledger.verify().unwrap();
+        assert!(ledger.queries().iter().all(|query| {
+            crate::privacy::is_hashed_query_key(&query.query_key)
+        }));
+        assert!(ledger.unresolved_questions().iter().all(|(key, tokens, ..)| {
+            crate::privacy::is_hashed_query_key(key)
+                && tokens.iter().all(|token| token.starts_with("gap:"))
+        }));
         let _ = fs::remove_dir_all(&dir);
     }
 

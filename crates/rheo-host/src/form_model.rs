@@ -276,7 +276,12 @@ impl CompiledModelSnapshot {
             added |= ledger::append_holon_projection(ledger, &layer, &model_id, &projection)?;
         }
         for form in self.compiled.catalog.all() {
-            let Some(source) = form.provenance.sources.first().cloned() else {
+            let Some(source) = form
+                .provenance
+                .sources
+                .first()
+                .map(|source| crate::privacy::source_ref("form", source))
+            else {
                 continue;
             };
             let span = form
@@ -1037,13 +1042,19 @@ fn compile_context(
             }
             let sources: Vec<String> = library_provenance
                 .iter()
-                .map(|provenance| provenance.source.clone())
+                .map(|provenance| crate::privacy::source_ref("form", &provenance.source))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
             let provenance: Vec<String> = library_provenance
                 .iter()
-                .map(|item| format!("{}#{}", item.source, item.locator))
+                .map(|item| {
+                    format!(
+                        "{}#{}",
+                        crate::privacy::source_ref("form", &item.source),
+                        item.locator
+                    )
+                })
                 .collect();
             let name = shape
                 .pattern
@@ -1183,13 +1194,19 @@ fn compile_context(
             }
             let sources: Vec<String> = library_provenance
                 .iter()
-                .map(|provenance| provenance.source.clone())
+                .map(|provenance| crate::privacy::source_ref("form", &provenance.source))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
             let provenance: Vec<String> = library_provenance
                 .iter()
-                .map(|item| format!("{}#{}", item.source, item.locator))
+                .map(|item| {
+                    format!(
+                        "{}#{}",
+                        crate::privacy::source_ref("form", &item.source),
+                        item.locator
+                    )
+                })
                 .collect();
             for law in &domain.laws {
                 let mut tokens = BTreeSet::new();
@@ -1745,8 +1762,8 @@ mod tests {
 
         let mut learning = ledger::load(&dir).unwrap().unwrap();
         learning.append(ledger::LearningEvent::Unresolved {
-            query_key: "snapshot probe".to_string(),
-            tokens: vec!["snapshot".to_string(), "probe".to_string()],
+            query_key: crate::privacy::query_key_for("snapshot probe"),
+            tokens: vec!["gap:unclassified_gap".to_string()],
             reason: "snapshot_test".to_string(),
             model_id: "model_probe".to_string(),
         });

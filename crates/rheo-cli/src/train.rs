@@ -696,7 +696,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
@@ -850,11 +850,30 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
+        "usage: rheo model scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
     match action.as_str() {
+        "scrub-privacy" => {
+            let report = rheo_host::privacy::scrub_model_dir(&dir)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "scrubbed {}: dropped {} surface(s), blinded {} source(s), hashed {} query(s), rebuilt {} event(s)",
+                    dir.display(),
+                    report.surfaces_dropped,
+                    report.sources_blinded,
+                    report.queries_hashed,
+                    report.events_rebuilt
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         "verify" => {
             let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))?;
             if snapshot.shape_model.is_none() && snapshot.domain_model.is_none() {

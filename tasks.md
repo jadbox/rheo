@@ -35,7 +35,7 @@
 
 ## Phase 1 — Seal Existing Leaks
 
-- `[ ]` **V13.1 — Hash-only `query_key` in `observe_prompt_participation`.**
+- `[x]` **V13.1 — Hash-only `query_key` in `observe_prompt_participation`.**
   Replace `format!("query:{}", prompt.trim())` in
   `crates/rheo-host/src/ledger.rs:903` with `format!("query:{}", short_digest(normalized))`
   so raw prompt text never enters `learning-ledger.rheom`. Keep query demand
@@ -44,7 +44,7 @@
   asserts `0` occurrences in serialized ledger JSON; replay still deduplicates
   identical prompts to the same event ID.
 
-- `[ ]` **V13.2 — Structural `unresolved` events without raw tokens.**
+- `[x]` **V13.2 — Structural `unresolved` events without raw tokens.**
   Stop storing raw query tokens in `record_unresolved()`
   (`crates/rheo-host/src/ledger.rs:742-773`). Record only `query_digest`,
   `reason`, `model_id`, and abstract gap signature (e.g.,
@@ -53,7 +53,7 @@
   sentinel entity into `record_unresolved` and asserts neither raw token nor
   substring appears in `learning-ledger.rheom`.
 
-- `[ ]` **V13.3 — Closed-vocabulary allowlist for shared `surface_bindings`.**
+- `[x]` **V13.3 — Closed-vocabulary allowlist for shared `surface_bindings`.**
   Gate `ShapeModel::add_surface_binding()` (`crates/rheo-host/src/model.rs:171`)
   and `ShapeModel::verify()` so `shared` models accept only allowlisted cues
   (language keywords, grammar/logic connectives, operators, and declared public
@@ -62,7 +62,7 @@
   `AcmeSecretVault::unlock_token` produces `0` `surface_bindings` matching
   `AcmeSecretVault` or `unlock_token`; connectives like `therefore`/`=` survive.
 
-- `[ ]` **V13.4 — Blind provenance digests (`source_ref`).**
+- `[x]` **V13.4 — Blind provenance digests (`source_ref`).**
   Replace raw paths/titles in non-public `ShapeProvenance.source` (including
   `usage:<path>` in `crates/rheo-host/src/model.rs:1544`) with a keyed digest
   `blind:<HMAC-SHA256(local_salt, party_id || source_hash)>` while keeping
@@ -72,7 +72,7 @@
   repo name in `shape-model.rheom` or `learning-ledger.rheom`, while identical
   re-runs still dedup by digest.
 
-- `[ ]` **V13.5 — Shared-store privacy verifier & migration cleanup.**
+- `[x]` **V13.5 — Shared-store privacy verifier & migration cleanup.**
   Add `rheo model verify --privacy` (and enforce in `ShapeModel::verify()` /
   `LearningLedger::verify()`) to reject raw prompt prefixes, path separators in
   non-public `source`, and non-allowlisted shared surface tokens. Add a
