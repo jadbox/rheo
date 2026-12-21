@@ -618,7 +618,99 @@ fn numeric_conflicts(
     out.extend(quantity_conflicts(measurements, aliases));
     out.extend(stated_difference_conflicts(document, scope));
     out.extend(headline_total_conflicts(document, scope));
+    out.extend(count_discrepancy_conflicts(document, scope));
     out
+}
+
+/// Detect conflicting exact counts governed by the same verb stem and counted
+/// noun across passages (for example `enrolling 240 adult patients` vs
+/// `enrolled 220 patients`). Labelled `count_discrepancy` rather than a hard
+/// logical contradiction because the difference may reflect attrition, a
+/// subset, or a revision across sections.
+fn count_discrepancy_conflicts(document: &str, scope: &Scope) -> Vec<NumericConflict> {
+    fn verb_stem(word: &str) -> Option<String> {
+        let lower = word.to_ascii_lowercase();
+        if lower.len() >= 6 && lower.ends_with("ing") {
+            Some(lower[..lower.len() - 3].to_string())
+        } else if lower.len() >= 5 && lower.ends_with("ed") {
+            Some(lower[..lower.len() - 2].to_string())
+        } else {
+            None
+        }
+    }
+    const SKIP_MODIFIERS: &[&str] = &[
+        "total", "about", "approximately", "roughly", "around", "nearly", "almost", "only",
+        "adult", "new", "active", "eligible", "unique", "distinct", "remaining", "healthy",
+        "human", "male", "female", "older", "younger", "additional", "valid", "tested",
+    ];
+    type CountEntry = (usize, i64, String);
+    let mut seen: BTreeMap<(String, String), Vec<CountEntry>> = BTreeMap::new();
+    for page in crate::reader::pages(document) {
+        if page.number < scope.start || page.number > scope.end {
+            continue;
+        }
+        for sentence in crate::reader::sentences(&page.text) {
+            let compact = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+            let tokens: Vec<String> = compact
+                .split_whitespace()
+                .map(|w| w.trim_matches(|ch: char| !ch.is_alphanumeric() && ch != ',').to_ascii_lowercase())
+                .filter(|w| !w.is_empty())
+                .collect();
+            for i in 0..tokens.len() {
+                let Some(stem) = verb_stem(&tokens[i]) else {
+                    continue;
+                };
+                if tokens.get(i + 1).is_none() {
+                    continue;
+                }
+                let raw_num = tokens[i + 1].replace(',', "");
+                if raw_num.is_empty() || !raw_num.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(value) = raw_num.parse::<i64>() else {
+                    continue;
+                };
+                if value <= 1 {
+                    continue;
+                }
+                // Find the counted noun within 1..=2 tokens after the number.
+                let mut noun: Option<&str> = None;
+                for offset in 2..=3 {
+                    if let Some(tok) = tokens.get(i + offset)
+                        && tok.len() >= 4
+                        && !SKIP_MODIFIERS.contains(&tok.as_str())
+                        && !crate::reader::stopword(tok)
+                    {
+                        noun = Some(tok.as_str());
+                        break;
+                    }
+                }
+                if let Some(noun) = noun {
+                    let key = (stem.clone(), noun.to_string());
+                    seen.entry(key).or_default().push((page.number, value, compact.clone()));
+                }
+            }
+        }
+    }
+    let mut conflicts = Vec::new();
+    for ((stem, noun), entries) in seen {
+        if entries.len() < 2 {
+            continue;
+        }
+        let first = &entries[0];
+        if let Some(other) = entries.iter().skip(1).find(|item| item.1 != first.1) {
+            conflicts.push(NumericConflict {
+                kind: "count_discrepancy".to_string(),
+                section: format!("{stem} {noun}"),
+                sentence: format!("p{}: {} | p{}: {}", first.0, first.2, other.0, other.2),
+                detail: format!(
+                    "differing counts for `{stem} ... {noun}`: {} (p{}) vs {} (p{}) — may reflect attrition, subset, revision, or error",
+                    first.1, first.0, other.1, other.0
+                ),
+            });
+        }
+    }
+    conflicts
 }
 
 /// Exact headline-total vs itemized-sum check over currency amounts (`$`, `€`,
@@ -5013,5 +5105,19 @@ A filter, a map, and a reduction compose three effects.
 
         let good = "=== page 1 ===\nThe total budget is $100,000. Item A costs $40,000. Item B costs $35,000. Item C costs $25,000.\n";
         assert!(headline_total_conflicts(good, &scope).is_empty());
+    }
+
+    #[test]
+    fn count_discrepancy_flags_repeated_verb_count_mismatch() {
+        let scope = Scope {
+            start: 1,
+            end: 2,
+            label: "document".to_string(),
+        };
+        let doc = "=== page 1 ===\nThe study began enrolling 240 adult patients.\n=== page 2 ===\nThe study enrolled 220 patients in the final analysis.\n";
+        let conflicts = count_discrepancy_conflicts(doc, &scope);
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert_eq!(conflicts[0].kind, "count_discrepancy");
+        assert!(conflicts[0].detail.contains("240") && conflicts[0].detail.contains("220"));
     }
 }

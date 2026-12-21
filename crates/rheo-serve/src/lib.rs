@@ -5084,10 +5084,12 @@ impl Server {
         }
         const MAX_LIBRARY_FILE_BYTES: u64 = 4 * 1024 * 1024;
         const MAX_CROSS_REFS: usize = 3;
+        const MAX_CROSS_CHECK_MS: u128 = 300;
+        let started = std::time::Instant::now();
         let mut refs = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for path in paths {
-            if refs.len() >= MAX_CROSS_REFS {
+            if refs.len() >= MAX_CROSS_REFS || started.elapsed().as_millis() >= MAX_CROSS_CHECK_MS {
                 break;
             }
             let book_name = path
@@ -5222,8 +5224,28 @@ impl Server {
         }
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !stdout.is_empty() {
-            // The term fallback is a text view; a JSON envelope is the answer.
+            // Only fall back to `--term` (single-word occurrence grep) when the
+            // prompt explicitly asks where a term appears/occurs. Otherwise a
+            // single generic word (`patients`, `study`, `trial`, `employment`)
+            // hijacks a clean `unknown:`/`refused:` reply with an unrelated line
+            // or the document title (for example answering a pediatric dosage
+            // question with an adult-enrollment sentence).
+            let q_lower = question.to_ascii_lowercase();
+            let asks_term_occurrence = [
+                "mention",
+                "mentions",
+                "occur",
+                "occurs",
+                "appear",
+                "appears",
+                "where in",
+                "find the word",
+                "find the term",
+            ]
+            .iter()
+            .any(|cue| q_lower.contains(cue));
             if !json
+                && asks_term_occurrence
                 && (stdout.starts_with("unknown:")
                     || stdout.starts_with("no:")
                     || stdout.starts_with("refused:"))
@@ -9016,7 +9038,15 @@ fn extract_cross_check_claims(answer: &str) -> Vec<CrossCheckClaim> {
         {
             let subject = subject.trim();
             let predicate = predicate.trim();
-            if subject.len() >= 4 && predicate.len() >= 2 && !value.is_empty() {
+            if subject.len() >= 5
+                && !matches!(
+                    subject,
+                    "there" | "these" | "those" | "their" | "study" | "trial" | "results"
+                        | "agreement" | "document" | "section" | "company" | "party"
+                )
+                && predicate.len() >= 2
+                && !value.is_empty()
+            {
                 let numbers = extract_numbers(&value);
                 out.push(CrossCheckClaim {
                     subject: subject.to_string(),

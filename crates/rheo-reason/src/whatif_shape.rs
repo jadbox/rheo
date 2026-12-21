@@ -191,6 +191,20 @@ fn subordinate_split(prompt: &str) -> Option<(String, String)> {
         if main.is_empty() || tail.is_empty() || !is_question(main) {
             continue;
         }
+        // `without` inside an ordinary factual question (`How much notice is
+        // required to terminate without Cause?`) is a prepositional modifier,
+        // not a counterfactual retraction. Treat `without` as counterfactual
+        // only when the main clause carries modal/hypothetical phrasing
+        // (`would`, `could`, `might`, `what happens`).
+        if marker == " without " {
+            let main_lower = main.to_ascii_lowercase();
+            let hypothetical = ["would", "could", "might", "what happens", "what if"]
+                .iter()
+                .any(|cue| main_lower.contains(cue));
+            if !hypothetical {
+                continue;
+            }
+        }
         let negated = negative || is_negated(tail);
         if !negated {
             continue;
@@ -319,6 +333,8 @@ mod tests {
             "What if it rains? Who goes outside?",
             "What does Rheo predict, and what does it NOT predict?",
             "Does it run locally, or does it not require a GPU?",
+            "How much notice is required to terminate without Cause?",
+            "Can the service start without a config file?",
         ] {
             assert!(split_counterfactual(prompt).is_none(), "{prompt}");
         }

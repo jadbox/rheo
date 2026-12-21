@@ -298,10 +298,16 @@ impl Reply {
                         .next()
                         .unwrap_or("")
                         .trim_matches(|ch: char| !ch.is_alphanumeric());
-                    let asks_open_or_normative = matches!(
-                        q_first,
-                        "what" | "why" | "how" | "when" | "which" | "where" | "who"
-                    ) || [
+                    let is_attested_passage_note = self
+                        .notes
+                        .iter()
+                        .any(|note| note.contains("attested passage addressing"));
+                    let asks_open_or_normative = is_attested_passage_note
+                        || matches!(
+                            q_first,
+                            "what" | "why" | "how" | "when" | "which" | "where" | "who"
+                        )
+                        || [
                         "obligat",
                         "shall",
                         "must",

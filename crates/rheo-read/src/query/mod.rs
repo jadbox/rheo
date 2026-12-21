@@ -187,6 +187,26 @@ pub fn reply_with_plugins(
     });
     let text = strip_whole_document_cue(&extracted.raw_question);
     if let Some((condition, _)) = rheo_reason::whatif_shape::positive_conditional(&text) {
+        // If the document itself literally states a rule/clause matching the
+        // question's condition (e.g. `Severance does not apply if Executive is
+        // terminated for Cause.`), quote that attested rule instead of
+        // refusing it as an uncheckable counterfactual simulation.
+        if let Some(doc) = document
+            && let Some(mut fallback) = passage_fallback(question, doc)
+            && fallback.rows().iter().any(|row| {
+                let cond_words: Vec<String> = tokenize(&condition.to_lowercase())
+                    .into_iter()
+                    .filter(|w| w.len() >= 4 && !crate::reader::stopword(w) && !clause::is_question_word(w))
+                    .collect();
+                let q_lower = row.quote.to_lowercase();
+                cond_words.iter().any(|w| q_lower.contains(w.as_str()))
+            })
+        {
+            fallback
+                .notes
+                .push("attested conditional clause from the document, not a counterfactual simulation".to_string());
+            return Ok(fallback.at(answer_scope));
+        }
         return Ok(Reply::refused(
             question,
             format!(
@@ -558,24 +578,72 @@ pub fn reply_with_plugins(
     let reply = match reply_result {
         Ok(reply) => reply,
         Err(reason)
-            if reason.contains("no attested") && !yes_no_shape && !deictic_who && !who_relation =>
+            if (reason.contains("no attested")
+                || reason.contains("no declared kind")
+                || (reason.contains("negation is not supported") && lower.contains("without ")))
+                && !yes_no_shape
+                && !deictic_who =>
         {
-            match document.and_then(|document| passage_fallback(question, document)) {
+            // For `who`/`what does` relation questions (`Who owns inventions
+            // created during employment?`), admit a passage fallback only when
+            // the passage matches >= 2 distinct query stems (so `Who wrote
+            // Hamlet?` still refuses cleanly).
+            let allow_fallback = |fallback: &Reply| {
+                if !who_relation {
+                    return true;
+                }
+                let q_stems: Vec<String> = tokenize(&lower)
+                    .into_iter()
+                    .filter(|w| w.len() >= 4 && !crate::reader::stopword(w) && !clause::is_question_word(w))
+                    .collect();
+                fallback.rows().iter().any(|row| {
+                    let ql = row.quote.to_lowercase();
+                    q_stems.iter().filter(|w| ql.contains(w.as_str())).count() >= 2
+                })
+            };
+            match document
+                .and_then(|document| passage_fallback(question, document))
+                .filter(allow_fallback)
+            {
                 Some(fallback) => return Ok(fallback.at(answer_scope)),
                 None => return Err(reason),
             }
         }
         Err(reason) => return Err(reason),
     };
-    if !yes_no_shape
-        && !deictic_who
+    if !deictic_who
         && !who_relation
         && !refers_to_the_document(&lower)
-        && matches!(&reply.verdict, Verdict::Unknown(reason) if (reason.contains("no attested") && reason.contains("event")) || reason.contains("no entity named"))
+        && matches!(&reply.verdict, Verdict::Unknown(reason) if ((reason.contains("no attested") && reason.contains("event")) || reason.contains("no declared kind") || reason.contains("no entity named")))
         && let Some(document) = document
         && let Some(fallback) = passage_fallback(question, document)
     {
         return Ok(fallback.at(answer_scope));
+    }
+    // Polar yes/no negative/evidence fallback: if a yes/no question returned
+    // `Unknown` and the document states an explicit rule covering >= 2 content
+    // stems from the question (e.g. `Nothing in this Agreement grants any
+    // license...`, `causality cannot be established...`, `Severance does not
+    // apply if...`), return the verbatim attested passage with its marker note.
+    if yes_no_shape
+        && matches!(&reply.verdict, Verdict::Unknown(_))
+        && let Some(document) = document
+        && let Some(mut fallback) = passage_fallback(question, document)
+    {
+        let q_stems: Vec<String> = tokenize(&lower)
+            .into_iter()
+            .filter(|w| w.len() >= 4 && !crate::reader::stopword(w) && !clause::is_question_word(w))
+            .collect();
+        let strong = fallback.rows().iter().any(|row| {
+            let ql = row.quote.to_lowercase();
+            q_stems.iter().filter(|w| ql.contains(w.as_str())).count() >= 2
+        });
+        if strong {
+            fallback
+                .notes
+                .push("attested passage addressing the question, not a formal polar proof".to_string());
+            return Ok(fallback.at(answer_scope));
+        }
     }
     let mut reply = attach_hint(reply, graph);
     // Every answer names its page boundary. A comparison carries its two
@@ -4825,6 +4893,9 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
         .split(|ch: char| !ch.is_alphanumeric())
         .any(|w| matches!(w, "not" | "no" | "never" | "without" | "non"));
     let asks_why = lower.trim_start().starts_with("why ");
+    let asks_causality = ["cause", "causes", "caused", "causal", "causality", "prove", "proves", "lead to", "leads to"]
+        .iter()
+        .any(|cue| lower.contains(cue));
     let sentences = folded_sentences(document);
     // Rarity weights: a stem occurring in one sentence (an `exclusions`
     // heading) outranks common question words (`confidential`) that occur
@@ -4960,6 +5031,24 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             && (folded_lower.contains("why ")
                 || folded_lower.contains("because ")
                 || folded_lower.contains("needs "));
+        // Causal/epistemic alignment: when a question asks whether X causes Y
+        // (or proves Y), prioritize sentences stating causality or explicit
+        // epistemic caveats (`causality cannot be established`, `associated
+        // with`, `observational study`, `does not prove`).
+        let causality_hit = asks_causality
+            && distinct >= 1
+            && [
+                "causality",
+                "causal",
+                "cannot be established",
+                "not established",
+                "associated with",
+                "observational",
+                "does not prove",
+                "do not prove",
+            ]
+            .iter()
+            .any(|cue| folded_lower.contains(cue));
         // Structural predicate alignment (domain-neutral): boost clauses that
         // carry the exclusion, deontic, or termination form the question asks for.
         let exclusion_hit = asks_exclusion
@@ -4977,6 +5066,28 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             && ["terminat", "cancel", "notice", "days written", "days prior"]
                 .iter()
                 .any(|cue| folded_lower.contains(cue));
+        // Section-label / colon-lead boost: a clause introduced by a short
+        // heading ending in `:` (`Limitations:`, `Exclusion Criteria:`,
+        // `Safety:`, `Termination:`, `Exclusions:`) that matches a question
+        // stem directly answers that aspect of any document.
+        let heading_label_hit = sentence
+            .split_once(':')
+            .is_some_and(|(head, _)| {
+                let hw = head.split_whitespace().count();
+                if hw == 0 || hw > 5 {
+                    return false;
+                }
+                let hl = head.to_lowercase();
+                stems.iter().any(|stem| stem_matches(&hl, stem))
+            });
+        // Multi-stem coverage bonus ensures matching 2+ distinct question terms
+        // (`limitations` + `study`) decisively beats a 1-stem match (`study`).
+        if distinct >= 2 {
+            weighted += (distinct as i64 - 1) * 650;
+        }
+        if heading_label_hit {
+            weighted += 2500;
+        }
         // A quoted defined term (`("Purpose")`) locates its definition
         // sentence; a numbered section reference locates its heading's.
         let quoted_term = stems
@@ -5039,6 +5150,9 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
                 if folded_lower.starts_with("why ") || sentence.trim_start().starts_with("**Why ") {
                     weighted += 1200;
                 }
+            }
+            if causality_hit {
+                weighted += 1800;
             }
             if quoted_term {
                 weighted += 1500;
@@ -5143,7 +5257,16 @@ fn passage_fallback(question: &str, document: &str) -> Option<Reply> {
             proof: None,
         })
         .collect();
-    Some(Reply::new(question, Verdict::Passages { term, rows }))
+    let mut reply = Reply::new(question, Verdict::Passages { term, rows });
+    if ["does ", "do ", "did ", "is ", "are ", "can ", "will ", "may ", "has ", "have "]
+        .iter()
+        .any(|prefix| lower.trim_start().starts_with(prefix))
+    {
+        reply.notes.push(
+            "attested passage addressing the question, not a formal polar proof".to_string(),
+        );
+    }
+    Some(reply)
 }
 
 /// Fast same-document contradiction scan for conflict-aware fact projection:
