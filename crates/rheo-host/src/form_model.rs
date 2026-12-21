@@ -944,10 +944,13 @@ fn load_snapshot_inner(
             .as_ref()
             .map(|ledger| ledger.events.len())
             .unwrap_or(0),
-        events_digest: learning_ledger
-            .as_ref()
-            .map(|ledger| value_digest(&ledger.events))
-            .transpose()?,
+        events_digest: learning_ledger.as_ref().map(|ledger| {
+            learn::short_digest(&format!(
+                "ledger:{}:{}",
+                ledger.ledger_id,
+                ledger.events.len()
+            ))
+        }),
         holomovement_digest: learning_ledger
             .as_ref()
             .map(|ledger| ledger.holomovement_digest()),

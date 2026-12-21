@@ -662,20 +662,16 @@ impl LearningLedger {
             .map(|(id, value)| (id.clone(), value.clone()))
     }
 
-    /// One movement digest over the event chain and every projection layer.
+    /// One movement digest over the event chain and the latest projection per
+    /// layer. Projection bodies are already content-addressed by their model_id;
+    /// re-canonicalizing multi-megabyte projections here dominated snapshot loads.
     pub fn holomovement_digest(&self) -> String {
         let mut layers = std::collections::BTreeMap::new();
-        for record in &self.events {
-            if let LearningEvent::Projection {
-                model,
-                model_id,
-                projection,
-            } = &record.event
+        for record in self.events.iter().rev() {
+            if let LearningEvent::Projection { model, model_id, .. } = &record.event
+                && !layers.contains_key(model)
             {
-                layers.insert(
-                    model.clone(),
-                    format!("{model_id}:{}", short_digest(&canonical_json(projection))),
-                );
+                layers.insert(model.clone(), model_id.clone());
             }
         }
         format!(
