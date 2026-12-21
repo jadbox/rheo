@@ -3357,9 +3357,14 @@ fn test_command_for(root: &Path, file: &Path) -> Result<String, String> {
             .and_then(|stem| stem.to_str())
             .map(|stem| format!("--test {stem}"))
     } else if file.components().any(|part| part.as_os_str() == "src") {
-        if file.components().any(|part| part.as_os_str() == "bin")
+        let crate_dir = nearest_manifest(file).ok();
+        let has_lib = crate_dir.as_ref().is_some_and(|dir| {
+            dir.join("src/lib.rs").is_file() || dir.join("src/lib/mod.rs").is_file()
+        });
+        let is_bin = file.components().any(|part| part.as_os_str() == "bin")
             || file.file_name().is_some_and(|name| name == "main.rs")
-        {
+            || !has_lib;
+        if is_bin {
             Some("--bins".to_string())
         } else {
             Some("--lib".to_string())
@@ -4699,6 +4704,23 @@ mod tests {
         let before = "pub fn f() -> i64 { 1 }\n";
         let after = "pub fn f() -> i64 { 1 }\n#[cfg(test)]\nmod tests { #[test] fn t() { assert_eq!(super::f(), 1); } }\n";
         assert!(changed_functions(before, after).is_empty());
+    }
+
+    #[test]
+    fn a_bin_only_crate_uses_bins_not_lib() {
+        let dir = std::env::temp_dir().join(format!("rheo-bin-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"bin_only\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(dir.join("src/operation.rs"), "fn f() {}\n").unwrap();
+        let command = test_command_for(&dir, &dir.join("src/operation.rs")).expect("command");
+        assert!(command.contains("--bins"), "{command}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
