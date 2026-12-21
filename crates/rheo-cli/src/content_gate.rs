@@ -1159,6 +1159,7 @@ fn script_content(
                 println!("status: refused (the suite failed on the content)");
                 println!("test: {test}");
                 println!("{}", witness_output(witness));
+                println!("next: fix the failing test named above, or run the changed test target locally");
             }
             return Ok(ExitCode::from(1));
         }
@@ -2471,6 +2472,7 @@ fn rust_content(
                 println!("status: refused (the suite failed on the content)");
                 println!("test: {test}");
                 println!("{}", witness_output(witness));
+                println!("next: fix the failing test named above, or run the changed test target locally");
             }
             return Ok(ExitCode::from(1));
         }

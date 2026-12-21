@@ -319,11 +319,12 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
             "`end_line` ({end}) is before `start_line` ({start})"
         ));
     }
-    if start > total || end > total {
+    if start > total {
         return Err(format!(
             "range {start}..{end} is outside the file (1..{total})"
         ));
     }
+    let end = end.min(total);
     let content = lines[start - 1..end].concat();
     Ok((start, end, content))
 }
@@ -2130,5 +2131,17 @@ mod tests {
         assert_eq!(file["symbols"][0]["name"], "tests::total_adds", "{grep}");
         assert_eq!(file["matches"][0]["role"], "test", "{grep}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_range_past_the_end_clamps_to_the_last_line() {
+        let options = ReadOptions {
+            start_line: Some(2),
+            end_line: Some(99),
+            ..ReadOptions::default()
+        };
+        let (start, end, content) =
+            selected_range("one\ntwo\nthree\n", &options).expect("clamped range");
+        assert_eq!((start, end, content.as_str()), (2, 3, "two\nthree\n"));
     }
 }

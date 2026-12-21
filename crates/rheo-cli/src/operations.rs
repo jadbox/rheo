@@ -1340,18 +1340,22 @@ fn line_similarity(left: &str, right: &str) -> f32 {
     common / union
 }
 
-fn numbered_lines(lines: &[&str], start: usize, end: usize) -> String {
+fn numbered_lines(lines: &[&str], start: usize, end: usize, first_line: usize) -> String {
     lines
         .iter()
         .enumerate()
         .skip(start)
         .take(end.saturating_sub(start))
-        .map(|(index, line)| format!("{:>4}: {line}", index + 1))
+        .map(|(index, line)| format!("{:>4}: {line}", index + first_line))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 fn nearest_match_detail(source: &str, old: &str) -> Option<String> {
+    nearest_match_detail_at(source, old, 1)
+}
+
+fn nearest_match_detail_at(source: &str, old: &str, first_line: usize) -> Option<String> {
     let old_trimmed = old.trim();
     if old_trimmed.is_empty() {
         return None;
@@ -1374,31 +1378,42 @@ fn nearest_match_detail(source: &str, old: &str) -> Option<String> {
                 let end = start + old_lines.len();
                 return Some(format!(
                     "nearest match is line(s) {}-{} (differs only in whitespace/indentation):\n{}",
-                    start + 1,
-                    end,
-                    numbered_lines(&lines, start.saturating_sub(1), (end + 1).min(lines.len()))
+                    first_line + start,
+                    first_line + end - 1,
+                    numbered_lines(
+                        &lines,
+                        start.saturating_sub(1),
+                        (end + 1).min(lines.len()),
+                        first_line
+                    )
                 ));
             }
         }
     }
-    let first = old_lines.first().copied().unwrap_or(old_trimmed);
+    let old_text = old_lines.join("\n");
+    let window = old_lines.len().max(1);
     let mut best: Option<(f32, usize)> = None;
-    for (index, line) in lines.iter().enumerate() {
-        let score = line_similarity(line.trim(), first);
+    for start in 0..=lines.len().saturating_sub(window) {
+        let candidate = lines[start..start + window]
+            .iter()
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let score = line_similarity(&candidate, &old_text);
         if score > best.map(|(score, _)| score).unwrap_or(0.0) {
-            best = Some((score, index));
+            best = Some((score, start));
         }
     }
     if let Some((score, index)) = best
         && score >= 0.5
     {
         let start = index.saturating_sub(1);
-        let end = (index + old_lines.len().max(1) + 1).min(lines.len());
+        let end = (index + window + 1).min(lines.len());
         return Some(format!(
             "nearest match is around line {} (similarity {:.0}%):\n{}",
-            index + 1,
+            first_line + index,
             score * 100.0,
-            numbered_lines(&lines, start, end)
+            numbered_lines(&lines, start, end, first_line)
         ));
     }
     None
@@ -1425,9 +1440,24 @@ fn replace_with_diagnostics(
     new: &str,
     replace_all: bool,
 ) -> Result<String, String> {
+    replace_with_diagnostics_at(container, label, old, new, replace_all, 1)
+}
+
+fn replace_with_diagnostics_at(
+    container: &str,
+    label: &str,
+    old: &str,
+    new: &str,
+    replace_all: bool,
+    first_line: usize,
+) -> Result<String, String> {
     let matches = container.matches(old).count();
     if matches == 0 {
-        let detail = nearest_match_detail(container, old)
+        let detail = if first_line == 1 {
+            nearest_match_detail(container, old)
+        } else {
+            nearest_match_detail_at(container, old, first_line)
+        }
             .map(|detail| format!("\n{detail}"))
             .unwrap_or_default();
         return Err(format!(
@@ -1602,7 +1632,7 @@ fn apply_symbol_edit(
             target.line_start,
             target.line_end
         );
-        replace_with_diagnostics(&target.text, &label, old, new, replace_all)?
+        replace_with_diagnostics_at(&target.text, &label, old, new, replace_all, target.line_start)?
     } else {
         return Err(format!(
             "with `symbol`, give `content` to replace the whole symbol or `old_string`+`new_string` scoped inside `{}`",
@@ -3139,6 +3169,19 @@ mod tests {
         assert!(error.contains("A.get") && error.contains("B.get"), "{error}");
         assert!(error.contains("hash "), "{error}");
 
+        let scoped_miss = parse(
+            "change",
+            &json!({
+                "path": path,
+                "symbol": "total_adds",
+                "old_string": "assert_eq!(super::total(&[1, 2]), 99);",
+                "new_string": "assert_eq!(super::total(&[1, 2]), 3);"
+            }),
+        )
+        .expect("parse scoped near miss");
+        let error = scoped_miss.prepare_cli().expect_err("scoped near miss");
+        assert!(error.contains("around line 23"), "{error}");
+
         let wrong = parse(
             "change",
             &json!({
@@ -3225,5 +3268,16 @@ mod tests {
             "{error}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nearest_match_prefers_the_whole_block_over_a_shared_first_line() {
+        let source = "#[test]\nfn alpha() {\n    let x = 1;\n}\n\n#[test]\nfn beta() {\n    let y = 2;\n}\n";
+        let detail =
+            nearest_match_detail(source, "#[test]\nfn gamma() {\n    let y = 2;\n}")
+                .expect("detail");
+        assert!(detail.contains("fn beta"), "{detail}");
+        assert!(!detail.contains("fn alpha"), "{detail}");
+        assert!(!detail.contains("similarity 100%"), "{detail}");
     }
 }
