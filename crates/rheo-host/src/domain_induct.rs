@@ -2026,7 +2026,11 @@ fn extract_outline_theory_book(
             continue;
         }
         builder.add_concept(&name, kind);
-        if !block.title.trim().is_empty() {
+        let title = block.title.trim();
+        let short_heading = !title.is_empty()
+            && !title.ends_with('.')
+            && title.split_whitespace().count() <= 6;
+        if short_heading {
             builder.add_relation("has_component", &head_name, &name);
         }
         builder.add_relation("asserts", &head_name, &name);
@@ -2985,13 +2989,27 @@ fn license_hint(text: &str) -> String {
     "unknown (local text-free learning)".to_string()
 }
 
+fn strip_parenthetical(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut depth = 0usize;
+    for ch in text.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
     // Markdown first H1.
     if let Some(first) = lines
         .iter()
         .take(20)
         .find_map(|line| line.trim().strip_prefix("# "))
-        && let Some(head) = title_token(first)
+        && let Some(head) = title_token(&strip_parenthetical(first))
     {
         return head;
     }
@@ -3015,7 +3033,7 @@ fn derive_head(key: &str, _text: &str, lines: &[&str]) -> String {
         {
             continue;
         }
-        if let Some(head) = title_token(trimmed) {
+        if let Some(head) = title_token(&strip_parenthetical(trimmed)) {
             return head;
         }
     }
@@ -4231,6 +4249,10 @@ mod tests {
         assert!(!domain_names_similar("algebra", "clifford_algebra"));
         assert!(!domain_names_similar("linear_algebra", "clifford_algebra"));
         assert!(domain_names_similar("logic", "formal_logic"));
+        assert_eq!(
+            derive_head("library:ods.txt", "", &["Open Data Structures (in pseudocode)"]),
+            "structures"
+        );
     }
 
     fn js_page_language_book() -> String {

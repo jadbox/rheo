@@ -414,8 +414,15 @@ pub fn retrieval_hint(question: &str) -> String {
     let hint: Vec<String> = question
         .split_whitespace()
         .map(|word| {
-            word.trim_matches(|ch: char| !ch.is_alphanumeric())
-                .to_lowercase()
+            let trimmed = word
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_lowercase();
+            let base = trimmed
+                .strip_suffix("'s")
+                .or_else(|| trimmed.strip_suffix("\u{2019}s"))
+                .unwrap_or(&trimmed);
+            base.trim_matches(|ch: char| !ch.is_alphanumeric())
+                .to_string()
         })
         .filter(|word| !word.is_empty() && !FRAME.contains(&word.as_str()))
         .collect();
@@ -586,6 +593,14 @@ mod tests {
             "dialysis kidney transplant"
         );
         assert_eq!(retrieval_hint(""), "");
+        assert_eq!(
+            retrieval_hint("what is Newton's second law?"),
+            "newton second law"
+        );
+        assert_eq!(
+            retrieval_hint("what is Newton\u{2019}s second law?"),
+            "newton second law"
+        );
     }
 
     #[test]

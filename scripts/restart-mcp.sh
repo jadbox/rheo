@@ -10,7 +10,6 @@
 #   RHEO_MCP_DIRS     extra directory-scoped connections (space-separated)
 #   RHEO_MCP_DRAIN_TIMEOUT_SECS
 #                     wait for in-flight MCP requests before SIGKILL (default 120)
-#   RHEO_SKIP_SERVE   set 1 to leave `rheo serve` alone
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -110,11 +109,9 @@ else
     echo "opencode not found; a new session will spawn the MCP" >&2
 fi
 
-# The HTTP service is separate; restart it only when it was running.
-if [[ "${RHEO_SKIP_SERVE:-0}" != "1" ]] && "$BIN" serve status 2>/dev/null | grep -q 'running'; then
-    "$BIN" serve restart >/dev/null
-    echo "restarted $("$BIN" serve status | head -1)"
-fi
+# Always restart the OpenAI HTTP service (starts it if stopped).
+"$BIN" serve restart >/dev/null
+echo "restarted $("$BIN" serve status | head -1)"
 
 echo "binary: $BIN ($(stat -c %y "$BIN" 2>/dev/null | cut -d. -f1))"
 if command -v opencode >/dev/null 2>&1; then

@@ -1160,7 +1160,9 @@ pub(crate) fn resolve_for_question(
     quiet: bool,
 ) -> Result<(String, String, Option<String>), String> {
     convert_missing_folder_pdfs(cache_dir);
-    let mut outcome = lib::resolve_question(&retrieval_hint(question), top)?;
+    let hint = retrieval_hint(question);
+    let mut outcome = lib::resolve_question(&hint, top)?;
+    break_near_tie_by_phrase(&mut outcome, &hint);
     let model_id = reorder_candidates_by_shape(&mut outcome, question);
     if let Some(model_id) = &model_id
         && !quiet
@@ -1173,6 +1175,68 @@ pub(crate) fn resolve_for_question(
         outcome.winner_relpath,
         model_id,
     ))
+}
+
+/// Break near-ties among BM25's top candidates on a multi-word query by
+/// counting contiguous case-insensitive phrase occurrences. Never overrides a
+/// clear BM25 winner (`> 15%` gap).
+fn break_near_tie_by_phrase(outcome: &mut lib::AskOutcome, hint: &str) {
+    let words: Vec<&str> = hint.split_whitespace().collect();
+    if words.len() < 2 || outcome.candidates.len() < 2 {
+        return;
+    }
+    let top_score = outcome.candidates[0].1;
+    if top_score <= 0.0 || outcome.candidates[1].1 < top_score * 0.85 {
+        return;
+    }
+    let phrase = words.join(" ").to_lowercase();
+    let Ok(ledger) = lib::ledger::load_default() else {
+        return;
+    };
+    let mut tied_indices: Vec<(usize, usize)> = Vec::new();
+    for (idx, (relpath, score)) in outcome.candidates.iter().enumerate().take(5) {
+        if *score < top_score * 0.85 {
+            break;
+        }
+        let Some(record) = ledger.records.get(relpath) else {
+            tied_indices.push((idx, 0));
+            continue;
+        };
+        let count = fs::read_to_string(&record.abs_path)
+            .map(|text| count_phrase_ci(&text, &phrase))
+            .unwrap_or(0);
+        tied_indices.push((idx, count));
+    }
+    let Some(&(best_idx, best_count)) = tied_indices
+        .iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+    else {
+        return;
+    };
+    let first_count = tied_indices
+        .first()
+        .map(|&(_, count)| count)
+        .unwrap_or(0);
+    if best_idx == 0 || best_count <= first_count {
+        return;
+    }
+    let chosen = outcome.candidates.remove(best_idx);
+    let relpath = chosen.0.clone();
+    outcome.candidates.insert(0, chosen);
+    if let Some(record) = ledger.records.get(&relpath) {
+        let path = PathBuf::from(&record.abs_path);
+        if path.is_file() {
+            outcome.winner_path = path;
+            outcome.winner_relpath = relpath;
+        }
+    }
+}
+
+fn count_phrase_ci(text: &str, phrase_lower: &str) -> usize {
+    if phrase_lower.is_empty() {
+        return 0;
+    }
+    text.to_ascii_lowercase().matches(phrase_lower).count()
 }
 
 /// The discourse shape a question asks for, when the model can distinguish it.

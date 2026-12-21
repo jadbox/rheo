@@ -5381,26 +5381,40 @@ fn passages_with(document: &str, term: &str, diverse: bool) -> Vec<Row> {
     // Sentences come from the per-document folded cache (segmentation and
     // folding happen once, not once per candidate term).
     let mut found = Vec::new();
-    for (page_number, sentence, folded, folded_lower) in folded_sentences(document).iter() {
-        let lower: &str = if single { folded_lower } else { folded };
-        if !lower.contains(&needle) {
-            continue;
+    let collect = |query_needle: &str, use_lower: bool, whole: bool| -> Vec<(usize, String, usize, u8)> {
+        let mut rows = Vec::new();
+        for (page_number, sentence, folded, folded_lower) in folded_sentences(document).iter() {
+            let lower: &str = if use_lower { folded_lower } else { folded };
+            let matched = if whole {
+                contains_whole_term(lower, query_needle)
+            } else {
+                lower.contains(query_needle)
+            };
+            if !matched {
+                continue;
+            }
+            if !term_outside_parens(lower, query_needle) {
+                continue;
+            }
+            if !is_prose_passage(sentence, lower) && !heading_names(sentence, query_needle, single)
+            {
+                continue;
+            }
+            let words = sentence.split_whitespace().count();
+            let tier = u8::from(subject_clause(lower, query_needle));
+            rows.push((*page_number, sentence.clone(), words, tier));
         }
-        // A term that occurs only inside parentheses is a list item or
-        // aside in this sentence (`(from the placenta, cancer, urine …)`),
-        // never the passage's subject: the same law the definition
-        // candidate applies, here at the passage scan.
-        if !term_outside_parens(lower, &needle) {
-            continue;
-        }
-        // A running head that is exactly the term is a labelled passage,
-        // not a definition; the reply's note says so.
-        if !is_prose_passage(sentence, lower) && !heading_names(sentence, &needle, single) {
-            continue;
-        }
-        let words = sentence.split_whitespace().count();
-        let tier = u8::from(subject_clause(lower, &needle));
-        found.push((*page_number, sentence.clone(), words, tier));
+        rows
+    };
+    found.extend(collect(&needle, single, true));
+    if found.is_empty() && !single && needle == needle.to_lowercase() {
+        found.extend(collect(&needle, true, true));
+    }
+    if found.is_empty() {
+        found.extend(collect(&needle, single, false));
+    }
+    if found.is_empty() && !single && needle == needle.to_lowercase() {
+        found.extend(collect(&needle, true, false));
     }
     if diverse {
         rank_passages_diverse(term, found, true)
@@ -5429,8 +5443,25 @@ fn prose_part(sentence: &str) -> String {
     out.trim().to_string()
 }
 
+fn is_license_boilerplate(lower: &str) -> bool {
+    const BOILERPLATE: &[&str] = &[
+        "in any case of sharing the original or adapted material",
+        "the project gutenberg ebook of",
+        "this ebook is for the use of anyone anywhere",
+        "you must provide proper attribution",
+        "retain on every page the following",
+        "creative commons attribution",
+        "project gutenberg license",
+    ];
+    BOILERPLATE.iter().any(|needle| lower.contains(needle))
+}
+
 fn is_prose_passage(sentence: &str, folded_lower: &str) -> bool {
     if folded_lower.contains("contents") {
+        return false;
+    }
+    let lower = folded_lower.to_ascii_lowercase();
+    if is_license_boilerplate(&lower) {
         return false;
     }
     let words = sentence.split_whitespace().count();
@@ -6755,7 +6786,10 @@ fn entity_view(entity: &crate::index::Entity) -> EntityView {
     let mut mentions: Vec<(usize, String)> = entity
         .mentions
         .iter()
-        .filter(|mention| !is_index_line(&mention.sentence))
+        .filter(|mention| {
+            !is_index_line(&mention.sentence)
+                && !is_license_boilerplate(&mention.sentence.to_ascii_lowercase())
+        })
         .map(|mention| (mention.page, clean(&mention.sentence)))
         .collect();
     // Definitional mentions lead: the answer to "who is X?" starts with
@@ -7162,12 +7196,16 @@ fn definition_passages(
     }
     // A definition question should prefer a definitional sentence over an
     // arbitrary mention of the term.
-    if rows
-        .iter()
-        .any(|row| definitional_sentence(&row.sentence, &cited))
-    {
+    if rows.iter().any(|row| {
+        definitional_sentence(&row.sentence, &cited)
+            && rheo_reason::support::Support::mention(&row.sentence, &cited).status
+                == rheo_reason::support::SupportStatus::Supported
+    }) {
         rows.retain(|row| definitional_sentence(&row.sentence, &cited));
-    } else if let Some((page, sentence)) = naming_definition(document, &cited) {
+    } else if let Some((page, sentence)) = naming_definition(document, &cited)
+        && rheo_reason::support::Support::mention(&sentence, &cited).status
+            == rheo_reason::support::SupportStatus::Supported
+    {
         rows = vec![Row {
             label: cited.clone(),
             page,
@@ -10166,5 +10204,25 @@ mod adjunct_tests {
         // A prefix that is not a source frame is left alone.
         assert_eq!(source_adjunct("According to plan, we ship today."), None);
         assert_eq!(source_adjunct("What is rigpa?"), None);
+    }
+
+    #[test]
+    fn definition_passages_ignores_unsupported_plural_naming_definition() {
+        let doc = "An SEList is just a doubly-linked list of blocks.\u{c}Linked Lists\n\nAgain, the only expensive part of this operation is finding the node.";
+        let reply = super::definition_passages("what is a linked list?", doc, None)
+            .expect("should keep supported passage");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("doubly-linked list of blocks"), "{rendered}");
+    }
+
+    #[test]
+    fn license_boilerplate_is_excluded_from_prose_passages() {
+        let boilerplate = "In any case of sharing the original or adapted material, whether in whole or in part, the user must provide proper attribution.";
+        assert!(!super::is_prose_passage(
+            boilerplate,
+            &boilerplate.to_ascii_lowercase()
+        ));
+        let real = "Calculus is the mathematics that describes changes in functions.";
+        assert!(super::is_prose_passage(real, &real.to_ascii_lowercase()));
     }
 }

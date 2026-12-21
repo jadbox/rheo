@@ -213,18 +213,29 @@ fn finalize_ranked(
             .filter(|token| query_tokens.contains(*token))
             .count() as f32
     };
-    for (relpath, score) in &mut scored {
+    let title_bonus = |relpath: &str| -> f32 {
         let hits = title_hits(relpath);
-        *score += hits * hits * 5.0;
+        if hits <= 0.0 || query_tokens.is_empty() {
+            return 0.0;
+        }
+        // Weight title overlap by query-token coverage so a single generic
+        // word in a filename (e.g. "law" for "newton second law") cannot
+        // drown a much stronger multi-term body match, while full title
+        // matches ("The Undivided Universe") keep the full quadratic boost.
+        let coverage = (hits / query_tokens.len() as f32).min(1.0);
+        hits * hits * 5.0 * coverage * coverage
+    };
+    for (relpath, score) in &mut scored {
+        *score += title_bonus(relpath);
     }
     // A title match with no content overlap still enters the ranking.
     let ranked_ids: std::collections::BTreeSet<String> =
         scored.iter().map(|(relpath, _)| relpath.clone()).collect();
     for record in records {
         if !ranked_ids.contains(record.relpath.as_str()) {
-            let hits = title_hits(&record.relpath);
-            if hits > 0.0 {
-                scored.push((record.relpath.clone(), hits * hits * 5.0));
+            let bonus = title_bonus(&record.relpath);
+            if bonus > 0.0 {
+                scored.push((record.relpath.clone(), bonus));
             }
         }
     }
@@ -310,6 +321,33 @@ mod tests {
         assert_eq!(
             ranked.first().map(|(r, _)| r.as_str()),
             Some("books/The_Undivided_universe.pdf"),
+            "{ranked:?}"
+        );
+    }
+
+    #[test]
+    fn partial_generic_title_match_does_not_beat_stronger_body() {
+        let avgdl = 32.0;
+        let records = vec![
+            record(
+                "books/business_law.txt",
+                "statute contract court judge commerce second clause law law",
+                avgdl,
+            ),
+            record(
+                "books/university_physics.txt",
+                "newton second law force mass acceleration newton second law newton second law momentum",
+                avgdl,
+            ),
+        ];
+        let config = EmbedderConfig {
+            avgdl,
+            ..EmbedderConfig::default()
+        };
+        let ranked = query_ranked(&records, "newton second law", &config, 5);
+        assert_eq!(
+            ranked.first().map(|(r, _)| r.as_str()),
+            Some("books/university_physics.txt"),
             "{ranked:?}"
         );
     }
