@@ -1750,3 +1750,15 @@ tier, scope, interval, or order level.
   parallelism. Falsifiers: `rheo-reason --lib` **991 passed**; `scripts/check.sh
   fast rheo-reason` **0.36s**; `scripts/check.sh clippy rheo-reason rheo-cli`
   passed; `policy::tests` and MCP dirty-snapshot test passed.
+
+- `[x]` **V12.7 — Smarter read ranges and common-name impact.** Ranged code reads
+  now focus the function with the largest line overlap instead of the first
+  intersecting function, and an explicit whole-file range behaves like a whole
+  file (no arbitrary first-function focus). Bare identifiers matching more than
+  40 candidate files are labelled ambiguous instead of reporting global counts
+  (`default` previously claimed 2020 references across 300 files); coverage is
+  derived from the same candidate scan and skipped for ambiguous names. Ranged
+  prose reads show only overlapping section outlines. Measured `read atom.rs
+  --start 1 --end 220` **0.42s -> 0.025s** and `--function default` **0.047s**
+  with no spurious impact. Falsifiers: `insight::tests` **10 passed**;
+  `tool_command` read test passed; clippy clean for `rheo-host`.
