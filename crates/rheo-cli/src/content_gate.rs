@@ -3872,10 +3872,25 @@ fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
             .map_err(|error| format!("heal: cwd: {error}"))?
             .join(file)
     };
+    let absolute = crate::operations::lexical_normalize(&absolute);
+    let root = crate::operations::lexical_normalize(root);
     absolute
-        .strip_prefix(root)
+        .strip_prefix(&root)
         .map(Path::to_path_buf)
-        .map_err(|_| format!("heal: {file} is not under {}", root.display()))
+        .map_err(|_| {
+            let error = format!(
+                "heal: {file} resolves outside workspace root {}",
+                root.display()
+            );
+            match crate::worktree::enclosing_git_root(&absolute) {
+                Some(target) if target != root => format!(
+                    "{error}; target repo root is {} — pass --root or root: \"{}\"",
+                    target.display(),
+                    target.display()
+                ),
+                _ => format!("{error}; pass --root or root for a file in another workspace"),
+            }
+        })
 }
 
 pub(crate) fn digest(text: &str) -> u64 {
@@ -5143,5 +5158,30 @@ mod tests {
             red.contains("assert!(super::Config::env().has_extra())"),
             "{red}"
         );
+    }
+
+    #[test]
+    fn relative_path_normalizes_dotdot_and_suggests_target_root() {
+        let base = std::env::temp_dir().join(format!("rheo-relative-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let sibling = base.join("sibling");
+        std::fs::create_dir_all(repo.join(".git")).expect("repo");
+        std::fs::create_dir_all(sibling.join(".git")).expect("sibling");
+        std::fs::write(repo.join("feedback.md"), "local\n").expect("local");
+        std::fs::write(sibling.join("feedback.md"), "feedback\n").expect("sibling file");
+        let repo = repo.canonicalize().expect("canonical repo");
+        let sibling = sibling.canonicalize().expect("canonical sibling");
+        let inside = format!("{}/../repo/feedback.md", repo.display());
+        assert_eq!(
+            relative_path(&repo, &inside).expect("dotdot inside root"),
+            PathBuf::from("feedback.md")
+        );
+        let outside = sibling.join("feedback.md");
+        let error = relative_path(&repo, outside.to_str().unwrap()).expect_err("outside root");
+        assert!(error.contains("outside workspace root"), "{error}");
+        assert!(error.contains(&sibling.display().to_string()), "{error}");
+        assert!(error.contains("root:"), "{error}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

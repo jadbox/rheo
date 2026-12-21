@@ -730,6 +730,100 @@ fn a_doc_write_returns_changed_units_and_hints_and_gates_section_hashes() {
 }
 
 #[test]
+fn doc_follow_up_scopes_hints_to_changed_sections() {
+    let dir = git_crate("doc-followup-scope");
+    let doc = dir.join("doc.md");
+    let before = "# Keep\n\nSee [old](missing-old.md).\n\n# Change\n\nOld wording.\n";
+    let after = "# Keep\n\nSee [old](missing-old.md).\n\n# Change\n\nNew wording.\n\nSee [new](missing-new.md).\n";
+    std::fs::write(&doc, before).expect("doc");
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .expect("git")
+    };
+    assert!(git(&["add", "doc.md"]).status.success());
+    assert!(
+        git(&[
+            "-c",
+            "user.email=fixture@example.com",
+            "-c",
+            "user.name=fixture",
+            "commit",
+            "-q",
+            "-m",
+            "doc",
+        ])
+        .status
+        .success()
+    );
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"change",
+                "arguments":{
+                    "path":"doc.md",
+                    "content": after,
+                    "root": root,
+                    "write": true
+                }
+            }
+        })
+    )
+    .expect("write request");
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let response: Value = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .next()
+        .expect("response");
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    if text.contains("no WordNet found") {
+        assert!(
+            std::env::var_os("RHEO_REQUIRE_INPUTS").is_none(),
+            "doc scoped follow-up: {text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let hints = response["result"]["structuredContent"]["follow_up"]["hints"]
+        .as_array()
+        .expect("hints");
+    assert!(
+        hints.iter().any(|hint| hint["target"] == "missing-new.md"),
+        "broken link in the changed section must still be reported: {hints:?}"
+    );
+    assert!(
+        !hints.iter().any(|hint| hint["target"] == "missing-old.md"),
+        "pre-existing link in an unchanged section must not be re-emitted: {hints:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_mcp_preview_returns_a_structured_plan_without_writing() {
     let dir = git_crate("preview-report");
     let file = dir.join("src/lib.rs");

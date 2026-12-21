@@ -288,6 +288,25 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<std::process::Output, St
         .map_err(|error| format!("git {}: {error}", args.join(" ")))
 }
 
+/// Nearest ancestor directory containing `.git` (directory or file) for a path.
+pub(crate) fn enclosing_git_root(path: &Path) -> Option<PathBuf> {
+    let mut current = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent()?.to_path_buf()
+    };
+    loop {
+        if current.join(".git").exists() {
+            return Some(current.canonicalize().unwrap_or(current));
+        }
+        let parent = current.parent()?;
+        if parent == current {
+            return None;
+        }
+        current = parent.to_path_buf();
+    }
+}
+
 pub(crate) fn git_toplevel(root: &Path) -> Result<PathBuf, String> {
     let output = git(root, &["rev-parse", "--show-toplevel"])?;
     if !output.status.success() {

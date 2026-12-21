@@ -2389,7 +2389,7 @@ fn resolve_edit_target(base: &Path, raw: &str) -> PathBuf {
     lexical_normalize(&joined)
 }
 
-fn lexical_normalize(path: &Path) -> PathBuf {
+pub(crate) fn lexical_normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {
@@ -2406,15 +2406,23 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 fn relative_edit_path(root: &Path, absolute: &Path) -> Result<String, String> {
-    let relative = absolute
-        .strip_prefix(root)
-        .map_err(|_| {
-            format!(
-                "`{}` is not under {}; pass `root: \"<target-repo>\"` for files outside this workspace",
-                absolute.display(),
-                root.display()
-            )
-        })?;
+    let relative = absolute.strip_prefix(root).map_err(|_| {
+        let error = format!(
+            "`{}` is outside workspace root {}",
+            absolute.display(),
+            root.display()
+        );
+        match crate::worktree::enclosing_git_root(absolute) {
+            Some(target) if target != root => format!(
+                "{error}; target repo root is `{}` — pass `root: \"{}\"`",
+                target.display(),
+                target.display()
+            ),
+            _ => {
+                format!("{error}; pass `root: \"<target-repo>\"` for files outside this workspace")
+            }
+        }
+    })?;
     let parts: Vec<String> = relative
         .components()
         .map(|component| component.as_os_str().to_string_lossy().to_string())
@@ -4184,6 +4192,31 @@ mod tests {
         assert!(error.contains("edits[0]"), "{error}");
         assert!(error.contains("edits[1]"), "{error}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_edit_path_normalizes_and_names_target_root() {
+        let base = std::env::temp_dir().join(format!("rheo-relative-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let sibling = base.join("sibling");
+        std::fs::create_dir_all(repo.join(".git")).expect("repo");
+        std::fs::create_dir_all(sibling.join(".git")).expect("sibling");
+        std::fs::write(repo.join("doc.md"), "local\n").expect("local");
+        std::fs::write(sibling.join("feedback.md"), "feedback\n").expect("sibling file");
+        let repo = repo.canonicalize().expect("canonical repo");
+        let sibling = sibling.canonicalize().expect("canonical sibling");
+        let inside = resolve_edit_target(&repo, &format!("{}/../repo/doc.md", repo.display()));
+        assert_eq!(
+            relative_edit_path(&repo, &inside).expect("dotdot inside root"),
+            "doc.md"
+        );
+        let outside = sibling.join("feedback.md");
+        let error = relative_edit_path(&repo, &outside).expect_err("outside root");
+        assert!(error.contains("outside workspace root"), "{error}");
+        assert!(error.contains(&sibling.display().to_string()), "{error}");
+        assert!(error.contains("root:"), "{error}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

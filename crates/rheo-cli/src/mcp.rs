@@ -729,6 +729,33 @@ fn hint_text(
     text
 }
 
+fn changed_unit_ranges(doc_units: &[Value], file: &str) -> Vec<(usize, usize)> {
+    doc_units
+        .iter()
+        .filter(|unit| unit.get("file").and_then(Value::as_str) == Some(file))
+        .filter_map(|unit| {
+            let start = unit.get("line_start").and_then(Value::as_u64)? as usize;
+            if start == 0 {
+                return None;
+            }
+            let end = unit
+                .get("line_end")
+                .and_then(Value::as_u64)
+                .map(|end| end as usize)
+                .unwrap_or(start)
+                .max(start);
+            Some((start, end))
+        })
+        .collect()
+}
+
+fn line_in_changed_ranges(line: usize, ranges: &[(usize, usize)]) -> bool {
+    ranges.is_empty()
+        || ranges
+            .iter()
+            .any(|(start, end)| line >= *start && line <= *end)
+}
+
 /// A read-only, change-anchored follow-up after a successful code write.
 /// Local rewrites target changed functions; duplicate/fold relations are
 /// scanned over the file but kept only when a changed function is a member.
@@ -1079,6 +1106,7 @@ fn follow_up_for_edit(
             continue;
         };
         let sections = crate::edit_gate::markdown_sections(&source);
+        let changed_ranges = changed_unit_ranges(&doc_units, &file);
         let anchor_for = |line: usize| -> Option<String> {
             sections
                 .iter()
@@ -1111,11 +1139,16 @@ fn follow_up_for_edit(
                 continue;
             }
             if let Some(first) = headings.get(&title) {
+                let line_number = index + 1;
+                if !line_in_changed_ranges(line_number, &changed_ranges)
+                    && !line_in_changed_ranges(*first, &changed_ranges)
+                {
+                    continue;
+                }
                 if hints.len() >= MAX_HINTS {
                     skipped += 1;
                     continue;
                 }
-                let line_number = index + 1;
                 let id = hint_id(&["duplicate_heading", &file, &line_number.to_string()]);
                 if seen_ids.insert(id.clone()) && hints.len() < MAX_HINTS {
                     let mut hint = json!({
@@ -1141,6 +1174,9 @@ fn follow_up_for_edit(
         // Local Markdown link targets and same-file anchors that do not resolve.
         for (index, line) in source.lines().enumerate() {
             let line_number = index + 1;
+            if !line_in_changed_ranges(line_number, &changed_ranges) {
+                continue;
+            }
             let mut rest = line;
             while let Some(at) = rest.find("](") {
                 let after = &rest[at + 2..];
@@ -1226,6 +1262,9 @@ fn follow_up_for_edit(
                     break;
                 }
                 let line = row.get("line").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if !line_in_changed_ranges(line, &changed_ranges) {
+                    continue;
+                }
                 let reason = row
                     .get("reason")
                     .and_then(Value::as_str)
