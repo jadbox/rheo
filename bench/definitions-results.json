@@ -6,21 +6,21 @@
     "total": 3,
     "definition_lines": 0,
     "unknown": 3,
-    "p50_seconds": 2.81,
-    "p95_seconds": 2.81
+    "p50_seconds": 2.8,
+    "p95_seconds": 2.8
   },
   "definition": {
     "routed": 16,
     "total": 17,
-    "definition_lines": 7,
+    "definition_lines": 10,
     "unknown": 0,
-    "p50_seconds": 3.87,
-    "p95_seconds": 6.1
+    "p50_seconds": 15.19,
+    "p95_seconds": 20.16
   },
   "all": {
     "routed": 19,
     "total": 20,
-    "definition_lines": 7
+    "definition_lines": 10
   },
   "rows": [
     {
@@ -33,7 +33,7 @@
       "source_ok": false,
       "terms_ok": false,
       "routed_ok": true,
-      "seconds": 2.83,
+      "seconds": 3.12,
       "exit": 1,
       "first_line": "unknown: no definition for `prime number`"
     },
@@ -47,7 +47,7 @@
       "source_ok": false,
       "terms_ok": false,
       "routed_ok": true,
-      "seconds": 2.81,
+      "seconds": 2.8,
       "exit": 1,
       "first_line": "unknown: no definition for `operating system`"
     },
@@ -61,7 +61,7 @@
       "source_ok": false,
       "terms_ok": false,
       "routed_ok": true,
-      "seconds": 2.66,
+      "seconds": 2.8,
       "exit": 1,
       "first_line": "unknown: no attested property `capital` for subject `france`; attested properties: is bald, is bald"
     },
@@ -77,7 +77,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 6.1,
+      "seconds": 17.4,
       "exit": 0,
       "first_line": "question: what is the liver?"
     },
@@ -93,7 +93,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 6.36,
+      "seconds": 17.64,
       "exit": 0,
       "first_line": "question: what is pneumonia?"
     },
@@ -109,7 +109,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.74,
+      "seconds": 16.22,
       "exit": 0,
       "first_line": "question: what is a shell?"
     },
@@ -125,7 +125,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.73,
+      "seconds": 15.19,
       "exit": 0,
       "first_line": "question: what is a pipeline?"
     },
@@ -141,7 +141,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.73,
+      "seconds": 13.8,
       "exit": 0,
       "first_line": "question: what is a shell variable?"
     },
@@ -153,11 +153,11 @@
       ],
       "source": "rust_book.pdf.v3.txt",
       "unknown": false,
-      "definition_line": false,
+      "definition_line": true,
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 4.25,
+      "seconds": 22.02,
       "exit": 0,
       "first_line": "question: what is a closure in Rust?"
     },
@@ -173,7 +173,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 4.32,
+      "seconds": 19.36,
       "exit": 0,
       "first_line": "question: what is ownership in Rust?"
     },
@@ -189,7 +189,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.51,
+      "seconds": 15.19,
       "exit": 0,
       "first_line": "question: what is a crate in Rust?"
     },
@@ -205,7 +205,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 4.02,
+      "seconds": 20.16,
       "exit": 0,
       "first_line": "question: what is a slice in Rust?"
     },
@@ -217,11 +217,11 @@
       ],
       "source": "The Go Programming Language.pdf.v3.txt",
       "unknown": false,
-      "definition_line": false,
+      "definition_line": true,
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.84,
+      "seconds": 18.02,
       "exit": 0,
       "first_line": "question: what is a goroutine?"
     },
@@ -233,11 +233,11 @@
       ],
       "source": "The Go Programming Language.pdf.v3.txt",
       "unknown": false,
-      "definition_line": false,
+      "definition_line": true,
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.87,
+      "seconds": 13.46,
       "exit": 0,
       "first_line": "question: what is a channel in Go?"
     },
@@ -253,7 +253,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 4.28,
+      "seconds": 13.83,
       "exit": 0,
       "first_line": "question: what is the implicate order?"
     },
@@ -269,7 +269,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 4.34,
+      "seconds": 13.33,
       "exit": 0,
       "first_line": "question: what is active information"
     },
@@ -285,7 +285,7 @@
       "source_ok": false,
       "terms_ok": true,
       "routed_ok": false,
-      "seconds": 3.89,
+      "seconds": 13.08,
       "exit": 0,
       "first_line": "question: what is geometric algebra?"
     },
@@ -303,7 +303,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.67,
+      "seconds": 14.14,
       "exit": 0,
       "first_line": "question: what is a bivector?"
     },
@@ -319,7 +319,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.62,
+      "seconds": 14.24,
       "exit": 0,
       "first_line": "question: what is a canvas element?"
     },
@@ -336,7 +336,7 @@
       "source_ok": true,
       "terms_ok": true,
       "routed_ok": true,
-      "seconds": 3.14,
+      "seconds": 16.02,
       "exit": 0,
       "first_line": "question: what is Dzogchen?"
     }

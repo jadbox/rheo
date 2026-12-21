@@ -991,25 +991,32 @@ impl fmt::Display for Verdict {
                     // actually defines the queried term; a subject/object
                     // split of some other sentence is not a definition of
                     // this term and must not be dressed as one.
+                    let core_term = super::definition_core_before_context(term)
+                        .unwrap_or_else(|| term.clone())
+                        .to_lowercase();
                     let naming = {
                         let lower = claim.sentence.to_lowercase();
-                        lower.contains(&format!("is called {term}"))
-                            || lower.contains(&format!("called a {term}"))
-                            || lower.contains(&format!("called an {term}"))
+                        lower.contains(&format!("is called {core_term}"))
+                            || lower.contains(&format!("called a {core_term}"))
+                            || lower.contains(&format!("called an {core_term}"))
                     };
                     let subject = claim.subject.trim().to_lowercase();
-                    let subject = ["the ", "a ", "an "]
-                        .iter()
-                        .find_map(|article| subject.strip_prefix(article))
-                        .unwrap_or(&subject)
-                        .to_string();
+                    let subject = [
+                        "the ", "a ", "an ", "each ", "every ", "any ", "all ", "some ",
+                        "this ", "these ", "those ",
+                    ]
+                    .iter()
+                    .find_map(|article| subject.strip_prefix(article))
+                    .unwrap_or(&subject)
+                    .to_string();
                     let exact_subject = subject == *term
-                        || subject == format!("{term}s")
-                        || subject == format!("{term}es");
+                        || subject == core_term
+                        || subject == format!("{core_term}s")
+                        || subject == format!("{core_term}es");
                     // A compound question (`Rust language`) is defined
                     // under its name: the claim's subject is `Rust`, while
                     // the whole queried term is `Rust language`.
-                    let compound_name = term
+                    let compound_name = core_term
                         .split_once(' ')
                         .map(|(name, _)| name.trim().to_lowercase());
                     if (exact_subject

@@ -6733,14 +6733,24 @@ fn naming_definition(document: &str, term: &str) -> Option<(usize, String)> {
 
 fn definitional_sentence(sentence: &str, term: &str) -> bool {
     let lower = fold_separators(&fold_apostrophes(sentence)).to_lowercase();
-    let term = term.to_lowercase();
+    let term = definition_core_before_context(term)
+        .unwrap_or_else(|| term.to_string())
+        .to_lowercase();
     // A compound question (`Rust language`) is answered by its name's
     // sentence (`Rust is a … language`), so the name opens the sentence even
-    // though the whole term does not.
+    // though the whole term does not. Quantified and possessive-plural
+    // subjects (`Each channel is …`, `Rust’s closures are …`) are the same
+    // copular definition with a determiner before the term.
     let starts = lower.starts_with(&term)
         || lower.starts_with(&format!("the {term}"))
         || lower.starts_with(&format!("a {term}"))
         || lower.starts_with(&format!("an {term}"))
+        || lower.starts_with(&format!("each {term}"))
+        || lower.starts_with(&format!("every {term}"))
+        || lower.starts_with(&format!("any {term}"))
+        || lower.starts_with(&format!("{term}s "))
+        || lower.contains(&format!(" {term}s are "))
+        || lower.contains(&format!(" {term}s is "))
         || term.split_once(' ').is_some_and(|(name, _)| {
             lower.starts_with(&format!("{name} is "))
                 || lower.starts_with(&format!("the {name} is "))
@@ -6836,9 +6846,17 @@ fn definitional_sentence(sentence: &str, term: &str) -> bool {
         || headword
         || introduced
         || (starts
-            && [" is ", " means ", " refers to ", ": "]
-                .iter()
-                .any(|cue| lower.contains(cue)))
+            && [
+                " is ",
+                " are ",
+                " was ",
+                " were ",
+                " means ",
+                " refers to ",
+                ": ",
+            ]
+            .iter()
+            .any(|cue| lower.contains(cue)))
 }
 
 /// The core of a term followed by a bare context qualifier (`closure in rust`,
@@ -7491,10 +7509,47 @@ fn predicate_after(sentence: &str, term: &str) -> String {
             folded.push(lc);
         }
     }
-    let Some(position) = folded.find(&needle) else {
+    let mut found = None;
+    for (position, _) in folded.match_indices(&needle) {
+        let before_ok = position == 0
+            || !folded[..position]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_alphanumeric());
+        if !before_ok {
+            continue;
+        }
+        let tail = &folded[position + needle.len()..];
+        let suffix = if tail.starts_with("es")
+            && !tail[2..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphanumeric())
+        {
+            2
+        } else if tail.starts_with('s')
+            && !tail[1..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphanumeric())
+        {
+            1
+        } else if !tail
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_alphanumeric())
+        {
+            0
+        } else {
+            continue;
+        };
+        found = Some((position, suffix));
+        break;
+    }
+    let Some((position, suffix)) = found else {
         return sentence.to_string();
     };
-    let last = map[position + needle.len() - 1];
+    let last = map[position + needle.len() + suffix - 1];
     let end = last
         + sentence[last..]
             .chars()
@@ -7677,6 +7732,7 @@ fn definition_candidate_pages(
     singular_question: bool,
     field: &crate::field::FieldReport,
 ) -> Option<(i32, usize, Definition)> {
+    let subject = definition_core_before_context(term).unwrap_or_else(|| term.to_string());
     let mut best: Option<(i32, usize, Definition)> = None;
     for page in pages {
         if !definition_page_may_match(&page.text, terms, required) {
@@ -7775,7 +7831,7 @@ fn definition_candidate_pages(
                 let candidate = Definition {
                     page: page.number,
                     sentence: clean(&sentence),
-                    subject: term.to_string(),
+                    subject: subject.clone(),
                     object,
                 };
                 if best.as_ref().is_none_or(|(best_score, best_page, _)| {
