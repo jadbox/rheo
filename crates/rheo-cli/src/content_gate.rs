@@ -4234,10 +4234,11 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             let verdict = accept_weak_oracle(verdict, red_required);
             suite_cancelled = verdict.cancelled();
             if let OracleVerdict::Failed { witness } = &verdict {
+                let detail = witness_detail(&root, &snapshot, witness);
                 return diff_refused(
                     patch_arg,
                     &format!("the suite failed on the patch ({})", tests[0]),
-                    Some(&witness_output(witness)),
+                    Some(&detail),
                     1,
                     as_json,
                 );
@@ -4299,10 +4300,11 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
                         );
                     }
                     OracleVerdict::Failed { witness } => {
+                        let detail = witness_detail(&root, &snapshot, witness);
                         return diff_refused(
                             patch_arg,
                             &format!("the suite failed on the patch ({})", tests[0]),
-                            Some(&witness_output(witness)),
+                            Some(&detail),
                             1,
                             as_json,
                         );
@@ -4541,6 +4543,41 @@ fn read_patch(patch_arg: &str) -> Result<String, String> {
 
 fn is_test_path(path: &str) -> bool {
     rheo_code::code_reader::is_test_path(Path::new(path))
+}
+
+fn witness_detail(root: &Path, snapshot_files: &[String], witness: &Witness) -> String {
+    let mut detail = witness_output(witness);
+    if let Some(hint) = untracked_gate_hint(root, snapshot_files) {
+        detail.push('\n');
+        detail.push_str(&hint);
+    }
+    detail
+}
+
+fn untracked_gate_hint(root: &Path, snapshot_files: &[String]) -> Option<String> {
+    let output = crate::worktree::git(root, &["ls-files", "--others", "--exclude-standard"]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let files: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|path| !path.is_empty() && !snapshot_files.iter().any(|known| known == path))
+        .map(str::to_string)
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    let shown = files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    let extra = files.len().saturating_sub(5);
+    Some(format!(
+        "note: untracked working files are absent from the gate worktree: {shown}{}; pass `snapshot_files` to overlay them or commit first",
+        if extra > 0 {
+            format!(" (+{extra} more)")
+        } else {
+            String::new()
+        }
+    ))
 }
 
 fn diff_refused(

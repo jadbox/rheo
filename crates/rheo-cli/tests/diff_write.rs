@@ -601,6 +601,34 @@ fn a_suite_override_is_the_command_that_runs() {
 }
 
 #[test]
+fn a_suite_failure_names_untracked_working_files() {
+    let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
+    let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
+    let dir = repo("untracked-hint", &[("src/lib.rs", before)]);
+    let patch = patch_after(&dir, || {
+        fs::write(dir.join("src/lib.rs"), after).expect("after");
+    });
+    fs::create_dir_all(dir.join("examples")).expect("examples");
+    fs::write(dir.join("examples/probe.rs"), "fn main() {}\n").expect("probe");
+    let (code, output) = heal_with_suite(
+        &dir,
+        &patch,
+        Some("returns 2"),
+        true,
+        Some("test -f examples/probe.rs"),
+    );
+    assert_eq!(code, Some(1), "{output}");
+    assert!(output.contains("untracked working files"), "{output}");
+    assert!(output.contains("examples/probe.rs"), "{output}");
+    assert!(output.contains("snapshot_files"), "{output}");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/lib.rs")).expect("read"),
+        before
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_suite_override_that_times_out_writes_with_a_warning() {
     let before = "/// Returns 1.\npub fn f() -> i64 {\n    1\n}\n";
     let after = "/// Returns 2.\npub fn f() -> i64 {\n    2\n}\n";
