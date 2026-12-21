@@ -15,6 +15,72 @@ use crate::spatial::{self, SpatialFormSpec};
 use crate::template::{EffectKind, LearnedTemplate, TEMPLATES, Template};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Function words, copulas, and question scaffolding never activate a form on
+/// their own; they remain provenance in the prompt, not demand cues.
+fn prompt_stopword(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "and"
+            | "are"
+            | "as"
+            | "at"
+            | "be"
+            | "by"
+            | "can"
+            | "do"
+            | "does"
+            | "for"
+            | "from"
+            | "how"
+            | "if"
+            | "in"
+            | "into"
+            | "is"
+            | "it"
+            | "its"
+            | "me"
+            | "my"
+            | "not"
+            | "of"
+            | "on"
+            | "or"
+            | "that"
+            | "the"
+            | "then"
+            | "this"
+            | "to"
+            | "was"
+            | "we"
+            | "were"
+            | "what"
+            | "when"
+            | "why"
+            | "with"
+            | "you"
+            | "your"
+    )
+}
+
+fn cue_has_content(cue: &str) -> bool {
+    let cue = cue.trim();
+    if cue.is_empty() {
+        return false;
+    }
+    let tokens: Vec<&str> = cue
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        // Punctuation/operator cues such as `?` are structural only when a
+        // caller explicitly typed them; stopword tokens never pass.
+        return cue.chars().any(|ch| !ch.is_alphanumeric() && !ch.is_whitespace());
+    }
+    tokens
+        .iter()
+        .any(|token| token.len() >= 2 && !prompt_stopword(token))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FormScheme {
     Higher,
@@ -1360,9 +1426,19 @@ impl FormCatalog {
     /// slot/effect/phase/requirement with the demand but not applicable; its
     /// cause names every missing slot, effect, phase, requirement or conflict.
     pub fn participation(&self, demand: &FormDemand) -> FormParticipation {
+        self.participation_with_decayed(demand, &BTreeSet::new())
+    }
+
+    /// Participation with forms decayed by negative counterfactual ablation.
+    /// Decayed forms never activate; they stay visible as latent causes.
+    pub fn participation_with_decayed(
+        &self,
+        demand: &FormDemand,
+        decayed: &BTreeSet<String>,
+    ) -> FormParticipation {
         let mut active = Vec::new();
         for form in self.all() {
-            if form.applicable(demand) {
+            if !decayed.contains(&form.id) && form.applicable(demand) {
                 active.push(form.id.clone());
             }
         }
@@ -1374,6 +1450,20 @@ impl FormCatalog {
         let mut rejected_conflicts = BTreeSet::new();
         for form in self.all() {
             if active_set.contains(form.id.as_str()) {
+                continue;
+            }
+            if decayed.contains(&form.id) {
+                latent.push(LatentForm {
+                    id: form.id.clone(),
+                    scheme: form.scheme.label().to_string(),
+                    cause: "decayed_by_ablation".to_string(),
+                    missing_slots: Vec::new(),
+                    missing_effects: Vec::new(),
+                    missing_phases: Vec::new(),
+                    missing_requires: Vec::new(),
+                    blocked_by_conflicts: Vec::new(),
+                    out_of_scope: None,
+                });
                 continue;
             }
             let missing_slots: Vec<String> = form
@@ -1593,21 +1683,23 @@ impl FormCatalog {
         for form in self.all() {
             for slot in &form.slots {
                 let name = canonical(&slot.name);
-                if words.contains(name) || lower.contains(&format!(" {name} ")) {
+                if cue_has_content(name)
+                    && (words.contains(name) || lower.contains(&format!(" {name} ")))
+                {
                     demand = demand.typed_slot(slot.clone());
                 }
             }
             for effect in &form.effects {
                 let effect_lower = effect.to_ascii_lowercase();
-                if !effect_lower.trim().is_empty()
+                if cue_has_content(&effect_lower)
                     && (words.contains(effect_lower.as_str()) || lower.contains(&effect_lower))
                 {
                     demand = demand.effect(effect.clone());
                 }
             }
             for (left, right) in &form.order {
-                let left_cue = words.contains(canonical(left));
-                let right_cue = words.contains(canonical(right));
+                let left_cue = words.contains(canonical(left)) && cue_has_content(left);
+                let right_cue = words.contains(canonical(right)) && cue_has_content(right);
                 if left_cue && right_cue {
                     demand = demand.phase(left.clone()).phase(right.clone());
                 }

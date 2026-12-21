@@ -1855,7 +1855,9 @@ fn record_verify_fix_outcome(
     )
     .with_steps(steps)
     .with_artifacts(artifacts);
-    let _ = rheo_host::outcome::record_outcome(None, draft);
+    if let Ok(dir) = rheo_host::model::model_dir(None) {
+        let _ = rheo_host::outcome::record_outcome(Some(&dir), draft);
+    }
 }
 
 fn verify_and_repair(

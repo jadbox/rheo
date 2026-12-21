@@ -2628,7 +2628,9 @@ fn record_answer_outcome(
     let draft =
         rheo_host::outcome::OutcomeDraft::new("answer", options.question(), status, witness)
             .with_participation(participation);
-    let _ = rheo_host::outcome::record_outcome(None, draft);
+    if let Ok(dir) = rheo_host::model::model_dir(None) {
+        let _ = rheo_host::outcome::record_outcome(Some(&dir), draft);
+    }
 }
 
 /// Derive the observer participation for the current question and append one

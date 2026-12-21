@@ -1624,9 +1624,47 @@ fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
         .and_then(Value::as_array)
         .ok_or_else(|| "usage_receipt_without_rows".to_string())?;
     let mut kinds: BTreeSet<String> = BTreeSet::new();
+    let mut bases: BTreeSet<String> = BTreeSet::new();
+    let mut file_classes: BTreeSet<String> = BTreeSet::new();
+    let mut effects: BTreeSet<String> = BTreeSet::new();
+    let mut contract_statuses: BTreeSet<String> = BTreeSet::new();
+    let mut file_count = 0usize;
     for row in rows {
         if let Some(kind) = row.get("kind").and_then(Value::as_str) {
             kinds.insert(kind.to_string());
+        }
+        if let Some(basis) = row.get("basis").and_then(Value::as_str) {
+            bases.insert(basis.to_string());
+        }
+        if let Some(status) = row
+            .get("contract")
+            .and_then(|contract| contract.get("status"))
+            .and_then(Value::as_str)
+        {
+            contract_statuses.insert(status.to_string());
+        }
+        if let Some(items) = row
+            .get("contract")
+            .and_then(|contract| contract.get("effects"))
+            .and_then(Value::as_array)
+        {
+            for effect in items.iter().filter_map(Value::as_str) {
+                effects.insert(effect.to_string());
+            }
+        }
+        if let Some(files) = row.get("files").and_then(Value::as_array) {
+            file_count += files.len();
+            for file in files.iter().filter_map(|item| item.get("path").and_then(Value::as_str))
+            {
+                let path = Path::new(file);
+                file_classes.insert(if is_code_path(path) {
+                    "code".to_string()
+                } else if is_doc_path(path) {
+                    "doc".to_string()
+                } else {
+                    "other".to_string()
+                });
+            }
         }
     }
     if kinds.is_empty() {
@@ -1637,6 +1675,11 @@ fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
     let pattern = json!({
         "kind": "plan",
         "row_kinds": kinds.into_iter().collect::<Vec<_>>(),
+        "basis": bases.into_iter().collect::<Vec<_>>(),
+        "file_classes": file_classes.into_iter().collect::<Vec<_>>(),
+        "effects": effects.into_iter().collect::<Vec<_>>(),
+        "contract_statuses": contract_statuses.into_iter().collect::<Vec<_>>(),
+        "file_count": file_count,
         "oracle_scope": witness.get("scope").and_then(Value::as_str).unwrap_or("unknown"),
         "baseline": witness.get("baseline").and_then(Value::as_str).unwrap_or("unknown"),
         "red_before": witness.get("red_before").and_then(Value::as_str).unwrap_or("unknown"),
@@ -2833,6 +2876,45 @@ mod tests {
                 .is_some_and(|witness| witness.starts_with("lgg:"))
         }));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usage_extracts_delexicalized_structural_deltas_without_paths_or_types() {
+        let receipt = json!({
+            "semantics": "change-plan/v1",
+            "plan_id": "plan_guard_one",
+            "status": "applied",
+            "rows": [{
+                "kind": "update",
+                "basis": "observed",
+                "contract": {"status": "refused", "effects": ["guard_added", "return_checked"]},
+                "files": [{"path": "/private/acme/AcmeVault.rs"}]
+            }],
+            "witness": {
+                "scope": "crate",
+                "baseline": "strict",
+                "red_before": "confirmed",
+                "outcome": "passed"
+            }
+        });
+        let drafts = extract_usage(&receipt.to_string()).expect("usage drafts");
+        assert_eq!(drafts.len(), 1);
+        let pattern = &drafts[0].pattern;
+        assert_eq!(
+            pattern["file_classes"],
+            json!(["code"]),
+            "file path must collapse to class: {pattern}"
+        );
+        assert_eq!(
+            pattern["effects"],
+            json!(["guard_added", "return_checked"]),
+            "{pattern}"
+        );
+        assert_eq!(pattern["row_kinds"], json!(["update"]), "{pattern}");
+        let text = pattern.to_string();
+        for leaked in ["AcmeVault", "acme", "/private", "plan_guard_one"] {
+            assert!(!text.contains(leaked), "usage pattern leaked {leaked}: {text}");
+        }
     }
 
     #[test]

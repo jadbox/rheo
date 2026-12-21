@@ -96,6 +96,7 @@ fn attach_write_report(value: &mut Value) {
 pub(crate) fn print(mut value: Value, target: &Path) -> Result<(), String> {
     pin(&mut value, target);
     attach_write_report(&mut value);
+    rheo_host::guidance::attach(&mut value, None);
     println!(
         "{}",
         serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
@@ -107,6 +108,7 @@ pub(crate) fn print(mut value: Value, target: &Path) -> Result<(), String> {
 /// one-line `Json::render` / `Value::to_string` shape).
 pub(crate) fn print_compact(mut value: Value, target: &Path) -> Result<(), String> {
     pin(&mut value, target);
+    rheo_host::guidance::attach(&mut value, None);
     println!(
         "{}",
         serde_json::to_string(&value).map_err(|error| error.to_string())?
@@ -152,6 +154,7 @@ pub(crate) fn print_envelope_with_participation(
             object.insert("participation".to_string(), participation);
         }
     }
+    rheo_host::guidance::attach(&mut value, None);
     match serde_json::to_string(&value) {
         Ok(text) => println!("{text}"),
         Err(_) => println!("{rendered}"),
@@ -164,6 +167,7 @@ pub(crate) fn print_json_text(text: &str, target: &Path) {
     match serde_json::from_str::<Value>(text) {
         Ok(mut value) => {
             pin(&mut value, target);
+            rheo_host::guidance::attach(&mut value, None);
             match serde_json::to_string(&value) {
                 Ok(text) => println!("{text}"),
                 Err(_) => println!("{text}"),

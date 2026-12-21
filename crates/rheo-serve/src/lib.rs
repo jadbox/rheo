@@ -1547,6 +1547,10 @@ impl Server {
         let _ = fs::remove_file(session_path(&self.host, &session));
         let _ = fs::remove_file(session_images_path(&self.host, &session));
         let _ = fs::remove_file(conversation_path(&self.host, &session));
+        let _ = rheo_host::privacy::PrivateStore::forget_party(
+            &cache.join("private"),
+            &session,
+        );
         let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
         let _ = fs::remove_file(cache.join(LAST_IMAGES));
         if reader {
@@ -2039,6 +2043,37 @@ impl Server {
         if conversation_clarify.is_none() && !session_command(&user) {
             conversation.record(&user, observation, state_scope);
             save_session_conversation(&self.host, &session, &conversation);
+            if let Ok(store) = rheo_host::privacy::PrivateStore::open_at(
+                &self.host.cache_dir().join("private"),
+                &session,
+            ) {
+                let _ = store.record(rheo_host::privacy::PrivateEpisode {
+                    id: String::new(),
+                    party: session.clone(),
+                    session: session.clone(),
+                    act: "answer".to_string(),
+                    raw_facts: Vec::new(),
+                    claims: Vec::new(),
+                    prompts: vec![user.clone()],
+                    paths: Vec::new(),
+                    symbols: Vec::new(),
+                    quotes: Vec::new(),
+                    proofs: Vec::new(),
+                    outcome: "unknown".to_string(),
+                    structure: json!({"act": "answer"}),
+                });
+            }
+            let episode = rheo_host::privacy::EpisodeRecord::new(
+                "answer",
+                &session,
+                "answer",
+                Vec::new(),
+                "verified",
+                "",
+                "service",
+                chat_t0.elapsed().as_millis(),
+            );
+            let _ = rheo_host::privacy::emit_episode(Some(self.host.root()), &episode);
         }
         let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
@@ -2058,6 +2093,19 @@ impl Server {
                 && let Some(object) = value.as_object_mut()
             {
                 object.insert("model_snapshot".to_string(), json!(digest));
+            }
+            rheo_host::guidance::attach(&mut value, Some(&user));
+            if let Some(content) = value
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                && let Ok(mut nested) = serde_json::from_str::<Value>(&content)
+                && nested.is_object()
+            {
+                rheo_host::guidance::attach(&mut nested, Some(&user));
+                if let Some(slot) = value.pointer_mut("/choices/0/message/content") {
+                    *slot = json!(serde_json::to_string(&nested).unwrap_or(content));
+                }
             }
             Reply::Json(200, value)
         }
@@ -10419,6 +10467,66 @@ mod tests {
         );
         assert!(!content.contains("no attested event kind"), "{content}");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn chat_attaches_grounded_guidance_and_keeps_session_private_facts_out_of_other_sessions() {
+        let dir = rheo_host::test_support::temp_crate("serve-guidance", &[]);
+        std::fs::create_dir_all(dir.join("models")).expect("models");
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let chat = |session: &str, prompt: &str| {
+            let req = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(&json!({
+                    "model": "rheo",
+                    "session_id": session,
+                    "messages": [{"role": "user", "content": prompt}]
+                }))
+                .unwrap(),
+            };
+            match service.chat(&req) {
+                Reply::Json(200, reply) => reply,
+                _ => panic!("expected 200 json"),
+            }
+        };
+        let first = chat("alice-session", "what is ALICE_ZEPHYR_SECRET?");
+        let follow = first["suggested_follow_ups"]
+            .as_array()
+            .expect("suggested_follow_ups");
+        assert!((2..=3).contains(&follow.len()), "{follow:?}");
+        assert!(first.get("insights").is_some(), "{first}");
+        for text in follow.iter().filter_map(Value::as_str) {
+            assert!(
+                rheo_effect::response::render::check_data_register(text).is_ok(),
+                "{text}"
+            );
+            assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+        }
+        let second = chat("bob-session", "what is a closure?");
+        let second_text = serde_json::to_string(&second).unwrap();
+        assert!(
+            !second_text.contains("ALICE_ZEPHYR_SECRET"),
+            "other session leaked private fact: {second_text}"
+        );
+        let episodes = std::fs::read_to_string(dir.join("models/episodes.jsonl"))
+            .expect("episode stream");
+        assert!(!episodes.contains("ALICE_ZEPHYR_SECRET"), "{episodes}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -125,6 +125,7 @@ fn main() -> ExitCode {
                 started.elapsed().as_millis(),
             );
         }
+        emit_cli_episode(method, error, &message, started.elapsed().as_millis());
         return code;
     }
     let (result, out_path, err_path) = capture_cli_fds(run);
@@ -148,7 +149,50 @@ fn main() -> ExitCode {
         error,
         started.elapsed().as_millis(),
     );
+    emit_cli_episode(method, error, &message, started.elapsed().as_millis());
     code
+}
+
+fn cli_episode_act(method: &str) -> &'static str {
+    match method {
+        "ask" | "-p" => "ask",
+        "read" => "read",
+        "grep" => "grep",
+        "review" => "review",
+        "change" | "write" | "heal" => "change",
+        "generate" | "generate_code" => "generate",
+        "optimize" => "optimize",
+        "summarize" => "summarize",
+        "move" | "movement" => "movement",
+        "plan" => "plan",
+        "fix" => "fix",
+        "train" => "train",
+        "model" => "model",
+        _ => "cli",
+    }
+}
+
+fn emit_cli_episode(method: &str, error: bool, message: &str, ms: u128) {
+    if std::env::var_os("RHEO_EPISODE_CHILD").is_some()
+        || matches!(
+            method,
+            "mcp" | "serve" | "logs" | "vision-reaper" | "help" | "version" | "--version" | "--help" | "-h"
+        )
+    {
+        return;
+    }
+    let act = cli_episode_act(method);
+    let episode = rheo_host::privacy::EpisodeRecord::new(
+        act,
+        "cli",
+        act,
+        Vec::new(),
+        if error { "refused" } else { "verified" },
+        if error { message } else { "" },
+        "exit",
+        ms,
+    );
+    let _ = rheo_host::privacy::emit_episode(None, &episode);
 }
 
 fn capture_cli_fds<F>(action: F) -> (Result<ExitCode, String>, PathBuf, PathBuf)
@@ -380,6 +424,7 @@ fn run() -> Result<ExitCode, String> {
         }
         Some("train") => return train::train_command(&raw[1..]),
         Some("model") => return train::model_command(&raw[1..]),
+        Some("session") => return session_command(&raw[1..]),
         Some("update") => return update_cmd::update_command(&raw[1..]),
         Some("undo") => return undo::undo_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
@@ -1199,6 +1244,42 @@ fn print_stats(knowledge: &Knowledge) {
     println!("proof hash: {:016x}", knowledge.proof_hash());
 }
 
+fn session_command(args: &[String]) -> Result<ExitCode, String> {
+    if args.first().map(String::as_str) != Some("forget") {
+        return Err("usage: rheo session forget <party> [--root DIR]".to_string());
+    }
+    let mut party: Option<String> = None;
+    let mut root = std::env::current_dir().map_err(|error| error.to_string())?;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--root" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--root` requires a directory".to_string())?;
+                root = PathBuf::from(value);
+                index += 2;
+            }
+            other if party.is_none() => {
+                party = Some(other.to_string());
+                index += 1;
+            }
+            other => return Err(format!("session forget: unknown argument `{other}`")),
+        }
+    }
+    let party = party.ok_or("usage: rheo session forget <party> [--root DIR]")?;
+    let removed = rheo_host::privacy::PrivateStore::forget_party(&root, &party)?;
+    println!(
+        "{}",
+        if removed {
+            format!("forgot private session store for {party}")
+        } else {
+            format!("no private session store for {party}")
+        }
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_version() {
     println!("rheo {}", env!("CARGO_PKG_VERSION"));
 }
@@ -1233,6 +1314,10 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
         "demo" => demo::demo_command(&help),
         "doctor" => {
             println!("usage: rheo doctor [--fix]");
+            Ok(ExitCode::SUCCESS)
+        }
+        "session" => {
+            println!("usage: rheo session forget <party> [--root DIR]");
             Ok(ExitCode::SUCCESS)
         }
         "mcp" => mcp::command(&help),

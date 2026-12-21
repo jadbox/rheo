@@ -82,6 +82,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     let mut blessed_catalog: Option<PathBuf> = None;
     let mut skip_existing = false;
     let mut json_out = false;
+    let mut budget_ms = 200u64;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -90,6 +91,7 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                     "usage: rheo train library [--skip-existing] [--model-dir DIR] [--json]\n\
                      \x20      rheo train <dir> [--model-dir DIR] [--json]\n\
                      \x20      rheo train domains [library|DIR] [--skip-existing] [--model-dir DIR] [--json]\n\
+                     \x20      rheo train promote [--budget-ms N] [--model-dir DIR] [--json]\n\
                      \n\
                      Learn a text-free shape model (`shape-model.rheom`) and a file-hash\n\
                      cache (`shape-model.manifest.json`). Default model dir: ./models\n\
@@ -137,6 +139,15 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 skip_existing = true;
                 index += 1;
             }
+            "--budget-ms" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "`--budget-ms` requires milliseconds".to_string())?;
+                budget_ms = value
+                    .parse()
+                    .map_err(|_| format!("invalid --budget-ms `{value}`"))?;
+                index += 2;
+            }
             "--json" => {
                 json_out = true;
                 index += 1;
@@ -161,6 +172,25 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let target = target.ok_or("usage: rheo train library | rheo train <dir>")?;
     let dir = model::model_dir(model_dir.as_deref())?;
+    if target == "promote" {
+        let report = rheo_host::privacy::promote_bounded(&dir, budget_ms)?;
+        if json_out {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+            );
+        } else {
+            println!(
+                "promoted {} shape(s) from {} episode(s) ({} transition(s), {}ms, rollback {})",
+                report.promoted_shapes.len(),
+                report.processed_episodes,
+                report.transitions,
+                report.elapsed_ms,
+                report.rollback_digest
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if target == "domains" {
         let mut skipped_existing = 0usize;
         let (label, inputs) = if domain_source.as_deref() == Some("library") {

@@ -29,6 +29,7 @@ pub mod form_movement;
 pub mod form_mutation;
 pub mod form_order;
 pub mod form_writing;
+pub mod guidance;
 mod help;
 pub mod improve;
 pub mod insight;

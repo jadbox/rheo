@@ -897,7 +897,9 @@ fn record_plan_outcome(
         witness,
     )
     .with_artifacts(artifacts);
-    let _ = rheo_host::outcome::record_outcome(None, draft);
+    if let Ok(dir) = rheo_host::model::model_dir(None) {
+        let _ = rheo_host::outcome::record_outcome(Some(&dir), draft);
+    }
 }
 
 fn plan_outcome_act(plan: &ChangePlan, spec_id: Option<&str>, touched: &[PathBuf]) -> &'static str {

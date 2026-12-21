@@ -104,6 +104,41 @@ pub struct Response {
     pub text: String,
     pub cited: Vec<Basis>,
     pub next: Vec<String>,
+    /// Optional Data-register observations, tier-labelled or span-grounded.
+    pub insights: Vec<String>,
+    /// Optional concrete, falsifiable follow-up questions (2..=3 when present).
+    pub suggested_follow_ups: Vec<String>,
+}
+
+impl Response {
+    /// Attach validated Data-register guidance to a rendered response.
+    pub fn with_guidance(
+        mut self,
+        insights: Vec<String>,
+        suggested_follow_ups: Vec<String>,
+    ) -> Result<Self, String> {
+        if insights.len() > catalog::MAX_INSIGHTS {
+            return Err(format!(
+                "guidance_limit: at most {} insight(s)",
+                catalog::MAX_INSIGHTS
+            ));
+        }
+        if suggested_follow_ups.len() > catalog::MAX_FOLLOW_UPS {
+            return Err(format!(
+                "guidance_limit: at most {} follow-up(s)",
+                catalog::MAX_FOLLOW_UPS
+            ));
+        }
+        for text in insights.iter().chain(&suggested_follow_ups) {
+            if text.trim().is_empty() {
+                return Err("guidance_empty: empty guidance text".to_string());
+            }
+            render::check_data_register(text)?;
+        }
+        self.insights = insights;
+        self.suggested_follow_ups = suggested_follow_ups;
+        Ok(self)
+    }
 }
 
 impl Response {
@@ -159,6 +194,8 @@ impl Response {
             text,
             cited,
             next: envelope.next.clone(),
+            insights: Vec::new(),
+            suggested_follow_ups: Vec::new(),
         }
     }
 }

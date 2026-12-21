@@ -5,6 +5,7 @@
 //! source references, hashed query keys, blinded structural candidates, and
 //! k >= 2 corroborated shapes may cross into the shared plane.
 
+use crate::learn::canonical_json;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -64,7 +65,7 @@ pub fn local_salt() -> String {
             .write(true)
             .open(&path)
         {
-            let _ = write!(file, "{salt}\n");
+            let _ = writeln!(file, "{salt}");
         }
         salt
     })
@@ -156,16 +157,12 @@ pub fn source_ref_with_salt(salt: &str, kind: &str, key: &str) -> String {
     if is_public_source(key) {
         return key.to_string();
     }
-    format!(
-        "blind:{}",
-        hmac_sha256_hex(salt, &format!("{kind}|{key}"))
-    )
+    format!("blind:{}", hmac_sha256_hex(salt, &format!("{kind}|{key}")))
 }
 
 pub fn is_hashed_query_key(key: &str) -> bool {
-    key.strip_prefix("query:").is_some_and(|rest| {
-        rest.len() == 16 && rest.chars().all(|ch| ch.is_ascii_hexdigit())
-    })
+    key.strip_prefix("query:")
+        .is_some_and(|rest| rest.len() == 16 && rest.chars().all(|ch| ch.is_ascii_hexdigit()))
 }
 
 /// Hash-only key for a prompt: identical normalized prompts replay to one key
@@ -223,13 +220,12 @@ pub fn is_public_surface(surface: &str) -> bool {
     if allowed.contains(&normalized) {
         return true;
     }
-    let language_tag = surface.split_once(':').is_some_and(|(language, kind)| {
+    surface.split_once(':').is_some_and(|(language, kind)| {
         matches!(
             language,
             "rust" | "typescript" | "javascript" | "python" | "go" | "bash" | "wgsl"
         ) && matches!(kind, "manual_loop" | "event_callback")
-    });
-    language_tag
+    })
 }
 
 fn normalize_surface(surface: &str) -> String {
@@ -314,7 +310,8 @@ fn sha256(data: &[u8]) -> [u8; 32] {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in padded.chunks_exact(64) {
+    for offset in (0..padded.len()).step_by(64) {
+        let chunk = &padded[offset..offset + 64];
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -370,6 +367,943 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
+// ---- Private episode store -------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivateEpisode {
+    pub id: String,
+    pub party: String,
+    pub session: String,
+    pub act: String,
+    #[serde(default)]
+    pub raw_facts: Vec<String>,
+    #[serde(default)]
+    pub claims: Vec<String>,
+    #[serde(default)]
+    pub prompts: Vec<String>,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    #[serde(default)]
+    pub quotes: Vec<String>,
+    #[serde(default)]
+    pub proofs: Vec<String>,
+    #[serde(default)]
+    pub outcome: String,
+    #[serde(default)]
+    pub structure: Value,
+}
+
+/// Party-scoped, local-only episode store. Each party directory is isolated;
+/// records are readable only through the matching party handle and can be
+/// removed with [`PrivateStore::forget`].
+#[derive(Clone, Debug)]
+pub struct PrivateStore {
+    dir: PathBuf,
+    party: String,
+}
+
+impl PrivateStore {
+    pub fn open(root: &Path, party: &str) -> Result<Self, String> {
+        let base = root.join(".rheo").join("private");
+        Self::open_at(&base, party)
+    }
+
+    pub fn open_at(base: &Path, party: &str) -> Result<Self, String> {
+        let party = party.trim().to_string();
+        if party.is_empty() {
+            return Err("privacy: private store requires a party id".to_string());
+        }
+        let dir = base.join(blind_party(&party));
+        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        Ok(Self { dir, party })
+    }
+
+    pub fn scope(&self) -> Scope {
+        Scope::session(self.party.clone())
+    }
+
+    pub fn party(&self) -> &str {
+        &self.party
+    }
+
+    fn file(&self) -> PathBuf {
+        self.dir.join("episodes.json")
+    }
+
+    pub fn load(&self) -> Result<Vec<PrivateEpisode>, String> {
+        let path = self.file();
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let episodes: Vec<PrivateEpisode> =
+            serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        if episodes.iter().any(|episode| episode.party != self.party) {
+            return Err("privacy: private store contains another party's episode".to_string());
+        }
+        Ok(episodes)
+    }
+
+    pub fn record(&self, mut episode: PrivateEpisode) -> Result<(), String> {
+        if episode.party.trim().is_empty() {
+            episode.party = self.party.clone();
+        }
+        if episode.party != self.party {
+            return Err("privacy: episode party does not match private store".to_string());
+        }
+        if episode.id.trim().is_empty() {
+            episode.id = format!(
+                "episode_{}",
+                crate::learn::short_digest(&canonical_json(&serde_json::json!({
+                    "party": episode.party,
+                    "session": episode.session,
+                    "act": episode.act,
+                    "prompts": episode.prompts,
+                    "facts": episode.raw_facts,
+                    "structure": episode.structure,
+                })))
+            );
+        }
+        let mut episodes = self.load()?;
+        if !episodes.iter().any(|known| known.id == episode.id) {
+            episodes.push(episode);
+        }
+        let body = serde_json::to_string_pretty(&episodes).map_err(|error| error.to_string())?;
+        let path = self.file();
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, format!("{body}\n"))
+            .map_err(|error| format!("{}: {error}", tmp.display()))?;
+        fs::rename(&tmp, &path).map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    pub fn contains_fact(&self, fact: &str) -> bool {
+        self.load().is_ok_and(|episodes| {
+            episodes.iter().any(|episode| {
+                episode.raw_facts.iter().any(|known| known == fact)
+                    || episode.claims.iter().any(|known| known == fact)
+            })
+        })
+    }
+
+    pub fn forget(&self) -> Result<bool, String> {
+        if !self.dir.exists() {
+            return Ok(false);
+        }
+        fs::remove_dir_all(&self.dir)
+            .map_err(|error| format!("{}: {error}", self.dir.display()))?;
+        Ok(true)
+    }
+
+    pub fn forget_party(root: &Path, party: &str) -> Result<bool, String> {
+        let dir = root.join(".rheo").join("private").join(blind_party(party));
+        if !dir.exists() {
+            return Ok(false);
+        }
+        fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        Ok(true)
+    }
+}
+
+// ---- Blinded abstraction gate ----------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlindedCandidate {
+    pub kind: String,
+    pub pattern: Value,
+    #[serde(default)]
+    pub tags: BTreeSet<String>,
+}
+
+impl BlindedCandidate {
+    pub fn signature(&self) -> String {
+        format!(
+            "{}:{}",
+            self.kind,
+            crate::learn::short_digest(&canonical_json(&self.pattern))
+        )
+    }
+
+    pub fn key(&self) -> String {
+        self.signature()
+    }
+
+    pub fn slot_count(&self) -> usize {
+        count_slots(&self.pattern)
+    }
+
+    pub fn contains_slot_variables(&self) -> bool {
+        self.slot_count() > 0
+    }
+}
+
+fn count_slots(value: &Value) -> usize {
+    match value {
+        Value::String(text) => usize::from(text.starts_with("?slot")),
+        Value::Array(items) => items.iter().map(count_slots).sum(),
+        Value::Object(map) => map.values().map(count_slots).sum(),
+        _ => 0,
+    }
+}
+
+fn depth(value: &Value) -> usize {
+    match value {
+        Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+        Value::Object(map) => 1 + map.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn structural_string_allowed(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || is_public_surface(trimmed) {
+        return true;
+    }
+    matches!(
+        trimmed,
+        "answer"
+            | "document"
+            | "code"
+            | "fix"
+            | "generate"
+            | "movement"
+            | "read"
+            | "grep"
+            | "change"
+            | "review"
+            | "ask"
+            | "verify"
+            | "restore"
+            | "verified"
+            | "unknown"
+            | "refused"
+            | "contradiction"
+            | "restored"
+            | "passed"
+            | "failed"
+            | "oracle"
+            | "exit"
+            | "repair"
+            | "change_plan"
+            | "construction"
+            | "claim"
+            | "definition"
+            | "operation"
+            | "document_form"
+            | "ambiguous_match"
+            | "missing_snapshot_files"
+            | "compile_red"
+            | "broken_link_outside_scope"
+            | "unknown_missing_link"
+            | "model_unmatched"
+            | "missing_definition"
+            | "unparsed_clause"
+            | "missing_link"
+            | "ambiguous_reference"
+            | "unclassified_gap"
+            | "precondition_failure"
+            | "structural_action"
+            | "postcondition_pass"
+    )
+}
+
+fn abstract_value(value: &Value, slots: &mut usize, key_hint: Option<&str>) -> Value {
+    match value {
+        Value::Null | Value::Bool(_) => value.clone(),
+        Value::Number(_) => {
+            let slot = *slots;
+            *slots += 1;
+            Value::String(format!("?slot_{slot}"))
+        }
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if structural_string_allowed(trimmed) {
+                return Value::String(trimmed.to_ascii_lowercase());
+            }
+            let hint = match key_hint {
+                Some("path") | Some("file") | Some("source") => "path",
+                Some("symbol") | Some("name") | Some("type") | Some("id") => "id",
+                Some("quote") | Some("text") | Some("sentence") => "text",
+                _ => "term",
+            };
+            let slot = *slots;
+            *slots += 1;
+            Value::String(format!("?{hint}_{slot}"))
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| abstract_value(item, slots, key_hint))
+                .collect(),
+        ),
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (key, item) in map {
+                out.insert(key.clone(), abstract_value(item, slots, Some(key)));
+            }
+            Value::Object(out)
+        }
+    }
+}
+
+/// Pure deterministic abstraction gate: converts a private episode into a
+/// de-identified structural candidate. Raw prompts, paths, symbols, quotes,
+/// and numeric literals never survive into the candidate.
+pub fn abstract_episode(episode: &PrivateEpisode) -> BlindedCandidate {
+    let mut slots = 0usize;
+    let pattern = if episode.structure.is_object() || episode.structure.is_array() {
+        abstract_value(&episode.structure, &mut slots, None)
+    } else {
+        Value::Object(Default::default())
+    };
+    let kind = if structural_string_allowed(&episode.act) && !episode.act.trim().is_empty() {
+        episode.act.trim().to_ascii_lowercase()
+    } else {
+        "episode".to_string()
+    };
+    let mut tags = BTreeSet::new();
+    if !episode.outcome.trim().is_empty() {
+        tags.insert(episode.outcome.trim().to_ascii_lowercase());
+    }
+    BlindedCandidate {
+        kind,
+        pattern,
+        tags,
+    }
+}
+
+// ---- Blinded active episode stream -----------------------------------------
+
+pub const EPISODE_FILE: &str = "episodes.jsonl";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeRecord {
+    pub act: String,
+    pub party_digest: String,
+    pub demand_sig: String,
+    #[serde(default)]
+    pub active_forms: Vec<String>,
+    pub outcome_status: String,
+    #[serde(default)]
+    pub refusal_code: String,
+    pub witness_kind: String,
+    pub ms_bucket: u64,
+}
+
+impl EpisodeRecord {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        act: &str,
+        party: &str,
+        demand: &str,
+        active_forms: Vec<String>,
+        outcome_status: &str,
+        refusal_code: &str,
+        witness_kind: &str,
+        ms: u128,
+    ) -> Self {
+        let act = sanitize_label(act, "unknown");
+        let outcome_status = sanitize_label(outcome_status, "unknown");
+        let witness_kind = sanitize_label(witness_kind, "unknown");
+        let refusal_code = if refusal_code.trim().is_empty() {
+            String::new()
+        } else {
+            classify_refusal(refusal_code)
+        };
+        let mut forms: Vec<String> = active_forms
+            .into_iter()
+            .map(|form| sanitize_label(&form, "form"))
+            .filter(|form| !form.is_empty())
+            .collect();
+        forms.sort();
+        forms.dedup();
+        forms.truncate(64);
+        let demand_sig = format!(
+            "demand:{}",
+            crate::learn::short_digest(&format!("{act}|{}", demand.trim()))
+        );
+        Self {
+            act,
+            party_digest: blind_party(party),
+            demand_sig,
+            active_forms: forms,
+            outcome_status,
+            refusal_code,
+            witness_kind,
+            ms_bucket: (ms / 100) as u64,
+        }
+    }
+}
+
+fn sanitize_label(raw: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == ':' || ch == '-' {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed
+    }
+}
+
+pub fn classify_refusal(message: &str) -> String {
+    let lower = message.to_ascii_lowercase();
+    for code in [
+        "ambiguous_match",
+        "missing_snapshot_files",
+        "compile_red",
+        "broken_link_outside_scope",
+        "unknown_missing_link",
+        "model_unmatched",
+        "missing_definition",
+        "unparsed_clause",
+        "missing_link",
+        "ambiguous_reference",
+        "privacy",
+        "timeout",
+        "error",
+        "refused",
+    ] {
+        if lower.contains(code) {
+            return code.to_string();
+        }
+    }
+    if lower.contains("ambiguous") {
+        "ambiguous_match".to_string()
+    } else if lower.contains("compile") {
+        "compile_red".to_string()
+    } else if lower.contains("timeout") || lower.contains("timed out") {
+        "timeout".to_string()
+    } else if lower.contains("refus") || lower.contains("missing") || lower.contains("not found") {
+        "refused".to_string()
+    } else if lower.trim().is_empty() {
+        String::new()
+    } else {
+        "error".to_string()
+    }
+}
+
+/// Resolve the shared model directory for a usage episode. Explicit
+/// `$RHEO_MODEL_DIR` wins; an explicit root uses only `<root>/models` (never
+/// another workspace); CLI/`root=None` uses the current workspace's `models/`.
+pub fn model_dir_for(root: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("RHEO_MODEL_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    {
+        return Some(dir);
+    }
+    if let Some(root) = root {
+        let candidate = root.join("models");
+        return candidate.is_dir().then_some(candidate);
+    }
+    std::env::current_dir()
+        .ok()
+        .map(|cwd| cwd.join("models"))
+        .filter(|candidate| candidate.is_dir())
+}
+
+/// Append one blinded episode to the lightweight active stream. No ledger or
+/// model file is read on this path.
+pub fn emit_episode_at(model_dir: &Path, episode: &EpisodeRecord) -> Result<(), String> {
+    fs::create_dir_all(model_dir).map_err(|error| format!("{}: {error}", model_dir.display()))?;
+    let path = model_dir.join(EPISODE_FILE);
+    let line = serde_json::to_string(episode).map_err(|error| error.to_string())?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    writeln!(file, "{line}").map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub fn emit_episode(root: Option<&Path>, episode: &EpisodeRecord) -> Result<bool, String> {
+    let Some(dir) = model_dir_for(root) else {
+        return Ok(false);
+    };
+    emit_episode_at(&dir, episode)?;
+    Ok(true)
+}
+
+pub fn read_episodes(model_dir: &Path) -> Result<Vec<EpisodeRecord>, String> {
+    let path = model_dir.join(EPISODE_FILE);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for (index, line) in fs::read_to_string(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?
+        .lines()
+        .enumerate()
+    {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let record: EpisodeRecord = serde_json::from_str(line)
+            .map_err(|error| format!("{}:{}: {error}", path.display(), index + 1))?;
+        out.push(record);
+    }
+    Ok(out)
+}
+
+/// Extract blinded refusal→fix transition shapes from the episode stream. Only
+/// abstract failure/action/pass labels travel; no arguments or paths do.
+pub fn repair_transitions(episodes: &[EpisodeRecord]) -> Vec<BlindedCandidate> {
+    let mut out = Vec::new();
+    for pair in episodes.windows(2) {
+        let (failure, fix) = (&pair[0], &pair[1]);
+        if failure.party_digest != fix.party_digest {
+            continue;
+        }
+        if failure.outcome_status != "refused" && failure.outcome_status != "unknown" {
+            continue;
+        }
+        if fix.outcome_status != "verified" {
+            continue;
+        }
+        let precondition = if failure.refusal_code.is_empty() {
+            failure.outcome_status.clone()
+        } else {
+            failure.refusal_code.clone()
+        };
+        let pattern = serde_json::json!({
+            "kind": "repair",
+            "precondition_failure": precondition,
+            "structural_action": fix.act.clone(),
+            "postcondition_pass": "verified",
+        });
+        let candidate = BlindedCandidate {
+            kind: "repair".to_string(),
+            pattern,
+            tags: BTreeSet::from(["repair".to_string(), "verified".to_string()]),
+        };
+        if !out.contains(&candidate) {
+            out.push(candidate);
+        }
+    }
+    out
+}
+
+/// Stage blinded repair transitions from the local episode stream.
+pub fn learn_transitions(model_dir: &Path) -> Result<Vec<BlindedCandidate>, String> {
+    let episodes = read_episodes(model_dir)?;
+    let mut staged = Vec::new();
+    for pair in episodes.windows(2) {
+        let (failure, fix) = (&pair[0], &pair[1]);
+        if failure.party_digest != fix.party_digest
+            || (failure.outcome_status != "refused" && failure.outcome_status != "unknown")
+            || fix.outcome_status != "verified"
+        {
+            continue;
+        }
+        let precondition = if failure.refusal_code.is_empty() {
+            failure.outcome_status.clone()
+        } else {
+            failure.refusal_code.clone()
+        };
+        let candidate = BlindedCandidate {
+            kind: "repair".to_string(),
+            pattern: serde_json::json!({
+                "kind": "repair",
+                "precondition_failure": precondition,
+                "structural_action": fix.act.clone(),
+                "postcondition_pass": "verified",
+            }),
+            tags: BTreeSet::from(["repair".to_string(), "verified".to_string()]),
+        };
+        let _ = stage_candidate(model_dir, &failure.party_digest, &candidate)?;
+        if !staged.contains(&candidate) {
+            staged.push(candidate);
+        }
+    }
+    Ok(staged)
+}
+
+// ---- Blinded staging pool and k >= 2 LGG promotion -------------------------
+
+pub const MAX_PROMOTION_PARTIES: usize = 16;
+pub const MAX_PROMOTION_SLOTS: usize = 8;
+pub const MAX_PROMOTION_DEPTH: usize = 6;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StagingRecord {
+    pub candidate: BlindedCandidate,
+    pub parties: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct StagingPool {
+    pub semantics: String,
+    pub records: Vec<StagingRecord>,
+}
+
+impl StagingPool {
+    pub fn empty() -> Self {
+        Self {
+            semantics: "rheo-staging/v1".to_string(),
+            records: Vec::new(),
+        }
+    }
+}
+
+fn staging_path(dir: &Path) -> PathBuf {
+    dir.join("shape-staging.rheom")
+}
+
+pub fn load_staging(dir: &Path) -> Result<StagingPool, String> {
+    let path = staging_path(dir);
+    if !path.exists() {
+        return Ok(StagingPool::empty());
+    }
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let pool: StagingPool = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    if pool.semantics != "rheo-staging/v1" {
+        return Err("staging: unsupported semantics".to_string());
+    }
+    Ok(pool)
+}
+
+pub fn save_staging(dir: &Path, pool: &StagingPool) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let body = serde_json::to_string_pretty(pool).map_err(|error| error.to_string())?;
+    let path = staging_path(dir);
+    let tmp = path.with_extension("rheom.tmp");
+    fs::write(&tmp, format!("{body}\n")).map_err(|error| format!("{}: {error}", tmp.display()))?;
+    fs::rename(&tmp, &path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[derive(Clone, Debug)]
+pub enum StageOutcome {
+    Staged,
+    AlreadySeen,
+    Promoted(BlindedCandidate),
+}
+
+fn lgg_json(left: &Value, right: &Value, slots: &mut usize) -> Option<Value> {
+    if left == right {
+        return Some(left.clone());
+    }
+    if *slots >= MAX_PROMOTION_SLOTS {
+        return None;
+    }
+    match (left, right) {
+        (Value::Object(a), Value::Object(b)) => {
+            let mut out = serde_json::Map::new();
+            let mut shared = 0usize;
+            for (key, left_value) in a {
+                let Some(right_value) = b.get(key) else {
+                    continue;
+                };
+                if let Some(value) = lgg_json(left_value, right_value, slots) {
+                    out.insert(key.clone(), value);
+                    shared += 1;
+                }
+            }
+            if shared == 0 && !a.is_empty() && !b.is_empty() {
+                return None;
+            }
+            Some(Value::Object(out))
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            let mut out = Vec::with_capacity(a.len());
+            for (left_item, right_item) in a.iter().zip(b) {
+                out.push(lgg_json(left_item, right_item, slots)?);
+            }
+            Some(Value::Array(out))
+        }
+        (Value::String(a), Value::String(b))
+            if a.starts_with("?slot") || b.starts_with("?slot") =>
+        {
+            Some(Value::String(a.clone()))
+        }
+        _ => {
+            let slot = *slots;
+            *slots += 1;
+            Some(Value::String(format!("?slot_{slot}")))
+        }
+    }
+}
+
+/// Stage a blinded candidate under the party's blinded id. Promotion requires
+/// at least two independent parties; differing patterns are anti-unified
+/// (LGG) under a bounded slot/depth cap.
+pub fn stage_candidate(
+    dir: &Path,
+    party: &str,
+    candidate: &BlindedCandidate,
+) -> Result<StageOutcome, String> {
+    if candidate.kind.trim().is_empty() {
+        return Err("staging: candidate kind is required".to_string());
+    }
+    let party_ref = blind_party(party);
+    let mut pool = load_staging(dir)?;
+    if let Some(existing) = pool
+        .records
+        .iter_mut()
+        .find(|record| record.candidate == *candidate)
+    {
+        if !existing.parties.insert(party_ref) {
+            return Ok(StageOutcome::AlreadySeen);
+        }
+        if existing.parties.len() >= 2 {
+            let promoted = existing.candidate.clone();
+            save_staging(dir, &pool)?;
+            return Ok(StageOutcome::Promoted(promoted));
+        }
+        save_staging(dir, &pool)?;
+        return Ok(StageOutcome::Staged);
+    }
+    let mut matched = None;
+    for (index, record) in pool.records.iter().enumerate() {
+        if record.candidate.kind != candidate.kind
+            || record.parties.contains(&party_ref)
+            || record.parties.len() > MAX_PROMOTION_PARTIES
+        {
+            continue;
+        }
+        let mut slots = 0usize;
+        let Some(pattern) = lgg_json(&record.candidate.pattern, &candidate.pattern, &mut slots)
+        else {
+            continue;
+        };
+        if slots > MAX_PROMOTION_SLOTS || depth(&pattern) > MAX_PROMOTION_DEPTH {
+            continue;
+        }
+        let promoted = BlindedCandidate {
+            kind: candidate.kind.clone(),
+            pattern,
+            tags: record
+                .candidate
+                .tags
+                .intersection(&candidate.tags)
+                .cloned()
+                .collect(),
+        };
+        if promoted.slot_count() > MAX_PROMOTION_SLOTS
+            || depth(&promoted.pattern) > MAX_PROMOTION_DEPTH
+        {
+            continue;
+        }
+        matched = Some((index, promoted));
+        break;
+    }
+    if let Some((index, promoted)) = matched {
+        let parties = {
+            let record = &mut pool.records[index];
+            record.parties.insert(party_ref);
+            record.parties.clone()
+        };
+        if parties.len() >= 2 {
+            pool.records.push(StagingRecord {
+                candidate: promoted.clone(),
+                parties,
+            });
+            save_staging(dir, &pool)?;
+            return Ok(StageOutcome::Promoted(promoted));
+        }
+        save_staging(dir, &pool)?;
+        return Ok(StageOutcome::Staged);
+    }
+    pool.records.push(StagingRecord {
+        candidate: candidate.clone(),
+        parties: BTreeSet::from([party_ref]),
+    });
+    save_staging(dir, &pool)?;
+    Ok(StageOutcome::Staged)
+}
+
+/// Promote a corroborated candidate into the shared shape model as an
+/// Inferred shared shape with a blind provenance witness.
+pub fn promote_candidate_to_model(
+    dir: &Path,
+    candidate: &BlindedCandidate,
+    party_refs: &[String],
+) -> Result<String, String> {
+    if candidate.kind.trim().is_empty() || party_refs.len() < 2 {
+        return Err("staging: promotion requires kind and k >= 2 parties".to_string());
+    }
+    let mut model = crate::model::load(dir)?.unwrap_or_else(crate::model::ShapeModel::empty);
+    let mut manifest =
+        crate::model::load_manifest(dir)?.unwrap_or_else(|| crate::model::ShapeManifest {
+            model_id: model.model_id.clone(),
+            ..Default::default()
+        });
+    let mut ledger = crate::ledger::load(dir)?.unwrap_or_default();
+    let provenance: Vec<crate::model::ShapeProvenance> = party_refs
+        .iter()
+        .map(|party| crate::model::ShapeProvenance {
+            source: format!("blind:{party}"),
+            source_hash: crate::learn::short_digest(party),
+            kind: "shared".to_string(),
+            locator: "staged".to_string(),
+        })
+        .collect();
+    let mut slots = std::collections::BTreeMap::new();
+    if let Value::Object(map) = &candidate.pattern {
+        for key in map.keys() {
+            slots.insert(key.clone(), "term".to_string());
+        }
+    }
+    let mut shape = crate::model::ShapeRecord::new(
+        candidate.kind.clone(),
+        slots,
+        candidate.pattern.clone(),
+        provenance,
+    );
+    shape.scope = Scope::Shared;
+    shape.id = shape.compute_id();
+    let (added, _) = model.upsert(shape);
+    if !added {
+        return Ok("existing".to_string());
+    }
+    model.normalize();
+    let new_id = model.compute_id();
+    if model.model_id != new_id {
+        model.parent_id = Some(model.model_id.clone());
+        model.model_id = new_id.clone();
+    }
+    manifest.model_id = model.model_id.clone();
+    crate::ledger::append_shape_projection(&mut ledger, &model)?;
+    crate::ledger::save(dir, &ledger)?;
+    crate::model::save(dir, &model, &manifest)?;
+    Ok(new_id)
+}
+
+/// Promote every staging bucket that has reached k >= 2 independent parties.
+pub fn promote_staging(dir: &Path) -> Result<Vec<String>, String> {
+    let pool = load_staging(dir)?;
+    let mut promoted = Vec::new();
+    for record in pool
+        .records
+        .iter()
+        .filter(|record| record.parties.len() >= 2)
+    {
+        let party_refs: Vec<String> = record.parties.iter().cloned().collect();
+        let id = promote_candidate_to_model(dir, &record.candidate, &party_refs)?;
+        if id != "existing" {
+            promoted.push(id);
+        }
+    }
+    Ok(promoted)
+}
+
+// ---- Causal form utility ---------------------------------------------------
+
+/// Counterfactual ablation: does removing this form change the active set for
+/// the demand? A form that is never active or whose removal changes nothing is
+/// a no-effect miss; a form whose removal removes/reshapes activity is causal.
+pub fn ablate_form_causality(
+    catalog: &rheo_reason::form_spec::FormCatalog,
+    demand: &rheo_reason::form_spec::FormDemand,
+    form_id: &str,
+) -> bool {
+    let before = catalog.participation(demand).active;
+    if !before.iter().any(|id| id == form_id) {
+        return false;
+    }
+    let decayed = BTreeSet::from([form_id.to_string()]);
+    let after = catalog.participation_with_decayed(demand, &decayed).active;
+    before != after
+}
+
+/// Record one counterfactual form utility outcome in the shared ledger.
+pub fn record_form_ablation(
+    model_dir: &Path,
+    catalog: &rheo_reason::form_spec::FormCatalog,
+    demand: &rheo_reason::form_spec::FormDemand,
+    form_id: &str,
+    witness: &str,
+) -> Result<Option<String>, String> {
+    if form_id.trim().is_empty() {
+        return Err("form utility: form_id is required".to_string());
+    }
+    let causal = ablate_form_causality(catalog, demand, form_id);
+    let mut ledger = crate::ledger::load(model_dir)?.unwrap_or_default();
+    let ablation = crate::explore::Ablation {
+        kind: "form_utility".to_string(),
+        target: form_id.to_string(),
+        metric: "causal_ablation".to_string(),
+        on: u32::from(causal),
+        off: 0,
+        delta: if causal { 1 } else { -1 },
+        held_out_checked: 0,
+        held_out_matched: 0,
+        verdict: if causal { "keep" } else { "decay" }.to_string(),
+        witness: if witness.trim().is_empty() {
+            format!("ablation:{form_id}")
+        } else {
+            witness.trim().to_string()
+        },
+    };
+    let (event_id, added) = ledger.append_once(crate::ledger::LearningEvent::Ablation { ablation });
+    if added {
+        crate::ledger::save(model_dir, &ledger)?;
+    }
+    Ok(Some(event_id))
+}
+
+// ---- Bounded incremental promotion -----------------------------------------
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PromotionReport {
+    pub processed_episodes: usize,
+    pub transitions: usize,
+    pub promoted_shapes: Vec<String>,
+    pub elapsed_ms: u128,
+    pub rollback_digest: String,
+    pub skipped_budget: bool,
+}
+
+/// Bounded, idempotent promotion from the blinded episode stream into staging
+/// and then the shared model. The hot path never calls this; write a receipt
+/// with a rollback digest for every pass.
+pub fn promote_bounded(model_dir: &Path, budget_ms: u64) -> Result<PromotionReport, String> {
+    let started = std::time::Instant::now();
+    let episodes = read_episodes(model_dir)?;
+    let processed = episodes.len();
+    let mut transitions = 0usize;
+    let mut promoted_shapes = Vec::new();
+    if started.elapsed().as_millis() <= u128::from(budget_ms) {
+        let learned = learn_transitions(model_dir)?;
+        transitions = learned.len();
+    }
+    if started.elapsed().as_millis() <= u128::from(budget_ms) {
+        promoted_shapes.extend(promote_staging(model_dir)?);
+    }
+    let elapsed_ms = started.elapsed().as_millis();
+    let skipped_budget = elapsed_ms > u128::from(budget_ms);
+    let rollback_digest = crate::learn::short_digest(&canonical_json(&serde_json::json!({
+        "processed": processed,
+        "transitions": transitions,
+        "promoted": promoted_shapes,
+    })));
+    let report = PromotionReport {
+        processed_episodes: processed,
+        transitions,
+        promoted_shapes,
+        elapsed_ms,
+        rollback_digest,
+        skipped_budget,
+    };
+    fs::create_dir_all(model_dir).map_err(|error| format!("{}: {error}", model_dir.display()))?;
+    let receipt = model_dir.join("promotion-receipt.json");
+    let body = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+    fs::write(&receipt, format!("{body}\n"))
+        .map_err(|error| format!("{}: {error}", receipt.display()))?;
+    Ok(report)
+}
+
 // ---- Shared-store migration -------------------------------------------------
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -418,7 +1352,10 @@ fn scrub_shape_value(value: &mut Value, report: &mut ScrubReport) -> Result<(), 
     Ok(())
 }
 
-fn scrub_event(event: &mut crate::ledger::LearningEvent, report: &mut ScrubReport) -> Result<(), String> {
+fn scrub_event(
+    event: &mut crate::ledger::LearningEvent,
+    report: &mut ScrubReport,
+) -> Result<(), String> {
     use crate::ledger::LearningEvent;
     match event {
         LearningEvent::Query { participation } => {
@@ -635,8 +1572,10 @@ mod tests {
             serde_json::to_string_pretty(&model).unwrap(),
         )
         .unwrap();
-        let mut manifest = crate::model::ShapeManifest::default();
-        manifest.model_id = model.model_id.clone();
+        let mut manifest = crate::model::ShapeManifest {
+            model_id: model.model_id.clone(),
+            ..Default::default()
+        };
         manifest.sources.insert(
             "dir:/private/acme/auth.rs".to_string(),
             crate::model::TrainedSource {
@@ -713,6 +1652,362 @@ mod tests {
         let projection = ledger.fold_shape_model().unwrap().unwrap();
         assert_eq!(projection.model_id, scrubbed.model_id);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn private_store_isolates_parties_and_forget_removes_raw_bytes() {
+        let root = std::env::temp_dir().join(format!(
+            "rheo-private-store-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let alice = PrivateStore::open(&root, "alice").expect("alice store");
+        let bob = PrivateStore::open(&root, "bob").expect("bob store");
+        assert!(alice.scope().is_session());
+        alice
+            .record(PrivateEpisode {
+                id: String::new(),
+                party: "alice".to_string(),
+                session: "s1".to_string(),
+                act: "ask".to_string(),
+                raw_facts: vec!["ALICE_PARTY_SECRET".to_string()],
+                claims: Vec::new(),
+                prompts: vec!["what is ALICE_PARTY_SECRET".to_string()],
+                paths: Vec::new(),
+                symbols: Vec::new(),
+                quotes: Vec::new(),
+                proofs: Vec::new(),
+                outcome: "verified".to_string(),
+                structure: serde_json::json!({"relation": "is", "subject": "secret"}),
+            })
+            .expect("record alice");
+        assert!(alice.contains_fact("ALICE_PARTY_SECRET"));
+        assert!(!bob.contains_fact("ALICE_PARTY_SECRET"));
+        assert!(bob.load().unwrap().is_empty());
+        let alice_files = fs::read_to_string(alice.file()).unwrap();
+        assert!(alice_files.contains("ALICE_PARTY_SECRET"));
+        let bob_dir = root.join(".rheo/private").join(blind_party("bob"));
+        if bob_dir.exists() {
+            assert!(fs::read_dir(&bob_dir).unwrap().next().is_none());
+        }
+        assert!(PrivateStore::forget_party(&root, "alice").unwrap());
+        assert!(!alice.contains_fact("ALICE_PARTY_SECRET"));
+        assert!(
+            !root
+                .join(".rheo/private")
+                .join(blind_party("alice"))
+                .exists()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn abstraction_gate_blinds_disjoint_identifiers_to_one_candidate() {
+        let make = |symbol: &str, path: &str, fact: &str| PrivateEpisode {
+            id: String::new(),
+            party: "p".to_string(),
+            session: "s".to_string(),
+            act: "change".to_string(),
+            raw_facts: vec![fact.to_string()],
+            claims: Vec::new(),
+            prompts: vec![format!("change {symbol} at {path}")],
+            paths: vec![path.to_string()],
+            symbols: vec![symbol.to_string()],
+            quotes: Vec::new(),
+            proofs: Vec::new(),
+            outcome: "verified".to_string(),
+            structure: serde_json::json!({
+                "kind": "change_plan",
+                "row_kind": "update",
+                "file": path,
+                "symbol": symbol,
+                "count": 42,
+            }),
+        };
+        let left = abstract_episode(&make("AcmeSecretVault", "/private/acme/auth.rs", "FACT_A"));
+        let right = abstract_episode(&make("OtherHiddenType", "/srv/other/token.rs", "FACT_B"));
+        assert_eq!(left, right, "{left:?} vs {right:?}");
+        let text = serde_json::to_string(&left).unwrap();
+        for leaked in [
+            "AcmeSecretVault",
+            "OtherHiddenType",
+            "acme",
+            "auth.rs",
+            "FACT_A",
+            "42",
+        ] {
+            assert!(!text.contains(leaked), "candidate leaked {leaked}: {text}");
+        }
+        assert!(left.contains_slot_variables());
+    }
+
+    #[test]
+    fn staging_requires_two_parties_and_promotes_lgg_common_core() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-staging-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let unique = BlindedCandidate {
+            kind: "operation".to_string(),
+            pattern: serde_json::json!({
+                "a": "?slot_0", "b": "?slot_1", "c": "?slot_2", "d": "?slot_3",
+                "e": "?slot_4", "f": "?slot_5", "g": "?slot_6", "h": "?slot_7",
+                "i": "?slot_8", "j": "?slot_9"
+            }),
+            tags: BTreeSet::new(),
+        };
+        let first = stage_candidate(&dir, "alice", &unique).unwrap();
+        assert!(matches!(first, StageOutcome::Staged));
+        let second = stage_candidate(&dir, "alice", &unique).unwrap();
+        assert!(matches!(second, StageOutcome::AlreadySeen));
+        let pool = load_staging(&dir).unwrap();
+        assert_eq!(pool.records.len(), 1);
+        assert_eq!(pool.records[0].parties.len(), 1);
+
+        let left = BlindedCandidate {
+            kind: "repair".to_string(),
+            pattern: serde_json::json!({"precondition": "?slot_0", "action": "?slot_1", "postcondition": "verified"}),
+            tags: BTreeSet::from(["verified".to_string()]),
+        };
+        let right = BlindedCandidate {
+            kind: "repair".to_string(),
+            pattern: serde_json::json!({"precondition": "?slot_0", "action": "verified", "postcondition": "verified"}),
+            tags: BTreeSet::from(["verified".to_string()]),
+        };
+        let a = stage_candidate(&dir, "alice", &left).unwrap();
+        assert!(matches!(a, StageOutcome::Staged));
+        let b = stage_candidate(&dir, "bob", &right).unwrap();
+        let StageOutcome::Promoted(promoted) = b else {
+            panic!("expected promotion, got {b:?}");
+        };
+        assert_eq!(promoted.kind, "repair");
+        assert!(promoted.slot_count() <= MAX_PROMOTION_SLOTS);
+        assert!(promoted.contains_slot_variables());
+        let promoted_ids = promote_staging(&dir).unwrap();
+        assert!(!promoted_ids.is_empty(), "no promoted shape id");
+        let model = crate::model::load(&dir).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(
+            model
+                .shapes
+                .iter()
+                .any(|shape| shape.scheme == "repair" && shape.scope == Scope::Shared)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ledger_refuses_session_scoped_queries_and_domain_scope_rejects_session() {
+        use rheo_reason::form_spec::FormParticipation;
+        let mut ledger = crate::ledger::LearningLedger::default();
+        let mut participation = crate::ledger::QueryParticipation::from_participation(
+            query_key_for("secret question"),
+            &FormParticipation {
+                active: vec!["claim".to_string()],
+                ..Default::default()
+            },
+            None,
+        );
+        participation.party = Some("alice".to_string());
+        assert!(
+            ledger
+                .append_checked(crate::ledger::LearningEvent::Query { participation })
+                .is_err()
+        );
+        assert!(
+            crate::domain::DomainScope::Session {
+                party: "alice".to_string()
+            }
+            .is_session()
+        );
+    }
+
+    #[test]
+    fn episode_stream_is_blinded_and_promotion_is_bounded_and_idempotent() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-episodes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let first = EpisodeRecord::new(
+            "change",
+            "alice",
+            "PROJECT_ZEPHYR_SECRET_42 /private/acme/auth.rs",
+            vec!["claim".to_string()],
+            "refused",
+            "ambiguous_match at /private/acme/auth.rs",
+            "exit",
+            1240,
+        );
+        emit_episode_at(&dir, &first).unwrap();
+        let verified_a = EpisodeRecord::new(
+            "change",
+            "alice",
+            "fix",
+            vec!["claim".to_string()],
+            "verified",
+            "",
+            "oracle",
+            80,
+        );
+        emit_episode_at(&dir, &verified_a).unwrap();
+        let refused_b = EpisodeRecord::new(
+            "change",
+            "bob",
+            "fix",
+            Vec::new(),
+            "refused",
+            "ambiguous_match",
+            "exit",
+            1310,
+        );
+        emit_episode_at(&dir, &refused_b).unwrap();
+        let verified_b = EpisodeRecord::new(
+            "change",
+            "bob",
+            "fix",
+            Vec::new(),
+            "verified",
+            "",
+            "oracle",
+            90,
+        );
+        emit_episode_at(&dir, &verified_b).unwrap();
+        let raw = fs::read_to_string(dir.join(EPISODE_FILE)).unwrap();
+        for leaked in ["ZEPHYR", "SECRET_42", "acme", "auth.rs", "alice", "bob"] {
+            assert!(
+                !raw.contains(leaked),
+                "episode stream leaked {leaked}: {raw}"
+            );
+        }
+        let bench_dir = dir.join("bench");
+        let started = std::time::Instant::now();
+        for _ in 0..50 {
+            emit_episode_at(&bench_dir, &verified_a).unwrap();
+        }
+        let per_call_ms = started.elapsed().as_secs_f64() * 1000.0 / 50.0;
+        assert!(
+            per_call_ms < 5.0,
+            "episode hot path overhead {per_call_ms:.3}ms >= 5ms"
+        );
+        assert!(!dir.join(crate::ledger::LEDGER_FILE).exists());
+        let episodes = read_episodes(&dir).unwrap();
+        assert_eq!(episodes.len(), 4);
+        let transitions = learn_transitions(&dir).unwrap();
+        assert!(!transitions.is_empty());
+        assert!(
+            transitions
+                .iter()
+                .all(|candidate| candidate.kind == "repair"
+                    && !candidate.pattern.to_string().contains("acme"))
+        );
+        let report = promote_bounded(&dir, 5_000).unwrap();
+        assert_eq!(report.processed_episodes, 4);
+        assert!(report.transitions > 0);
+        assert!(!report.promoted_shapes.is_empty(), "{report:?}");
+        assert!(!report.rollback_digest.is_empty());
+        assert!(dir.join("promotion-receipt.json").exists());
+        let second = promote_bounded(&dir, 5_000).unwrap();
+        assert!(second.promoted_shapes.is_empty(), "{second:?}");
+        assert_eq!(second.transitions, report.transitions);
+        let model = crate::model::load(&dir).unwrap().unwrap();
+        model.verify().unwrap();
+        assert!(model.shapes.iter().any(|shape| shape.scheme == "repair"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn counterfactual_ablation_keeps_causal_forms_and_decays_noop_forms() {
+        use rheo_reason::form_spec::{
+            FormBody, FormCatalog, FormDemand, FormProvenance, FormScheme, FormSpec, FormTier,
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-utility-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut causal = FormSpec::new(
+            "causal_form",
+            FormScheme::Core,
+            FormBody::Composite {
+                members: Vec::new(),
+            },
+            FormTier::Inferred,
+        );
+        causal.effects = vec!["persist".to_string()];
+        causal.provenance = FormProvenance {
+            model_id: Some("m".to_string()),
+            sources: vec!["blind:abc".to_string()],
+            locators: vec!["form".to_string()],
+        };
+        let mut noop = FormSpec::new(
+            "noop_form",
+            FormScheme::Core,
+            FormBody::Composite {
+                members: Vec::new(),
+            },
+            FormTier::Inferred,
+        );
+        noop.effects = vec!["ghost".to_string()];
+        noop.provenance = causal.provenance.clone();
+        let catalog = FormCatalog {
+            builtin: vec![causal.clone(), noop.clone()],
+            learned: Vec::new(),
+            guide_digests: Default::default(),
+        };
+        let demand = FormDemand::new().effect("persist".to_string());
+        assert!(ablate_form_causality(&catalog, &demand, "causal_form"));
+        assert!(!ablate_form_causality(&catalog, &demand, "noop_form"));
+        record_form_ablation(&dir, &catalog, &demand, "causal_form", "oracle:causal").unwrap();
+        record_form_ablation(&dir, &catalog, &demand, "noop_form", "oracle:noop").unwrap();
+        let ledger = crate::ledger::load(&dir).unwrap().unwrap();
+        assert!(ledger.form_utility("causal_form").causal_hits >= 1);
+        assert!(!ledger.form_utility("causal_form").decayed);
+        assert!(ledger.form_utility("noop_form").decayed);
+        let decayed = ledger.decayed_forms();
+        assert!(decayed.contains("noop_form"));
+        assert!(!decayed.contains("causal_form"));
+        let participation = catalog.participation_with_decayed(&demand, &decayed);
+        assert!(participation.active.contains(&"causal_form".to_string()));
+        assert!(!participation.active.contains(&"noop_form".to_string()));
+        assert!(
+            participation
+                .latent
+                .iter()
+                .any(|form| { form.id == "noop_form" && form.cause == "decayed_by_ablation" })
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn demand_from_prompt_drops_function_words_and_copulas() {
+        let catalog = rheo_reason::form_spec::FormCatalog::from_context(
+            &rheo_reason::learned::LearnedContext::default(),
+        );
+        let demand = catalog.demand_from_prompt("what is a closure in Rust?");
+        assert!(!demand.effects.contains("in"), "{:?}", demand.effects);
+        assert!(!demand.effects.contains("is"), "{:?}", demand.effects);
+        assert!(!demand.slots.contains("a"), "{:?}", demand.slots);
     }
 
     #[test]

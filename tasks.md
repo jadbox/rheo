@@ -83,7 +83,7 @@
 
 ## Phase 2 — Typed Epistemic Membrane (`Session` vs. `Shared`)
 
-- `[ ]` **V13.6 — Typed `Scope { Session(PartyId), Public, Shared }`.**
+- `[x]` **V13.6 — Typed `Scope { Session(PartyId), Public, Shared }`.**
   Introduce a first-class `Scope` enum across ledger events, shape records, and
   domain records (`crates/rheo-host/src/ledger.rs`, `model.rs`,
   `domain/store.rs`), and register the new stores in
@@ -93,7 +93,7 @@
   `Session`-scoped record and any `DomainModel` concept lacking `Public`
   provenance.
 
-- `[ ]` **V13.7 — Party-scoped private episode store.**
+- `[x]` **V13.7 — Party-scoped private episode store.**
   Give MCP (`root::session`), `rheo-serve` (`sessions/<id>`), and CLI sessions
   an isolated, deletable private store holding raw facts, claims, prompts,
   paths, symbol names, quotes, and proofs for that party only. Enforce
@@ -102,7 +102,7 @@
   session B queries it and gets `Unknown` with `0` leakage; deleting session A
   removes all raw bytes.
 
-- `[ ]` **V13.8 — Deterministic abstraction gate.**
+- `[x]` **V13.8 — Deterministic abstraction gate.**
   Build one pure, typed enfold filter converting a private episode into a
   blinded structural candidate: alpha-rename entities/symbols to typed slot
   variables (`?entity_0`, `?fn_0`), strip string/numeric literals and quotes,
@@ -111,7 +111,7 @@
   private episodes with the same structure and asserts identical canonical
   candidate hashes and `0` surviving source identifiers.
 
-- `[ ]` **V13.9 — Blinded staging pool & `k ≥ 2` LGG promotion.**
+- `[x]` **V13.9 — Blinded staging pool & `k ≥ 2` LGG promotion.**
   Hold single-party blinded candidates in a non-queryable staging bucket keyed
   by canonical structural hash. Promote to `Shared` (`Tier::Inferred`) **only**
   when `k ≥ 2` independent `party_id`s witness the shape (or `1` `Public`
@@ -123,7 +123,7 @@
 
 ## Phase 3 — Unified Active Episode Stream (MCP / OpenAI / CLI)
 
-- `[ ]` **V13.10 — One blinded episode emitter across all surfaces.**
+- `[x]` **V13.10 — One blinded episode emitter across all surfaces.**
   Wire MCP (`crates/rheo-cli/src/mcp.rs`), `rheo-serve`
   (`crates/rheo-serve/src/lib.rs`), and CLI (`ask`, `change`, `review`,
   `generate_code`, `plan`, `agent`) into one episode emitter recording
@@ -133,7 +133,7 @@
   Falsifier: integration tests across MCP, `rheo-serve`, and CLI verify each
   emits one blinded episode with `0` sentinel strings and explicit model dir.
 
-- `[ ]` **V13.11 — Learn refusal→fix transition shapes.**
+- `[x]` **V13.11 — Learn refusal→fix transition shapes.**
   Pair consecutive same-session events where an act is refused
   (`ambiguous_match`, `missing_snapshot_files`, `compile_red`,
   `broken_link_outside_scope`, `unknown_missing_link`) and a subsequent act
@@ -143,7 +143,7 @@
   passed. Falsifier: replay a `dzog3d`-style trace fixture and verify refusal→fix
   pairs extract cleanly with `0` paths/identifiers and survive `k ≥ 2` promotion.
 
-- `[ ]` **V13.12 — Upgrade `extract_usage()` to structural AST/IR deltas.**
+- `[x]` **V13.12 — Upgrade `extract_usage()` to structural AST/IR deltas.**
   Extend `extract_usage()` (`crates/rheo-host/src/model.rs:1574`) beyond coarse
   `row_kinds` to record delexicalized structural change schemas (e.g.,
   `add_import + symbol_replace(guard_added)`, `prose_section_edit_only`,
@@ -154,14 +154,14 @@
 
 ## Phase 4 — Signal Quality & Causal Active Learning
 
-- `[ ]` **V13.13 — Clean cue/demand extraction in `participation_from_prompt`.**
+- `[x]` **V13.13 — Clean cue/demand extraction in `participation_from_prompt`.**
   Strip stopwords, copulas, and function words from `demand_effects`; require
   typed slots, relations, or content-word/domain cues before activating a form.
   Falsifier: held-out test confirms `"what is a closure in Rust?"` activates
   `0` unrelated philosophy/prose forms (`bodies_are_either_in`,
   `individual_thing_in_nature`) while keeping relevant Rust/code forms active.
 
-- `[ ]` **V13.14 — Counterfactual ablation utility & form decay.**
+- `[x]` **V13.14 — Counterfactual ablation utility & form decay.**
   Credit a shared form only when ablating it changes an outcome, refusal hint,
   or candidate ranking; track causal hit/miss/ablation counts per form in the
   shared ledger and decay zero- or negative-impact forms to `latent`. Keep all
@@ -170,7 +170,7 @@
   `latent` after negative ablation while a causal form remains active and
   improves held-out ranking/hint precision.
 
-- `[ ]` **V13.15 — Bounded incremental promotion loop.**
+- `[x]` **V13.15 — Bounded incremental promotion loop.**
   Run staging promotion and decay as a bounded, idempotent step (off the hot
   read/write path or via `rheo train promote --budget-ms N`) with a receipt and
   rollback digest so active learning never regresses MCP `read`/`grep`/`change`
@@ -179,7 +179,7 @@
 
 ## Phase 5 — Commander Data Personality & Proactive Insight
 
-- `[ ]` **V13.16 — Commander Data register, grounded insights, and follow-up probes.**
+- `[x]` **V13.16 — Commander Data register, grounded insights, and follow-up probes.**
   Extend the existing Data-register response layer
   (`crates/rheo-effect/src/response/catalog.rs`, `frames.rs`, `render.rs`) and
   attach structured optional `insights` and `suggested_follow_ups` fields across

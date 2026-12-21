@@ -30,6 +30,22 @@ pub struct ObserveEvent {
     pub admitted: bool,
 }
 
+impl LearningEvent {
+    /// Scope of one ledger event. A party-tagged query is session-scoped and
+    /// is refused by the shared ledger gate.
+    pub fn scope(&self) -> crate::privacy::Scope {
+        match self {
+            Self::Query { participation } => participation
+                .party
+                .as_deref()
+                .map(crate::privacy::Scope::session)
+                .unwrap_or(crate::privacy::Scope::Shared),
+            Self::Observe { .. } | Self::Distinction { .. } => crate::privacy::Scope::Public,
+            _ => crate::privacy::Scope::Shared,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LearningEvent {
@@ -89,6 +105,8 @@ pub struct QueryLatent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueryParticipation {
     pub query_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
     pub demand_slots: Vec<String>,
     pub demand_effects: Vec<String>,
     pub demand_phases: Vec<String>,
@@ -109,6 +127,7 @@ impl QueryParticipation {
     ) -> Self {
         Self {
             query_key: query_key.into(),
+            party: None,
             demand_slots: participation.demand_slots.clone(),
             demand_effects: participation.demand_effects.clone(),
             demand_phases: participation.demand_phases.clone(),
@@ -179,6 +198,14 @@ pub struct OutcomeRecord {
     pub plan_digest: Option<String>,
     #[serde(default)]
     pub steps: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormUtility {
+    pub causal_hits: usize,
+    pub no_effect_misses: usize,
+    pub decayed: bool,
+    pub latest_verdict: String,
 }
 
 pub const OUTCOME_ACTS: &[&str] = &["answer", "document", "code", "fix", "generate", "movement"];
@@ -294,6 +321,12 @@ impl LearningLedger {
         id
     }
 
+    /// Append an event only when it is admissible to the shared ledger.
+    pub fn append_checked(&mut self, event: LearningEvent) -> Result<String, String> {
+        crate::privacy::verify_scope(&event.scope())?;
+        Ok(self.append(event))
+    }
+
     /// Append a batch of events while updating the ledger digest once at the
     /// end. Avoids O(n^2) canonicalization when rebuilding large ledgers.
     pub fn append_many(
@@ -328,6 +361,7 @@ impl LearningLedger {
 
     pub fn verify_privacy(&self) -> Result<(), String> {
         for record in &self.events {
+            crate::privacy::verify_scope(&record.event.scope())?;
             match &record.event {
                 LearningEvent::Query { participation } => {
                     if !crate::privacy::is_hashed_query_key(&participation.query_key) {
@@ -788,6 +822,36 @@ impl LearningLedger {
         out
     }
 
+    /// Causal form utility from recorded counterfactual ablations.
+    pub fn form_utility(&self, form_id: &str) -> FormUtility {
+        let mut utility = FormUtility::default();
+        for ablation in self.ablate() {
+            if ablation.kind != "form_utility" || ablation.target != form_id {
+                continue;
+            }
+            if ablation.verdict == "keep" {
+                utility.causal_hits += 1;
+            } else if ablation.verdict == "decay" {
+                utility.no_effect_misses += 1;
+            }
+            utility.latest_verdict = ablation.verdict;
+        }
+        utility.decayed = utility.no_effect_misses > utility.causal_hits
+            || (utility.no_effect_misses > 0 && utility.causal_hits == 0);
+        utility
+    }
+
+    pub fn decayed_forms(&self) -> BTreeSet<String> {
+        let mut ids: BTreeSet<String> = self
+            .ablate()
+            .into_iter()
+            .filter(|ablation| ablation.kind == "form_utility")
+            .map(|ablation| ablation.target)
+            .collect();
+        ids.retain(|id| self.form_utility(id).decayed);
+        ids
+    }
+
     pub fn ablate(&self) -> Vec<Ablation> {
         self.events
             .iter()
@@ -958,7 +1022,13 @@ pub fn observe_prompt_participation(
     refusal: Option<String>,
 ) -> Result<(rheo_reason::form_spec::FormParticipation, Option<String>), String> {
     let catalog = rheo_reason::form_spec::FormCatalog::from_context(learned);
-    let participation = catalog.participation_from_prompt(prompt);
+    let decayed = load(dir)
+        .ok()
+        .flatten()
+        .map(|ledger| ledger.decayed_forms())
+        .unwrap_or_default();
+    let demand = catalog.demand_from_prompt(prompt);
+    let participation = catalog.participation_with_decayed(&demand, &decayed);
     let key = crate::privacy::query_key_for(prompt);
     let event = record_query_participation(dir, &key, &participation, refusal)?;
     Ok((participation, event))

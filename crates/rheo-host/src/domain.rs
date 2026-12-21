@@ -123,7 +123,26 @@ pub struct DomainFact {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DomainScope {
     Shared,
+    Public,
     Scoped { label: String },
+    Session { party: String },
+}
+
+impl DomainScope {
+    pub fn is_session(&self) -> bool {
+        matches!(self, Self::Session { .. })
+    }
+
+    pub fn to_privacy_scope(&self) -> crate::privacy::Scope {
+        match self {
+            Self::Shared => crate::privacy::Scope::Shared,
+            Self::Public => crate::privacy::Scope::Public,
+            Self::Scoped { .. } => crate::privacy::Scope::Shared,
+            Self::Session { party } => crate::privacy::Scope::Session {
+                party: party.clone(),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1756,6 +1775,7 @@ impl DomainModel {
                     domain.id, domain.tier
                 ));
             }
+            crate::privacy::verify_scope(&domain.scope.to_privacy_scope())?;
             if domain.tier == DOMAIN_TIER_DECLARED && matches!(domain.scope, DomainScope::Shared) {
                 return Err(format!(
                     "domain model: Declared domain `{}` must be scoped",

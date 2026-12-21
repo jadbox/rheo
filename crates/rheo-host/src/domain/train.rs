@@ -137,6 +137,17 @@ pub fn train_domains_with_seeds_progress(
     let (blessed_inputs, library_inputs): (Vec<_>, Vec<_>) = inputs
         .into_iter()
         .partition(|input| input.kind == "blessed");
+    let blind_inputs = |items: Vec<TrainInput>| -> Vec<TrainInput> {
+        items
+            .into_iter()
+            .map(|mut input| {
+                input.key = crate::privacy::source_ref(&input.kind, &input.key);
+                input
+            })
+            .collect()
+    };
+    let blessed_inputs = blind_inputs(blessed_inputs);
+    let library_inputs = blind_inputs(library_inputs);
     let (blessed_scores, blessed_ordered) = crate::explore::curiosity_order(
         blessed_inputs,
         shape_model.as_ref(),

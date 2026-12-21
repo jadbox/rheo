@@ -252,6 +252,8 @@ pub fn render_kind(kind: &ResponseKind, envelope: &Envelope) -> Result<Response,
         text,
         cited,
         next: envelope.next.clone(),
+        insights: Vec::new(),
+        suggested_follow_ups: Vec::new(),
     })
 }
 
@@ -303,6 +305,52 @@ mod tests {
         assert!(render_kind(&kind, &envelope)
             .unwrap_err()
             .starts_with("solicit_without_next"));
+    }
+
+    #[test]
+    fn guidance_obeys_data_register_limits_and_rejects_filler_or_contractions() {
+        let envelope = Envelope::rows(
+            Some("doc.md".into()),
+            Basis::Attested {
+                source: "doc.md".into(),
+                line: 1,
+            },
+            vec![row("answer", "The value is 4.")],
+        );
+        let ctx = ResponseContext {
+            intent: Intent::Question,
+            status: Status::Ok,
+            tier: ResponseTier::Observed,
+            has_next: false,
+            frame: Frame::Literal,
+        };
+        let response = render(&default_catalog(), &envelope, &ctx).expect("render");
+        let with = response
+            .clone()
+            .with_guidance(
+                vec!["Observed span doc.md:1: The value is 4.".to_string()],
+                vec![
+                    "What contradicts the value?".to_string(),
+                    "Which span supports the value?".to_string(),
+                ],
+            )
+            .expect("valid guidance");
+        assert_eq!(with.insights.len(), 1);
+        assert_eq!(with.suggested_follow_ups.len(), 2);
+        assert!(
+            response
+                .clone()
+                .with_guidance(vec!["I'm certainly correct.".to_string()], Vec::new())
+                .is_err()
+        );
+        assert!(
+            response
+                .with_guidance(
+                    vec!["a".to_string(), "b".to_string(), "c".to_string()],
+                    Vec::new()
+                )
+                .is_err()
+        );
     }
 
     #[test]

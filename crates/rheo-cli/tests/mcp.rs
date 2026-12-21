@@ -824,6 +824,80 @@ fn doc_follow_up_scopes_hints_to_changed_sections() {
 }
 
 #[test]
+fn mcp_attach_grounded_guidance_and_emit_a_blinded_episode() {
+    let dir = git_crate("guidance-mcp");
+    std::fs::create_dir_all(dir.join("models")).expect("models");
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{
+                "name":"review",
+                "arguments":{"path":"src/lib.rs","mode":"audit","root":root}
+            }
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{
+                "name":"read",
+                "arguments":{"path":"src/lib.rs","root":root}
+            }
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 2, "{responses:?}");
+    for response in &responses {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        let structured = &response["result"]["structuredContent"];
+        let follow = structured["suggested_follow_ups"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing suggested_follow_ups: {structured}"));
+        assert!((2..=3).contains(&follow.len()), "{follow:?}");
+        assert!(
+            structured.get("insights").is_some(),
+            "missing insights field: {structured}"
+        );
+        for text in follow.iter().filter_map(Value::as_str) {
+            assert!(
+                rheo_effect::response::render::check_data_register(text).is_ok(),
+                "non-Data guidance: {text}"
+            );
+            assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+        }
+    }
+    let episodes = std::fs::read_to_string(dir.join("models/episodes.jsonl"))
+        .expect("blinded episode stream");
+    assert!(
+        !episodes.contains("src/lib.rs") && !episodes.contains("lib.rs"),
+        "episode leaked path: {episodes}"
+    );
+    assert!(episodes.lines().count() >= 2, "{episodes}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_mcp_preview_returns_a_structured_plan_without_writing() {
     let dir = git_crate("preview-report");
     let file = dir.join("src/lib.rs");

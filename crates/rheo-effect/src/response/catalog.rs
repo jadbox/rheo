@@ -171,6 +171,10 @@ impl ResponseCatalog {
     }
 }
 
+/// Data-register guidance bounds: optional insights and falsifiable follow-ups.
+pub const MAX_INSIGHTS: usize = 2;
+pub const MAX_FOLLOW_UPS: usize = 3;
+
 const NON_PERSONA: &[Intent] = &[Intent::Profile, Intent::Courtesy];
 
 /// The default Data-register catalog: disjoint guards, zero filler, no

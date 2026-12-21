@@ -1904,7 +1904,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         } else {
             None
         };
-        let structured = attach_view(attach_snapshot(structured, snapshot), stats);
+        let mut structured = attach_view(attach_snapshot(structured, snapshot), stats);
+        rheo_host::guidance::attach(&mut structured, None);
         if edit_preview {
             content = rheo_host::write_report::render_value_text(&structured);
             if !filtered_stderr.is_empty() {
@@ -1932,6 +1933,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         .unwrap_or_else(rheo_bin);
     let mut command = Command::new(&bin);
     command.args(&cli);
+    command.env("RHEO_EPISODE_CHILD", "1");
     if let Some(root) = root {
         command.current_dir(root);
     }
@@ -2034,7 +2036,8 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let (content, structured) = attach_suite_warning(content, structured, &operation);
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
-    let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
+    let mut structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
+    rheo_host::guidance::attach(&mut structured, None);
     let content = attach_uniform_report(content, &structured);
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
@@ -2060,6 +2063,17 @@ fn attach_uniform_report(content: String, structured: &Value) -> String {
 /// `RHEO_MCP_LOG=0` disables; a path overrides; unset writes
 /// `~/.cache/rheo/mcp-usage.jsonl`.
 fn log_usage(tool: &str, ms: u128, error: bool, root: Option<&str>) {
+    let episode = rheo_host::privacy::EpisodeRecord::new(
+        tool,
+        root.unwrap_or("default"),
+        tool,
+        Vec::new(),
+        if error { "refused" } else { "verified" },
+        if error { "error" } else { "" },
+        "mcp",
+        ms,
+    );
+    let _ = rheo_host::privacy::emit_episode(root.map(Path::new), &episode);
     let setting = std::env::var("RHEO_MCP_LOG").ok();
     if setting.as_deref() == Some("0") {
         return;
