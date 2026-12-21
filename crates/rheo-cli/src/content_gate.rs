@@ -3692,10 +3692,26 @@ fn tree_state_for_write(
     }
     let files = normalize_snapshot_files(root, snapshot_files)?;
     if files.is_empty() && file_exists {
-        return Err(
-            "heal: the tree has uncommitted changes; commit first, pass `snapshot_files` listing the working files to overlay explicitly (labelled non-clean), or use your native editor for untracked scaffolding"
-                .to_string(),
-        );
+        let dirty_list = crate::worktree::dirty_paths(root).unwrap_or_default();
+        let shown = if dirty_list.is_empty() {
+            String::new()
+        } else {
+            let sample = dirty_list
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let extra = dirty_list.len().saturating_sub(5);
+            if extra > 0 {
+                format!(" ({sample}, +{extra} more)")
+            } else {
+                format!(" ({sample})")
+            }
+        };
+        return Err(format!(
+            "heal: the tree has uncommitted changes{shown}; commit first, pass `snapshot_files` listing the working files to overlay explicitly (labelled non-clean), or use your native editor for untracked scaffolding"
+        ));
     }
     Ok(TreeState::DirtySnapshot(files))
 }

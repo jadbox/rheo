@@ -939,6 +939,26 @@ fn panels_arg(args: &[String]) -> Result<Grid, String> {
     parse_panel_grid(&value)
 }
 
+fn composite_grid_error(prefix: &str, cols: usize, rows: usize, multi_image: bool) -> String {
+    let grid = format!("{cols}x{rows}");
+    if parse_panel_grid(&grid).is_ok() {
+        if multi_image {
+            format!(
+                "{prefix}image appears to be a composite of multiple frames ({grid} detected); split it into single-frame images or use `panels:\"{grid}\"` for that image alone"
+            )
+        } else {
+            format!(
+                "{prefix}image appears to be a composite of multiple frames ({grid} detected); pass `panels:\"{grid}\"` (and optional `roles`) to assess the labelled grid as one image, or split it into single-frame images"
+            )
+        }
+    } else {
+        format!(
+            "{prefix}image appears to be a composite of multiple frames ({grid} detected); `{grid}` is unsupported (use {}), so split it into single-frame images or a supported grid",
+            panel_choices()
+        )
+    }
+}
+
 pub(crate) fn command_exists(program: &str) -> bool {
     if program.contains('/') {
         return Path::new(program).is_file();
@@ -1145,9 +1165,7 @@ fn run(
         && grid.count() <= 1
         && cols * rows > 1
     {
-        return Err(format!(
-            "image appears to be a composite of multiple frames ({cols}x{rows} detected); pass `panels:\"{cols}x{rows}\"` (and optional `roles`) to assess the labelled grid as one image, or split it into single-frame images"
-        ));
+        return Err(composite_grid_error("", cols, rows, false));
     }
     if let Some(region) = region {
         if grid.count() > 1 {
@@ -2393,9 +2411,7 @@ fn run_images(
         let bytes = std::fs::read(&file).map_err(|error| format!("{shown}: {error}"))?;
         let dimensions = dimensions(&bytes);
         if let Some((cols, rows)) = composite_grid(&file, dimensions) {
-            return Err(format!(
-                "{shown}: image appears to be a composite of multiple frames ({cols}x{rows} detected); split it into single-frame images or use `panels:\"{cols}x{rows}\"` for that image alone"
-            ));
+            return Err(composite_grid_error(&format!("{shown}: "), cols, rows, true));
         }
         let role = roles.get(index).map(String::as_str);
         let (assessment, boxes) = assess_image(
@@ -3488,6 +3504,13 @@ mod tests {
             }
         }
         assert_eq!(detect_composite_grid(192, 64, &three), Some((3, 1)));
+        let unsupported = composite_grid_error("", 3, 1, false);
+        assert!(unsupported.contains("`3x1` is unsupported"), "{unsupported}");
+        assert!(!unsupported.contains("pass `panels:\"3x1\"`"), "{unsupported}");
+        let supported = composite_grid_error("", 2, 2, false);
+        assert!(supported.contains("pass `panels:\"2x2\"`"), "{supported}");
+        let multi = composite_grid_error("card.png: ", 3, 1, true);
+        assert!(!multi.contains("use `panels:\"3x1\"`"), "{multi}");
     }
 
     #[test]

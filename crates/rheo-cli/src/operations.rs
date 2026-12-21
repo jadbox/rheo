@@ -1443,6 +1443,72 @@ fn replace_with_diagnostics(
     replace_with_diagnostics_at(container, label, old, new, replace_all, 1)
 }
 
+fn unescape_double_escaped(text: &str) -> Option<String> {
+    if !text.contains("\\n")
+        && !text.contains("\\r")
+        && !text.contains("\\t")
+        && !text.contains("\\\"")
+    {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.peek() {
+                Some('n') => {
+                    chars.next();
+                    out.push('\n');
+                    continue;
+                }
+                Some('r') => {
+                    chars.next();
+                    out.push('\r');
+                    continue;
+                }
+                Some('t') => {
+                    chars.next();
+                    out.push('\t');
+                    continue;
+                }
+                Some('"') => {
+                    chars.next();
+                    out.push('"');
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(ch);
+    }
+    (out != text).then_some(out)
+}
+
+fn double_escape_hint(container: &str, old: &str, first_line: usize) -> Option<String> {
+    let unescaped = unescape_double_escaped(old)?;
+    if container.contains(&unescaped) {
+        let lines = match_lines(container, &unescaped);
+        let shifted = if first_line > 1 {
+            lines
+                .split(", ")
+                .filter_map(|n| n.parse::<usize>().ok())
+                .map(|n| (n + first_line - 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            lines
+        };
+        return Some(format!(
+            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); unescaped text matches line(s) {shifted} — retry without double-escaping"
+        ));
+    }
+    nearest_match_detail_at(container, &unescaped, first_line).map(|detail| {
+        format!(
+            "note: `old_string` contains literal escape sequences (e.g. \\n or \\\"); after unescaping:\n{detail}"
+        )
+    })
+}
+
 fn replace_with_diagnostics_at(
     container: &str,
     label: &str,
@@ -1453,11 +1519,14 @@ fn replace_with_diagnostics_at(
 ) -> Result<String, String> {
     let matches = container.matches(old).count();
     if matches == 0 {
-        let detail = if first_line == 1 {
-            nearest_match_detail(container, old)
-        } else {
-            nearest_match_detail_at(container, old, first_line)
-        }
+        let detail = double_escape_hint(container, old, first_line)
+            .or_else(|| {
+                if first_line == 1 {
+                    nearest_match_detail(container, old)
+                } else {
+                    nearest_match_detail_at(container, old, first_line)
+                }
+            })
             .map(|detail| format!("\n{detail}"))
             .unwrap_or_default();
         return Err(format!(
@@ -3279,5 +3348,21 @@ mod tests {
         assert!(detail.contains("fn beta"), "{detail}");
         assert!(!detail.contains("fn alpha"), "{detail}");
         assert!(!detail.contains("similarity 100%"), "{detail}");
+    }
+
+    #[test]
+    fn double_escaped_old_string_explains_the_unescaped_match() {
+        let source = "alpha\n\"support_frames\": frames_json,\nbeta\n";
+        let error = replace_with_diagnostics(
+            source,
+            "probe.rs",
+            "\\\"support_frames\\\": frames_json,\\nbeta",
+            "replaced",
+            false,
+        )
+        .expect_err("double-escaped old_string must not silently match");
+        assert!(error.contains("literal escape sequences"), "{error}");
+        assert!(error.contains("line(s) 2"), "{error}");
+        assert!(error.contains("double-escaping"), "{error}");
     }
 }

@@ -298,7 +298,7 @@ pub(crate) fn tracked_at_head(root: &Path, relative: &Path) -> Result<bool, Stri
     Ok(output.status.success())
 }
 
-pub(crate) fn dirty(root: &Path) -> Result<bool, String> {
+pub(crate) fn dirty_paths(root: &Path) -> Result<Vec<String>, String> {
     let output = git(root, &["status", "--porcelain", "--untracked-files=no"])?;
     if !output.status.success() {
         return Err(format!(
@@ -306,7 +306,25 @@ pub(crate) fn dirty(root: &Path) -> Result<bool, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let rest = line.get(3..)?.trim();
+            if rest.is_empty() {
+                return None;
+            }
+            Some(
+                rest.split_once(" -> ")
+                    .map(|(_, after)| after)
+                    .unwrap_or(rest)
+                    .to_string(),
+            )
+        })
+        .collect())
+}
+
+pub(crate) fn dirty(root: &Path) -> Result<bool, String> {
+    Ok(!dirty_paths(root)?.is_empty())
 }
 
 /// Whether one tracked path differs from HEAD in the working tree (staged or
