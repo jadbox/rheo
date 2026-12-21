@@ -1433,33 +1433,8 @@ pub fn scrub_model_dir(dir: &Path) -> Result<ScrubReport, String> {
         let body = crate::learn::json_body(&model)?;
         crate::learn::atomic_save(dir, crate::model::MODEL_FILE, &body)?;
     }
-    let manifest_path = dir.join(crate::model::MANIFEST_FILE);
-    if manifest_path.exists() {
-        let text = fs::read_to_string(&manifest_path)
-            .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-        let mut manifest: crate::model::ShapeManifest =
-            serde_json::from_str(&text).map_err(|error| error.to_string())?;
-        let old_sources = std::mem::take(&mut manifest.sources);
-        for (key, mut row) in old_sources {
-            let blind_key = source_ref("observe", &key);
-            if blind_key != key {
-                report.manifest_remapped += 1;
-            }
-            if row.path.contains('/') || row.path.contains('\\') {
-                row.path = blind_key.clone();
-                report.sources_blinded += 1;
-            }
-            manifest.sources.insert(blind_key, row);
-        }
-        if let Some(id) = &model_id {
-            manifest.model_id = id.clone();
-        }
-        manifest.verify()?;
-        let body = crate::learn::json_body(&manifest)?;
-        crate::learn::atomic_save(dir, crate::model::MANIFEST_FILE, &body)?;
-    }
     let ledger_file = crate::ledger::ledger_path(dir);
-    if ledger_file.exists() {
+    let rebuilt = if ledger_file.exists() {
         let text = fs::read_to_string(&ledger_file)
             .map_err(|error| format!("{}: {error}", ledger_file.display()))?;
         let old: crate::ledger::LearningLedger =
@@ -1476,6 +1451,67 @@ pub fn scrub_model_dir(dir: &Path) -> Result<ScrubReport, String> {
         rebuilt.verify()?;
         let body = crate::learn::json_body(&rebuilt)?;
         crate::learn::atomic_save(dir, crate::ledger::LEDGER_FILE, &body)?;
+        Some(rebuilt)
+    } else {
+        None
+    };
+    let observation_for = |model: &str, source: &str, hash: &str| -> Option<String> {
+        rebuilt.as_ref().and_then(|ledger| {
+            ledger.events.iter().find_map(|record| match &record.event {
+                crate::ledger::LearningEvent::Observe { observe }
+                    if observe.model == model
+                        && observe.source == source
+                        && observe.source_hash == hash =>
+                {
+                    Some(record.id.clone())
+                }
+                _ => None,
+            })
+        })
+    };
+    let manifest_path = dir.join(crate::model::MANIFEST_FILE);
+    if manifest_path.exists() {
+        let text = fs::read_to_string(&manifest_path)
+            .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+        let mut manifest: crate::model::ShapeManifest =
+            serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        let old_sources = std::mem::take(&mut manifest.sources);
+        for (key, mut row) in old_sources {
+            let blind_key = source_ref("observe", &key);
+            if blind_key != key {
+                report.manifest_remapped += 1;
+            }
+            if row.path.contains('/') || row.path.contains('\\') {
+                row.path = blind_key.clone();
+                report.sources_blinded += 1;
+            }
+            row.ledger_event =
+                observation_for("shape-model", &blind_key, &row.hash);
+            manifest.sources.insert(blind_key, row);
+        }
+        if let Some(id) = &model_id {
+            manifest.model_id = id.clone();
+        }
+        manifest.verify()?;
+        let body = crate::learn::json_body(&manifest)?;
+        crate::learn::atomic_save(dir, crate::model::MANIFEST_FILE, &body)?;
+    }
+    let domain_manifest_path = dir.join(crate::domain::DOMAIN_MANIFEST_FILE);
+    if domain_manifest_path.exists() {
+        let text = fs::read_to_string(&domain_manifest_path)
+            .map_err(|error| format!("{}: {error}", domain_manifest_path.display()))?;
+        let mut manifest: crate::domain::DomainManifest =
+            serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        for (key, row) in &mut manifest.sources {
+            let source = source_ref("observe", key);
+            row.ledger_event = observation_for("domain-model", &source, &row.hash);
+        }
+        manifest.verify()?;
+        let body = crate::learn::json_body(&manifest)?;
+        crate::learn::atomic_save(dir, crate::domain::DOMAIN_MANIFEST_FILE, &body)?;
+    }
+    if rebuilt.is_some() {
+        crate::form_model::refresh_holon_projections(Some(dir))?;
     }
     Ok(report)
 }

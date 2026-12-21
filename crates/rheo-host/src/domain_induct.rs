@@ -143,6 +143,23 @@ fn token_family_match(left: &str, right: &str) -> bool {
     common >= 6
 }
 
+/// Pre-v34 lexical witness check retained for verifying historical
+/// contributions already persisted with `witness: "name_similar"`. New
+/// training uses [`domain_names_similar`] and never emits generic-token
+/// matches such as `algebra -> covered_by clifford_algebra`.
+pub(crate) fn domain_names_similar_legacy(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let left_all = raw_name_tokens(left);
+    let right_all = raw_name_tokens(right);
+    left_all.iter().any(|left| {
+        right_all
+            .iter()
+            .any(|right| token_family_match(left, right))
+    })
+}
+
 pub(crate) fn domain_names_similar(left: &str, right: &str) -> bool {
     if left == right {
         return true;
@@ -4248,6 +4265,8 @@ mod tests {
         assert!(!domain_names_similar("ethics", "formal_logic"));
         assert!(!domain_names_similar("algebra", "clifford_algebra"));
         assert!(!domain_names_similar("linear_algebra", "clifford_algebra"));
+        assert!(domain_names_similar_legacy("algebra", "clifford_algebra"));
+        assert!(domain_names_similar_legacy("logic", "formal_logic"));
         assert!(domain_names_similar("logic", "formal_logic"));
         assert_eq!(
             derive_head("library:ods.txt", "", &["Open Data Structures (in pseudocode)"]),

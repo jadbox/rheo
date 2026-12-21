@@ -87,21 +87,75 @@ fn parse_args(args: &[String]) -> Option<ParsedWriteArgs> {
     })
 }
 
-pub(crate) fn maybe_answer(args: &[String]) -> Result<Option<ExitCode>, String> {
+fn rewrite_question_argument(args: &mut [String], question: &str, replacement: &str) {
+    if let Some(position) = args.iter().position(|arg| arg == question) {
+        args[position] = replacement.to_string();
+        return;
+    }
+    let wanted: Vec<&str> = question.split_whitespace().collect();
+    if wanted.is_empty() {
+        return;
+    }
+    for start in 0..args.len() {
+        if start + wanted.len() > args.len() {
+            break;
+        }
+        let candidate = args[start..start + wanted.len()]
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        if candidate == wanted {
+            args[start] = replacement.to_string();
+            for slot in &mut args[start + 1..start + wanted.len()] {
+                slot.clear();
+            }
+            return;
+        }
+    }
+}
+
+fn strip_question_shape(args: &mut [String], question: &str) {
+    if let Some(stripped) = rheo_reason::form_document::question_without_writing_shape(question) {
+        rewrite_question_argument(args, question, &stripped);
+    }
+}
+
+pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, String> {
     let Some(parsed) = parse_args(args) else {
         return Ok(None);
     };
     if rheo_build::code_request(&parsed.question) {
         return Ok(None);
     }
-    let Some(outcome) = write_document(
+    let lower = parsed.question.trim().to_ascii_lowercase();
+    let explicit_writing = ["generate ", "write ", "draft "]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix));
+    let outcome = match write_document(
         &parsed.question,
         parsed.model_dir.as_deref(),
         crate::library::has_books(),
-    )?
-    else {
-        return Ok(None);
+    ) {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => return Ok(None),
+        Err(reason) => {
+            if !explicit_writing
+                && rheo_reason::form_document::question_without_writing_shape(&parsed.question)
+                    .is_some()
+            {
+                strip_question_shape(args, &parsed.question);
+                return Ok(None);
+            }
+            return Err(reason);
+        }
     };
+    if !explicit_writing
+        && outcome.report["reason_code"] == "unknown_topic"
+        && rheo_reason::form_document::question_without_writing_shape(&parsed.question).is_some()
+    {
+        strip_question_shape(args, &parsed.question);
+        return Ok(None);
+    }
     if parsed.json || rheo_host::reflect::wants_json(&parsed.question) {
         println!(
             "{}",
@@ -135,11 +189,19 @@ mod tests {
     }
 
     #[test]
+    fn trailing_shape_question_falls_back_to_the_bare_question() {
+        let mut args = vec![
+            "What does a kidney do in 3 paragraphs?".to_string(),
+            "--json".to_string(),
+        ];
+        strip_question_shape(&mut args, "What does a kidney do in 3 paragraphs?");
+        assert_eq!(args[0], "What does a kidney do?");
+        assert_eq!(args[1], "--json");
+    }
+
+    #[test]
     fn code_generation_prompts_are_not_prose_shapes() {
-        assert!(
-            maybe_answer(&["write a hello world program in Rust".to_string()])
-                .unwrap()
-                .is_none()
-        );
+        let mut args = vec!["write a hello world program in Rust".to_string()];
+        assert!(maybe_answer(&mut args).unwrap().is_none());
     }
 }

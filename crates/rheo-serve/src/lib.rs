@@ -4261,7 +4261,18 @@ impl Server {
         ) {
             Ok(Some(outcome)) => outcome,
             Ok(None) => return None,
-            Err(reason) => return Some(Intent::Refuse(format!("writing: {reason}"))),
+            Err(reason) => {
+                let lower = user.trim().to_ascii_lowercase();
+                let explicit = ["generate ", "write ", "draft "]
+                    .iter()
+                    .any(|prefix| lower.starts_with(prefix));
+                if !explicit
+                    && rheo_reason::form_document::question_without_writing_shape(user).is_some()
+                {
+                    return None;
+                }
+                return Some(Intent::Refuse(format!("writing: {reason}")));
+            }
         };
         // A trailing shape question (`What does X do in 3 paragraphs?`) whose
         // topic has no active domain finding is a library question, not a

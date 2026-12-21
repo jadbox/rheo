@@ -2175,9 +2175,17 @@ impl DomainModel {
                     Some("name_exact") => candidate.name == target.name,
                     Some("name_similar") => {
                         crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                            || crate::domain_induct::domain_names_similar_legacy(
+                                &candidate.name,
+                                &target.name,
+                            )
                     }
                     None => {
                         crate::domain_induct::domain_names_similar(&candidate.name, &target.name)
+                            || crate::domain_induct::domain_names_similar_legacy(
+                                &candidate.name,
+                                &target.name,
+                            )
                     }
                     Some(_) => false,
                 };

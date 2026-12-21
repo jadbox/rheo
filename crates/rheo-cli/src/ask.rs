@@ -1355,7 +1355,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     // A JSON directive is syntax, not prompt content: strip it before any
     // route sees the sentence, and carry the mode as the `--json` flag.
     let json_directive = args.iter().any(|arg| rheo_host::reflect::wants_json(arg));
-    let normalized: Vec<String> = if json_directive {
+    let mut normalized: Vec<String> = if json_directive {
         let mut out = Vec::with_capacity(args.len() + 1);
         if !args.iter().any(|arg| arg == "--json") {
             out.push("--json".to_string());
@@ -1376,7 +1376,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     } else {
         args
     };
-    let args = normalized.as_slice();
+    let args = normalized.as_mut_slice();
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
         return Ok(ExitCode::SUCCESS);
