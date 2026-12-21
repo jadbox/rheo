@@ -1722,3 +1722,17 @@ tier, scope, interval, or order level.
   write **1.76s** (down from the 20.4s trace pattern); targeted `session` tests
   **6 passed**, MCP snapshot tests **2 passed**, operations/image unit suites
   passed; clippy `-D warnings` clean for `rheo-host` and `rheo-cli`.
+
+- `[x]` **V12.5 — Trace-review fixes.** Serialized trace appends under a file
+  lock in one write, ending interleaved JSONL lines from concurrent CLI/MCP
+  processes (concurrent append test **3 passed**). `review --mode check` now
+  resolves inline tests and nested Rust symbols (`tests::name`) through the
+  same symbol list `read` prints; `symbol_names` and `check_rust_symbol` tests
+  passed, tool-command integration passed. Near-match diagnostics score the
+  whole old block and report real file line numbers inside symbol scopes;
+  read ranges past EOF clamp to the last line; content-gate refusals name the
+  next fix; suite failures now list untracked working files absent from the
+  gate worktree and point to `snapshot_files` (new `diff_write` test).
+  Falsifiers: `operations::tests` **18 passed**, `insight::tests` **8 passed**,
+  `diff_write` untracked test **1 passed**; clippy `-D warnings` clean for
+  `rheo-host`, `rheo-code`, and `rheo-cli`.
