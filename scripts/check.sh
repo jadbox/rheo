@@ -1,13 +1,15 @@
 #!/usr/bin/env zsh
 # The test loop, in tiers. Pick the tier that matches the risk of the change.
 #
-#   check.sh fast     library tests of the crates you touched  (~8 s)
-#                     the inner loop: run it on every edit
-#   check.sh corpus   the Rust round-trip corpus, fast mode    (~2 s warm)
-#                     run it after any reader/writer change
-#   check.sh gate     the whole workspace, parallel             (~50 s)
-#                     run it before a commit, with RHEO_REQUIRE_INPUTS=1
-#   check.sh all      fast + corpus + gate
+#   check.sh fast [crate...]    library tests of the touched crates (~8 s)
+#                               the inner loop: run it on every edit
+#   check.sh clippy [crate...]  clippy changed crates with --no-deps
+#                               lint the touched crate without re-linting deps
+#   check.sh corpus             the Rust round-trip corpus, fast mode (~2 s)
+#                               run it after any reader/writer change
+#   check.sh gate               the whole workspace, parallel (~50 s)
+#                               before a commit, with RHEO_REQUIRE_INPUTS=1
+#   check.sh all                fast + corpus + gate
 #
 # Why tiers: the gate is 200+ test binaries and 25 s of the 50 s is spent in
 # three suites that shell out to cargo. Running it after a one-line change wastes
@@ -17,6 +19,9 @@ set -u
 set -o pipefail
 CARGO="${CARGO:-$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo}"
 tier="${1:-fast}"
+shift || true
+
+export RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"
 
 changed_crates() {
   local files
@@ -26,9 +31,17 @@ changed_crates() {
     | sort -u
 }
 
+selected_crates() {
+  if (( $# > 0 )); then
+    printf '%s\n' "$@"
+  else
+    changed_crates
+  fi
+}
+
 run_fast() {
-  local crates args
-  crates=$(changed_crates)
+  local crates args bins
+  crates=$(selected_crates "$@")
   if [[ -z "$crates" ]]; then
     crates="rheo-reason"
   fi
@@ -47,6 +60,27 @@ run_fast() {
   fi
 }
 
+run_clippy() {
+  local crates args bins rc=0
+  crates=$(selected_crates "$@")
+  if [[ -z "$crates" ]]; then
+    crates="rheo-reason"
+  fi
+  args=()
+  bins=()
+  for c in ${(f)crates}; do
+    if [[ -f "crates/$c/src/lib.rs" ]]; then args+=(-p "$c"); else bins+=(-p "$c"); fi
+  done
+  echo "clippy: ${args[*]} ${bins[*]}"
+  if (( ${#args[@]} )); then
+    $CARGO clippy --no-deps -q "${args[@]}" --lib -- -D warnings || rc=1
+  fi
+  if (( ${#bins[@]} )); then
+    $CARGO clippy --no-deps -q "${bins[@]}" --bins -- -D warnings || rc=1
+  fi
+  return $rc
+}
+
 run_corpus() {
   RHEO_FAST=1 RHEO_SKIP_PROBES=1 $CARGO test -q -p rheo-rust --test round_trip \
     -- --exact workspace_bodies_round_trip_without_a_wrong --nocapture 2>&1 \
@@ -58,9 +92,10 @@ run_gate() {
 }
 
 case "$tier" in
-  fast) run_fast ;;
+  fast) run_fast "$@" ;;
+  clippy) run_clippy "$@" ;;
   corpus) run_corpus ;;
   gate) run_gate ;;
-  all) run_fast; run_corpus; run_gate ;;
-  *) echo "usage: check.sh [fast|corpus|gate|all]" >&2; exit 2 ;;
+  all) run_fast "$@"; run_corpus; run_gate ;;
+  *) echo "usage: check.sh [fast|clippy|corpus|gate|all] [crate...]" >&2; exit 2 ;;
 esac

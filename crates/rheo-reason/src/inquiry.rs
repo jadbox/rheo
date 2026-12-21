@@ -2007,9 +2007,8 @@ pub fn program_code_inquiry(request: &str) -> CodeOutcome {
         "inquiry:program:assemble",
     ));
     let catalog = code_catalog(actions, BTreeSet::new(), "assembled", &["assembled"]);
-    match catalog.optimal_plans("assembled", depth, crate::plan::PlanObjective::Steps) {
-        Ok(plans) => {
-            let plan = plans.into_iter().next().expect("one optimal plan");
+    match catalog.plan("assembled", depth) {
+        Ok(plan) => {
             let (derived, templated, _) = planned.summary();
             CodeOutcome::Plan {
                 receipt: format!(

@@ -1736,3 +1736,17 @@ tier, scope, interval, or order level.
   Falsifiers: `operations::tests` **18 passed**, `insight::tests` **8 passed**,
   `diff_write` untracked test **1 passed**; clippy `-D warnings` clean for
   `rheo-host`, `rheo-code`, and `rheo-cli`.
+
+- `[x]` **V12.6 — Write-path and test-loop latency.** Removed redundant
+  workspace scans from writes: plan apply reuses its after-session, receipts
+  compute `policy_digest` from the policy file without opening a project
+  session, and MCP skips its pre-write snapshot for mutating operations.
+  Fixed the single-plan planner search to prune equal-state duplicates instead
+  of enumerating every permutation of independent actions (9 actions = 9!
+  plans); `program_code_inquiry` fell from **46.95s to 0.02s**, and the full
+  `rheo-reason --lib` suite from **51s to 0.25s** at 4 test threads. Added
+  `scripts/check.sh clippy [crate...]` using `--no-deps`, explicit crate
+  arguments for `fast`/`clippy`, and a four-thread default for local test
+  parallelism. Falsifiers: `rheo-reason --lib` **991 passed**; `scripts/check.sh
+  fast rheo-reason` **0.36s**; `scripts/check.sh clippy rheo-reason rheo-cli`
+  passed; `policy::tests` and MCP dirty-snapshot test passed.

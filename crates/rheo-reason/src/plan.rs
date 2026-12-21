@@ -367,7 +367,7 @@ impl Catalog {
         max_depth: usize,
         objective: PlanObjective,
     ) -> Result<Plan, PlanError> {
-        self.optimal_plans_from(goal, &self.initial, max_depth, objective)?
+        self.search_from(goal, &self.initial, max_depth, objective, false)?
             .into_iter()
             .next()
             .ok_or(PlanError::NoPlan)
@@ -390,10 +390,16 @@ impl Catalog {
         initial: &BTreeSet<String>,
         max_depth: usize,
     ) -> Result<Plan, PlanError> {
-        self.optimal_plans_from(goal, initial, max_depth, PlanObjective::Steps)?
-            .into_iter()
-            .next()
-            .ok_or(PlanError::NoPlan)
+        self.search_from(
+            goal,
+            initial,
+            max_depth,
+            PlanObjective::Steps,
+            false,
+        )?
+        .into_iter()
+        .next()
+        .ok_or(PlanError::NoPlan)
     }
 
     fn optimal_plans_from(
@@ -402,6 +408,17 @@ impl Catalog {
         initial: &BTreeSet<String>,
         max_depth: usize,
         objective: PlanObjective,
+    ) -> Result<Vec<Plan>, PlanError> {
+        self.search_from(goal, initial, max_depth, objective, true)
+    }
+
+    fn search_from(
+        &self,
+        goal: &str,
+        initial: &BTreeSet<String>,
+        max_depth: usize,
+        objective: PlanObjective,
+        collect_all: bool,
     ) -> Result<Vec<Plan>, PlanError> {
         let target = self
             .goals
@@ -485,7 +502,7 @@ impl Catalog {
         while let Some(entry) = heap.pop() {
             let key = (entry.cost, entry.steps.len());
             if let Some((best_cost, best_steps)) = best.get(&entry.state)
-                && key < (*best_cost, *best_steps)
+                && key > (*best_cost, *best_steps)
             {
                 continue;
             }
@@ -500,6 +517,9 @@ impl Catalog {
                     steps: entry.steps.clone(),
                 };
                 plan.verify(initial, &target)?;
+                if !collect_all {
+                    return Ok(vec![plan]);
+                }
                 optimal = Some(key);
                 plans.push(plan);
                 continue;
@@ -533,7 +553,7 @@ impl Catalog {
                 let next_cost = entry.cost + action_cost(action)?;
                 let next_key = (next_cost, next_steps.len());
                 if let Some(known) = best.get(&next)
-                    && next_key > *known
+                    && (next_key > *known || (!collect_all && next_key >= *known))
                 {
                     continue;
                 }
@@ -626,6 +646,23 @@ mod tests {
             demands: BTreeMap::new(),
             forbidden: Vec::new(),
         }
+    }
+
+    #[test]
+    fn plan_with_objective_stops_at_one_plan_for_cost() {
+        let mut catalog = empty_catalog();
+        catalog.goals.insert(
+            "target".into(),
+            ["goal".to_string()].into_iter().collect(),
+        );
+        catalog.actions = vec![
+            action("slow", &[], &["goal"], &[], 5.0),
+            action("fast", &[], &["goal"], &[], 1.0),
+        ];
+        let plan = catalog
+            .plan_with_objective("target", 1, PlanObjective::Cost)
+            .expect("plan");
+        assert_eq!(plan.steps[0].action, "fast");
     }
 
     #[test]

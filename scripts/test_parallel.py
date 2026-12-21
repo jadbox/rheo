@@ -82,7 +82,7 @@ def run_one(executable: str, threads: int) -> tuple[str, int, str]:
 
 def main() -> int:
     cores = os.cpu_count() or 4
-    workers = int(sys.argv[1]) if len(sys.argv) > 1 else min(12, cores)
+    workers = int(sys.argv[1]) if len(sys.argv) > 1 else min(4, cores)
     workers = max(1, workers)
     threads = max(1, cores // workers)
     executables = build()
