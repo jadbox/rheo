@@ -487,12 +487,7 @@ pub(crate) fn check_path(path: &str, diff: bool, json: bool) -> Result<ExitCode,
 /// The printed name a caller's spelling resolves to: the exact name first,
 /// then a unique `.<name>`/`::<name>` suffix, the way `explain` resolves a
 /// method's bare name. `None` means the file has no such body.
-fn resolve_printed_name(
-    language: rheo_code::code_reader::Language,
-    source: &str,
-    name: &str,
-) -> Option<String> {
-    let names = rheo_code::code_reader::function_names(language, source);
+fn resolve_printed_name_in(names: &[String], name: &str) -> Option<String> {
     if names.iter().any(|printed| printed == name) {
         return Some(name.to_string());
     }
@@ -509,6 +504,24 @@ fn resolve_printed_name(
         return None;
     }
     Some(only.clone())
+}
+
+fn resolve_printed_name(
+    language: rheo_code::code_reader::Language,
+    source: &str,
+    name: &str,
+) -> Option<String> {
+    let names = rheo_code::code_reader::function_names(language, source);
+    resolve_printed_name_in(&names, name)
+}
+
+fn resolve_symbol_name(
+    language: rheo_code::code_reader::Language,
+    source: &str,
+    name: &str,
+) -> Option<String> {
+    let names = rheo_code::code_reader::symbol_names(language, source);
+    resolve_printed_name_in(&names, name)
 }
 
 /// One body's rows out of the file's report: the name is the printed name, so
@@ -670,7 +683,24 @@ pub(crate) fn check_named(
     };
     let source =
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-    let Some(printed) = resolve_printed_name(language, &source, name) else {
+    let (report, printed) = if let Some(printed) = resolve_printed_name(language, &source, name) {
+        (report, printed)
+    } else if language == rheo_code::code_reader::Language::Rust
+        && let Some(printed) = resolve_symbol_name(language, &source, name)
+    {
+        let lines = if diff { Some(changed_lines(file)?) } else { None };
+        let Some(scoped) =
+            rheo_host::update::check_rust_symbol(&source, &printed, lines.as_deref())
+        else {
+            return Err(rheo_code::code_reader::not_a_function(
+                language,
+                &source,
+                name,
+                &file_label,
+            ));
+        };
+        (scoped, printed)
+    } else {
         // A file that read no body at all reports that reason: a miss about one
         // name would hide the file-level refusal.
         if let Some((_, reason)) = report.refused.iter().find(|(body, _)| body == "<file>") {

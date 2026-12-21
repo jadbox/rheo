@@ -751,6 +751,16 @@ pub fn function_names(language: Language, source: &str) -> Vec<String> {
     reader(language).function_names(source)
 }
 
+/// Every callable symbol the read/edit surface may name, including inline
+/// tests and nested modules where the language has them.
+pub fn symbol_names(language: Language, source: &str) -> Vec<String> {
+    reader(language)
+        .symbol_slices(source)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect()
+}
+
 /// Whether a function is an entry point: the test harness or a consumer calls
 /// it, not a name in this source, so it is never a dead candidate. The *law* is
 /// one line here; each adapter owns its own spelling of it.
@@ -1564,6 +1574,14 @@ mod tests {
         assert!(entry_point(Language::Rust, "fn main() {}", "main"));
         let source = "mod tests {\n    #[test]\n    fn checks() {}\n}\n";
         assert!(entry_point(Language::Rust, source, "checks"));
+    }
+
+    #[test]
+    fn symbol_names_include_inline_tests_and_nested_modules() {
+        let source = "pub fn total() -> i64 { 1 }\n\nmod helper {\n    pub fn twice() -> i64 { 2 }\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_adds() {}\n}\n";
+        let names = symbol_names(Language::Rust, source);
+        assert!(names.contains(&"tests::total_adds".to_string()), "{names:?}");
+        assert!(names.contains(&"helper::twice".to_string()), "{names:?}");
     }
 
     #[test]

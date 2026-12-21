@@ -580,29 +580,59 @@ fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRep
             run(&selected)
         };
     for (name, verdict) in results {
-        match verdict {
-            Some(RustBodyVerdict::Exact {
-                byte_exact,
-                layout_only,
-                structural,
-                reflowed,
-            }) => {
-                report.byte_exact += usize::from(byte_exact);
-                report.layout_only += usize::from(layout_only);
-                report.structural += usize::from(structural);
-                report.reflowed += usize::from(reflowed);
-                report.exact.push(name);
-            }
-            Some(RustBodyVerdict::Canonical) => {
-                report.canonical += 1;
-                report.exact.push(name);
-            }
-            Some(RustBodyVerdict::NotExact) => report.not_exact.push(name),
-            Some(RustBodyVerdict::Refused(reason)) => report.refused.push((name, reason)),
-            None => {}
-        }
+        record_rust_verdict(&mut report, name, verdict);
     }
     Ok(report)
+}
+
+fn record_rust_verdict(
+    report: &mut CheckReport,
+    name: String,
+    verdict: Option<RustBodyVerdict>,
+) {
+    match verdict {
+        Some(RustBodyVerdict::Exact {
+            byte_exact,
+            layout_only,
+            structural,
+            reflowed,
+        }) => {
+            report.byte_exact += usize::from(byte_exact);
+            report.layout_only += usize::from(layout_only);
+            report.structural += usize::from(structural);
+            report.reflowed += usize::from(reflowed);
+            report.exact.push(name);
+        }
+        Some(RustBodyVerdict::Canonical) => {
+            report.canonical += 1;
+            report.exact.push(name);
+        }
+        Some(RustBodyVerdict::NotExact) => report.not_exact.push(name),
+        Some(RustBodyVerdict::Refused(reason)) => report.refused.push((name, reason)),
+        None => {}
+    }
+}
+
+/// `check <path>:<fn>` for a Rust callable outside the library set: inline
+/// tests and nested helpers are visible to `read` and `change symbol`, so a
+/// selector that resolves the read name also reads its check verdict.
+pub fn check_rust_symbol(
+    source: &str,
+    name: &str,
+    lines: Option<&[(usize, usize)]>,
+) -> Option<CheckReport> {
+    let (_, start, end) = rheo_reason::code_source::function_slices(source)
+        .into_iter()
+        .find(|(printed, _, _)| printed == name)?;
+    let mut report = CheckReport::default();
+    if let Some(lines) = lines
+        && !in_scope(source, start, end.saturating_sub(1).max(start), Some(lines))
+    {
+        return Some(report);
+    }
+    let slice = source.get(start..end).unwrap_or("");
+    record_rust_verdict(&mut report, name.to_string(), check_rust_one(name, slice));
+    Some(report)
 }
 
 /// A sentence without its leading `` `name` `` prefix or its signature line.
@@ -5171,6 +5201,17 @@ mod tests {
         assert!(report.not_exact.is_empty(), "{report:?}");
         assert_eq!(report.canonical, 1, "{report:?}");
         assert_eq!(report.exact, vec!["total".to_string()]);
+    }
+
+    #[test]
+    fn check_rust_symbol_reads_a_test_function_outside_the_library_set() {
+        let source = "pub fn total() -> i64 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn total_adds() {\n        assert_eq!(super::total(), 1);\n    }\n}\n";
+        let report = crate::update::check_rust_symbol(source, "tests::total_adds", None)
+            .expect("symbol report");
+        let named = report.exact.iter().any(|name| name == "tests::total_adds")
+            || report.not_exact.iter().any(|name| name == "tests::total_adds")
+            || report.refused.iter().any(|(name, _)| name == "tests::total_adds");
+        assert!(named, "{report:?}");
     }
 
     #[test]
