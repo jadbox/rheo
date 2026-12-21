@@ -3,15 +3,19 @@
 //! so staging stays inside the target workspace and leaves no visible tree;
 //! when a manifest has a relative path dependency escaping the repository
 //! (`../dzog3d`), it falls back to a sibling worktree so that dependency still
-//! resolves. It is removed on drop, so the user's tree is never scratch space.
+//! resolves. A per-tag warm worktree is reused and reset between gates so
+//! Cargo keeps its fingerprints; a busy lock falls back to a disposable path.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub(crate) struct Worktree {
     root: PathBuf,
     dir: PathBuf,
+    warm: bool,
+    _lock: Option<fs::File>,
 }
 
 impl Worktree {
@@ -24,8 +28,12 @@ impl Worktree {
             std::process::id(),
             rheo_read::index::document_hash(key)
         );
+        let external = has_external_relative_path_dependency(root);
+        if !external && let Some(warm) = Self::warm(root, rev, tag)? {
+            return Ok(warm);
+        }
         let mut candidates = Vec::new();
-        if !has_external_relative_path_dependency(root) {
+        if !external {
             let git_dir = root.join(".git");
             if git_dir.is_dir() {
                 candidates.push(git_dir.join("rheo-worktrees").join(&name));
@@ -56,6 +64,8 @@ impl Worktree {
                     return Ok(Self {
                         root: root.to_path_buf(),
                         dir,
+                        warm: false,
+                        _lock: None,
                     });
                 }
                 Ok(output) => {
@@ -72,6 +82,68 @@ impl Worktree {
         Err(last_error)
     }
 
+    /// A reusable worktree per `tag` under `.git/rheo-worktrees`. The lock is
+    /// non-blocking: a concurrent gate takes the disposable fallback path.
+    fn warm(root: &Path, rev: &str, tag: &str) -> Result<Option<Self>, String> {
+        let parent = root.join(".git").join("rheo-worktrees");
+        if !root.join(".git").is_dir() {
+            return Ok(None);
+        }
+        fs::create_dir_all(&parent)
+            .map_err(|error| format!("worktree dir {}: {error}", parent.display()))?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(parent.join(format!("rheo-warm-{tag}.lock")))
+            .map_err(|error| format!("worktree lock: {error}"))?;
+        let locked = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !locked {
+            return Ok(None);
+        }
+        let dir = parent.join(format!("rheo-warm-{tag}"));
+        let reusable = git(&dir, &["rev-parse", "--is-inside-work-tree"])
+            .is_ok_and(|output| output.status.success());
+        if reusable {
+            let reset = git(&dir, &["reset", "--hard", rev])
+                .is_ok_and(|output| output.status.success());
+            let clean = git(&dir, &["clean", "-fdq"])
+                .is_ok_and(|output| output.status.success());
+            if reset && clean {
+                return Ok(Some(Self {
+                    root: root.to_path_buf(),
+                    dir,
+                    warm: true,
+                    _lock: Some(lock),
+                }));
+            }
+            let _ = fs::remove_dir_all(&dir);
+            let _ = git(root, &["worktree", "prune"]);
+        }
+        let added = git(
+            root,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                dir.to_str().unwrap_or_default(),
+                rev,
+            ],
+        )
+        .is_ok_and(|output| output.status.success());
+        if added {
+            return Ok(Some(Self {
+                root: root.to_path_buf(),
+                dir,
+                warm: true,
+                _lock: Some(lock),
+            }));
+        }
+        let _ = fs::remove_dir_all(&dir);
+        let _ = git(root, &["worktree", "prune"]);
+        Ok(None)
+    }
+
     pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }
@@ -79,6 +151,9 @@ impl Worktree {
 
 impl Drop for Worktree {
     fn drop(&mut self) {
+        if self.warm {
+            return;
+        }
         let _ = Command::new("git")
             .arg("-C")
             .arg(&self.root)
