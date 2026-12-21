@@ -1775,5 +1775,25 @@ tier, scope, interval, or order level.
   `image::tests`/`operations::tests`/`content_gate` dirty test passed
   (red-before confirmed), clippy clean for `rheo-host` and `rheo-cli`.
   Remaining opportunity: large-doc prose `change` still parses the whole file
-  and runs full library comparison (`tasks.md` **3.8s**, `docs/whitepaper.md`
-  **9.4s** with `0 compared, 0 conflicts`).
+  once for `before` and once for `after` (`docs/whitepaper.md` **3.61s**
+  no-claim / **4.91s** +1 claim; `tasks.md` **1.00s** no-claim).
+
+- `[x]` **V12.9 — Changed-claim prose library checks and structural skips.**
+  Fixed the `4719 unknown` bug in `crates/rheo-cli/src/content_gate.rs`:
+  `compare_library_claims` previously queried only the file's first 8 claims
+  and dumped the rest into `unknown`. `prose_content` now parses `before` once
+  with label `"doc"` (eliminating the duplicate full-document parse), diffs
+  `changed_candidate_claims`, skips `passages_for_many` when no claims changed,
+  queries the changed claims (up to 8), and reports unqueried/unchanged claims
+  in `not_queried` rather than `unknown`. Added zero-clone
+  `query_ranked_many_refs` in `crates/rheo-library/src/bm25.rs` and used it in
+  `passages_for_many`. Separated structural Markdown skips (`heading`,
+  `code fence`, `horizontal rule`, `table row`) from unparsed prose claims,
+  and suppressed `check_unknown` on `0 changed candidate claims` in
+  `write_report.rs`. Measured previews on `dzog3d`: `whitepaper.md`
+  **6.47s -> 3.61s** (no new claims) / **4.91s** (+1 new claim, `1 unknown`,
+  `4719 unchanged/unqueried not checked`), `tasks.md` **3.25s -> 1.00s**
+  (`49a1b466`). Falsifiers: `prose_write_bank` **2 passed** (red-before
+  confirmed on the new changed-claim conflict + structural-skip test),
+  `bm25::tests` **6 passed**, `content_gate` markdown test **1 passed**,
+  clippy clean for `rheo-library`, `rheo-host`, `rheo-cli`.
