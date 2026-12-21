@@ -421,6 +421,7 @@ fn warning_rows(value: &Value) -> Vec<Value> {
                 if name == "library_comparison"
                     && (library_unknown_emitted
                         || detail.starts_with("0 candidate claims")
+                        || detail.starts_with("0 changed candidate claims")
                         || detail.contains("not checked (no library books)"))
                 {
                     continue;

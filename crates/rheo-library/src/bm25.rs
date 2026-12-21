@@ -103,8 +103,21 @@ pub fn query_ranked_many(
     config: &EmbedderConfig,
     top: usize,
 ) -> Vec<Vec<(String, f32)>> {
+    let refs: Vec<&LedgerRecord> = records.iter().collect();
+    query_ranked_many_refs(&refs, queries, config, top)
+}
+
+/// Zero-clone reference form of [`query_ranked_many`] so callers holding a
+/// ledger map do not copy every record and embedding just to score queries.
+pub fn query_ranked_many_refs(
+    records: &[&LedgerRecord],
+    queries: &[String],
+    config: &EmbedderConfig,
+    top: usize,
+) -> Vec<Vec<(String, f32)>> {
     let searchable: Vec<&LedgerRecord> = records
         .iter()
+        .copied()
         .filter(|record| record.is_searchable())
         .collect();
     let Some(first) = searchable
@@ -169,13 +182,14 @@ fn query_with_scorer(
         .filter(|s| s.score > 0.0)
         .map(|s| (s.id, s.score))
         .collect();
-    finalize_ranked(scored, first, records, query, top)
+    let refs: Vec<&LedgerRecord> = records.iter().collect();
+    finalize_ranked(scored, first, &refs, query, top)
 }
 
 fn finalize_ranked(
     mut scored: Vec<(String, f32)>,
     first: &LedgerRecord,
-    records: &[LedgerRecord],
+    records: &[&LedgerRecord],
     query: &str,
     top: usize,
 ) -> Vec<(String, f32)> {

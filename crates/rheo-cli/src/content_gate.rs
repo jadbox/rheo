@@ -1293,12 +1293,15 @@ struct LibraryComparison {
     compared: usize,
     conflicts: Vec<LibraryConflict>,
     unknown: usize,
+    not_queried: usize,
 }
 
 impl LibraryComparison {
     fn summary_json(&self) -> serde_json::Value {
         let note = if !self.checked {
             "library not checked"
+        } else if self.claims == 0 && self.not_queried > 0 {
+            "no changed claims to query against the library"
         } else if self.compared == 0 && self.conflicts.is_empty() {
             "no retrieved sentence matched the candidate subject and predicate"
         } else {
@@ -1310,9 +1313,53 @@ impl LibraryComparison {
             "compared": self.compared,
             "conflicts": self.conflicts.len(),
             "unknown": self.unknown,
+            "not_queried": self.not_queried,
             "note": note,
         })
     }
+
+    fn summary_text(&self) -> String {
+        if self.not_queried > 0 && self.claims == 0 {
+            return format!(
+                "0 changed candidate claims ({} unchanged not queried)",
+                self.not_queried
+            );
+        }
+        let base = format!(
+            "{} candidate claims, {} compared, {} conflicts, {} unknown",
+            self.claims,
+            self.compared,
+            self.conflicts.len(),
+            self.unknown
+        );
+        if self.not_queried > 0 {
+            format!("{base} ({} unchanged/unqueried not checked)", self.not_queried)
+        } else {
+            base
+        }
+    }
+}
+
+const MAX_LIBRARY_CLAIMS: usize = 8;
+
+fn is_structural_skip(reason: &str) -> bool {
+    matches!(
+        reason,
+        "code fence" | "heading" | "horizontal rule" | "table row"
+    )
+}
+
+fn changed_candidate_claims(
+    before: &[CandidateClaim],
+    after: &[CandidateClaim],
+) -> Vec<CandidateClaim> {
+    let existing: std::collections::BTreeSet<&str> =
+        before.iter().map(|claim| claim.claim.as_str()).collect();
+    after
+        .iter()
+        .filter(|claim| !existing.contains(claim.claim.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn claim_words(text: &str) -> Vec<String> {
@@ -1409,17 +1456,19 @@ fn compare_library_claims(
     claims: &[CandidateClaim],
     found: &[Vec<crate::library::LibraryPassage>],
     checked: bool,
+    not_queried: usize,
     is_verb: &dyn Fn(&str) -> bool,
 ) -> LibraryComparison {
+    let checked_claims = claims.len().min(MAX_LIBRARY_CLAIMS);
     let mut comparison = LibraryComparison {
         checked,
-        claims: claims.len(),
+        claims: checked_claims,
+        not_queried: not_queried.saturating_add(claims.len().saturating_sub(checked_claims)),
         ..Default::default()
     };
     if !checked {
         return comparison;
     }
-    let checked_claims = claims.len().min(8);
     for (index, candidate) in claims.iter().enumerate().take(checked_claims) {
         let found = found.get(index).map(Vec::as_slice).unwrap_or(&[]);
         let mut shared = false;
@@ -1489,7 +1538,6 @@ fn compare_library_claims(
             comparison.unknown += 1;
         }
     }
-    comparison.unknown += claims.len().saturating_sub(checked_claims);
     comparison
 }
 
@@ -1557,7 +1605,10 @@ fn prose_content(
     };
     let wordnet = crate::receipt::prose_wordnet()?;
     let is_verb = |word: &str| wordnet.verb_forms().contains(word);
-    let baseline = crate::receipt::prose_contradictions(&before, &is_verb);
+    // Keep the same `"doc"` label for both parses so baseline and candidate
+    // citations compare identically without parsing `before` twice.
+    let before_doc = rheo_read::query::prose::read_document("doc", &before, &is_verb);
+    let baseline = rheo_read::query::prose::claim_pack(&before_doc).contradictions();
     let candidate_doc = rheo_read::query::prose::read_document("doc", content, &is_verb);
     let candidate_pack = rheo_read::query::prose::claim_pack(&candidate_doc);
     let introduced: Vec<(String, String)> = candidate_pack
@@ -1566,7 +1617,17 @@ fn prose_content(
         .filter(|pair| !baseline.contains(pair))
         .collect();
     let parsed_claims = candidate_doc.specs.len();
-    let skipped_claims = candidate_doc.skipped.len();
+    let structural_skipped = candidate_doc
+        .skipped
+        .iter()
+        .filter(|skip| is_structural_skip(&skip.reason))
+        .count();
+    let unparsed_skips: Vec<_> = candidate_doc
+        .skipped
+        .iter()
+        .filter(|skip| !is_structural_skip(&skip.reason))
+        .collect();
+    let skipped_claims = unparsed_skips.len();
     if !introduced.is_empty() {
         let rows: Vec<String> = introduced
             .iter()
@@ -1607,22 +1668,56 @@ fn prose_content(
         }
         return Ok(ExitCode::from(2));
     }
+    let before_claim_list = candidate_claims(&before_doc, &before);
     let claims = candidate_claims(&candidate_doc, content);
-    let title_query = prose_library_query(content);
-    let mut queries = vec![title_query];
-    queries.extend(claims.iter().take(8).map(|claim| claim.claim.clone()));
-    let mut library_cache = std::collections::BTreeMap::new();
-    let (library_checked, mut batches) = if crate::library::has_books() {
-        crate::library::passages_for_many(&queries, 3, &mut library_cache)
+    let changed_claims = changed_candidate_claims(&before_claim_list, &claims);
+    let has_books = crate::library::has_books();
+    let (library_checked, library_hints, comparison) = if !has_books {
+        (
+            false,
+            Vec::new(),
+            LibraryComparison {
+                checked: false,
+                ..Default::default()
+            },
+        )
+    } else if changed_claims.is_empty() {
+        (
+            true,
+            Vec::new(),
+            LibraryComparison {
+                checked: true,
+                not_queried: claims.len(),
+                ..Default::default()
+            },
+        )
     } else {
-        (false, vec![Vec::new(); queries.len()])
+        let title_query = prose_library_query(content);
+        let mut queries = vec![title_query];
+        queries.extend(
+            changed_claims
+                .iter()
+                .take(MAX_LIBRARY_CLAIMS)
+                .map(|claim| claim.claim.clone()),
+        );
+        let mut library_cache = std::collections::BTreeMap::new();
+        let (checked, mut batches) =
+            crate::library::passages_for_many(&queries, 3, &mut library_cache);
+        let hints = if batches.is_empty() {
+            Vec::new()
+        } else {
+            batches.remove(0)
+        };
+        let unchanged = claims.len().saturating_sub(changed_claims.len());
+        let comparison = compare_library_claims(
+            &changed_claims,
+            &batches,
+            checked,
+            unchanged,
+            &is_verb,
+        );
+        (checked, hints, comparison)
     };
-    let library_hints = if batches.is_empty() {
-        Vec::new()
-    } else {
-        batches.remove(0)
-    };
-    let comparison = compare_library_claims(&claims, &batches, library_checked, &is_verb);
     if !comparison.conflicts.is_empty() {
         if as_json {
             crate::json_out::print(
@@ -1703,8 +1798,7 @@ fn prose_content(
         }
         return Ok(ExitCode::from(2));
     }
-    let before_doc = rheo_read::query::prose::read_document("before", &before, &is_verb);
-    let before_claims: Vec<(String, usize)> = candidate_claims(&before_doc, &before)
+    let before_claims: Vec<(String, usize)> = before_claim_list
         .into_iter()
         .map(|claim| (claim.sentence, claim.line))
         .collect();
@@ -1731,13 +1825,7 @@ fn prose_content(
                 "holds"
             },
             if comparison.checked {
-                format!(
-                    "{} candidate claims, {} compared, {} conflicts, {} unknown",
-                    comparison.claims,
-                    comparison.compared,
-                    comparison.conflicts.len(),
-                    comparison.unknown
-                )
+                comparison.summary_text()
             } else {
                 "not checked (no library books)".to_string()
             },
@@ -1759,11 +1847,10 @@ fn prose_content(
         rheo_host::write_report::diff_summary_between(&[file.to_string()], &before, content);
     let mut skipped_reasons: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
-    for skip in &candidate_doc.skipped {
+    for skip in &unparsed_skips {
         *skipped_reasons.entry(skip.reason.clone()).or_default() += 1;
     }
-    let skipped_rows: Vec<serde_json::Value> = candidate_doc
-        .skipped
+    let skipped_rows: Vec<serde_json::Value> = unparsed_skips
         .iter()
         .take(8)
         .map(|skip| {
@@ -1777,12 +1864,19 @@ fn prose_content(
     let claims_json = json!({
         "parsed": parsed_claims,
         "skipped": skipped_claims,
+        "structural": structural_skipped,
         "skipped_reasons": skipped_reasons,
         "skipped_rows": skipped_rows,
     });
     let print_claims = || {
-        println!("claims: {parsed_claims} parsed, {skipped_claims} skipped");
-        for skip in candidate_doc.skipped.iter().take(3) {
+        if structural_skipped > 0 {
+            println!(
+                "claims: {parsed_claims} parsed, {skipped_claims} skipped ({structural_skipped} structural)"
+            );
+        } else {
+            println!("claims: {parsed_claims} parsed, {skipped_claims} skipped");
+        }
+        for skip in unparsed_skips.iter().take(3) {
             println!(
                 "  skipped: {file}:{} — {} — \"{}\"",
                 skip.span.line,
@@ -1796,14 +1890,10 @@ fn prose_content(
     };
     let print_library_comparison = || {
         if comparison.checked {
-            println!(
-                "library comparison: {} candidate claims, {} compared, {} conflicts, {} unknown",
-                comparison.claims,
-                comparison.compared,
-                comparison.conflicts.len(),
-                comparison.unknown
-            );
-            if comparison.compared == 0 && comparison.conflicts.is_empty() {
+            println!("library comparison: {}", comparison.summary_text());
+            if comparison.claims == 0 && comparison.not_queried > 0 {
+                println!("  note: no changed claims to query against the library");
+            } else if comparison.compared == 0 && comparison.conflicts.is_empty() {
                 println!(
                     "  note: no retrieved sentence matched the candidate subject and predicate"
                 );

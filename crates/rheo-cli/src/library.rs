@@ -975,7 +975,7 @@ pub(crate) fn passages_for_many(
     if !ledger.config.is_fitted() {
         return (true, out);
     }
-    let records: Vec<lib::ledger::LedgerRecord> = ledger.records.values().cloned().collect();
+    let records: Vec<&lib::ledger::LedgerRecord> = ledger.records.values().collect();
     let terms_by_query: Vec<Vec<String>> = queries.iter().map(|q| query_terms(q)).collect();
     let query_strings: Vec<String> = terms_by_query
         .iter()
@@ -985,7 +985,7 @@ pub(crate) fn passages_for_many(
     let ranked_batches = if limit == 0 {
         vec![Vec::new(); queries.len()]
     } else {
-        lib::bm25::query_ranked_many(
+        lib::bm25::query_ranked_many_refs(
             &records,
             &query_strings,
             &ledger.config,
