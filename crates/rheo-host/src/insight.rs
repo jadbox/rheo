@@ -1676,10 +1676,10 @@ fn first_sentence(text: &str) -> Option<String> {
         return None;
     }
     let mut end = trimmed.len();
-    if let Some(pos) = trimmed.find(". ").or_else(|| trimmed.find("? ")) {
-        if pos >= 4 {
-            end = pos;
-        }
+    if let Some(pos) = trimmed.find(". ").or_else(|| trimmed.find("? "))
+        && pos >= 4
+    {
+        end = pos;
     }
     let sentence = trimmed[..end].trim_end_matches(['.', '?', '!']).trim();
     if sentence.is_empty() {
@@ -1694,10 +1694,7 @@ fn comment_purpose_above(lines: &[&str], start_line: usize) -> Option<String> {
     let mut collected: Vec<String> = Vec::new();
     let mut idx = start_line.saturating_sub(2);
     let mut steps = 0usize;
-    loop {
-        let Some(line) = lines.get(idx) else {
-            break;
-        };
+    while let Some(line) = lines.get(idx) {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             break;
