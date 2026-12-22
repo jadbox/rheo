@@ -1296,24 +1296,72 @@ pub fn extract_task_file_and_symbol(task: &str) -> (Option<String>, Option<Strin
             }
         }
     }
+    // Fallback when the prompt is shorthand containing a code file path and no
+    // explicit word "method"/"function" (e.g. `"load config loader.rs"`):
+    // use a leading verb/noun before the file path as the target symbol cue.
+    if symbol.is_none() && file.is_some() {
+        for token in &tokens {
+            let clean = token.trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')', ':']);
+            if clean.ends_with(".rs") || clean.ends_with(".ts") || clean.ends_with(".py") {
+                continue;
+            }
+            let lower = clean.to_ascii_lowercase();
+            if !matches!(
+                lower.as_str(),
+                "add"
+                    | "a"
+                    | "an"
+                    | "the"
+                    | "to"
+                    | "for"
+                    | "in"
+                    | "with"
+                    | "and"
+                    | "using"
+                    | "data"
+                    | "config"
+                    | "file"
+                    | "new"
+                    | "this"
+            ) && clean.len() >= 3
+            {
+                symbol = Some(clean.trim_end_matches('s').to_string());
+                break;
+            }
+        }
+    }
     (file, symbol)
 }
 
 /// Parse a Rust function/method signature directly from source text, keeping
 /// receiver, real parameter `(name, type)` pairs, return type, `async`/`pub`,
-/// and unwrapped `Result<Ok, Err>` / `Option<T>`.
+/// and unwrapped `Result<Ok, Err>` / `Option<T>`. Falls back to the first Rust
+/// function in the file when an exact `fn <symbol>` is absent so shorthand
+/// prompts (e.g. `"load config loader.rs"`) still bind a real signature.
 pub fn parse_rust_signature(file: &str, source: &str, symbol: &str) -> Option<ObservedSignature> {
     let bare = symbol.rsplit("::").next().unwrap_or(symbol);
-    let needle = format!("fn {bare}");
+    let exact = format!("fn {bare}");
+    if let Some(sig) = parse_rust_signature_with_needle(file, source, symbol, &exact) {
+        return Some(sig);
+    }
+    parse_rust_signature_with_needle(file, source, symbol, "fn ")
+}
+
+fn parse_rust_signature_with_needle(
+    file: &str,
+    source: &str,
+    symbol: &str,
+    needle: &str,
+) -> Option<ObservedSignature> {
     let mut header_start = None;
     for (line_idx, line) in source.lines().enumerate() {
         let trimmed = line.trim_start();
         if trimmed.starts_with("//") {
             continue;
         }
-        if let Some(pos) = line.find(&needle) {
+        if let Some(pos) = line.find(needle) {
             let after = line[pos + needle.len()..].chars().next().unwrap_or(' ');
-            if after == '(' || after == '<' || after.is_whitespace() {
+            if needle == "fn " || after == '(' || after == '<' || after.is_whitespace() {
                 header_start = Some(
                     source
                         .lines()
@@ -1332,11 +1380,22 @@ pub fn parse_rust_signature(file: &str, source: &str, symbol: &str) -> Option<Ob
         .or_else(|| tail.find(';'))
         .unwrap_or(tail.len());
     let header = tail[..body_idx].replace('\n', " ");
-    let fn_pos = header.find(&needle)?;
+    let fn_pos = header.find(needle)?;
     let prefix = header[..fn_pos].trim();
     let is_async = prefix.split_whitespace().any(|w| w == "async");
     let is_pub = prefix.split_whitespace().any(|w| w.starts_with("pub"));
-    let after_fn = &header[fn_pos + needle.len()..];
+    let after_fn_raw = &header[fn_pos + needle.len()..];
+    let (extracted_name, after_fn) = if needle == "fn " {
+        let trimmed = after_fn_raw.trim_start();
+        let name: String = trimmed
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        let rest = trimmed[name.len()..].trim_start();
+        (name, rest)
+    } else {
+        (symbol.to_string(), after_fn_raw)
+    };
     let paren_open = after_fn.find('(')?;
     let mut depth = 0i32;
     let mut paren_close = None;
@@ -1421,7 +1480,7 @@ pub fn parse_rust_signature(file: &str, source: &str, symbol: &str) -> Option<Ob
     Some(ObservedSignature {
         language: "rust".to_string(),
         file: file.to_string(),
-        symbol: symbol.to_string(),
+        symbol: extracted_name,
         receiver,
         receiver_access,
         params,
@@ -1628,11 +1687,25 @@ pub fn looks_like_coding_task(text: &str) -> bool {
     {
         return true;
     }
+    let has_ext = lower.contains(".rs")
+        || lower.contains(".ts")
+        || lower.contains(".js")
+        || lower.contains(".py")
+        || lower.contains(".go")
+        || lower.contains(".wgsl");
+    if has_ext
+        && [
+            "add ", "caching", "cache", "atomic", "persist", "retry", "validate", "loader", "load ",
+        ]
+        .iter()
+        .any(|cue| lower.contains(cue))
+    {
+        return true;
+    }
     lower.starts_with("add ")
         && [
             "method",
             "function",
-            ".rs",
             "caching",
             "cache",
             "retry",

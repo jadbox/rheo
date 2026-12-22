@@ -886,6 +886,51 @@ impl Db {
                 .is_some_and(|s| s.contains("inputs and return type")),
             "{probe}"
         );
+        // Shorthand single-function file: `"load config loader.rs"` must bind
+        // the real observed signature fallback and yield a loader preview.
+        std::fs::write(
+            dir.join("loader.rs"),
+            r#"
+pub fn load_config(path: &Path) -> Result<Config, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&raw).map_err(|e| e.to_string())
+}
+"#,
+        )
+        .unwrap();
+        holon_router::enfold_source(
+            &models,
+            "library",
+            "library:loader.md",
+            "prose",
+            "Load optional schema with default on missing.",
+        )
+        .unwrap();
+        assert!(holon_router::looks_like_coding_task(
+            "load config loader.rs"
+        ));
+        let loader = evaluate(&TurnInput {
+            prompt: "load config loader.rs",
+            source: None,
+            root: &dir,
+            model_dir: Some(&models),
+            party: "alice",
+            allow_write: false,
+        })
+        .expect("loader preview");
+        assert_eq!(loader.payload["inferred_spec"]["source_basis"], "observed");
+        assert_eq!(
+            loader.payload["inferred_spec"]["observed_signature"]["symbol"],
+            "load_config"
+        );
+        let loader_code = loader.payload["synthesized_preview"]["preview_code"]
+            .as_str()
+            .expect("loader preview_code");
+        assert!(
+            loader_code
+                .contains("pub fn load_config_or_default(path: &Path) -> Result<Config, String>"),
+            "{loader_code}"
+        );
         // OracleGreen feedback: after previewing with derived tests, the
         // matched `lookup_or_compute_cache` code_form is Active via OracleGreen.
         let pool = crate::privacy::load_staging(&models).unwrap();
