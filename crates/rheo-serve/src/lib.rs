@@ -2660,6 +2660,31 @@ impl Server {
         {
             documents = &[];
         }
+        if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "])
+            && looks_like_read_target(self.host.root(), &path)
+        {
+            let path = path.trim();
+            return match rheo_host::insight::read_report(
+                self.host.root(),
+                path,
+                &ReadOptions::default(),
+            ) {
+                Ok(report) => {
+                    let text = rheo_host::insight::render_read(&report);
+                    Ok(if json {
+                        Intent::Direct(json!({
+                            "status": "ok",
+                            "kind": "read",
+                            "answer": text,
+                            "report": report,
+                        }))
+                    } else {
+                        Intent::Observed(text)
+                    })
+                }
+                Err(error) => Ok(Intent::Refuse(error)),
+            };
+        }
         profile_mark("direct_query", &intent_t0);
         if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
             let value = value?;
@@ -3242,7 +3267,11 @@ impl Server {
         if let Some(uri) = strip_prefix(text, &["read resource "]) {
             return Some((TOOL_READ, json!({"uri": uri})));
         }
-        if let Some(path) = strip_prefix(text, &["read ", "show ", "cat "]) {
+        if let Some(path) = strip_prefix(text, &["read ", "show ", "cat "])
+            && (path.starts_with("rheo://")
+                || path.starts_with("library://")
+                || looks_like_read_target(self.host.root(), &path))
+        {
             let arguments = if path.starts_with("rheo://") {
                 json!({"uri": path})
             } else {
@@ -3565,9 +3594,13 @@ impl Server {
                 );
             }
         }
-        if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "]) {
+        if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "])
+            && (path.starts_with("rheo://")
+                || path.starts_with("library://")
+                || looks_like_read_target(self.host.root(), &path))
+        {
             return Some(
-                self.read_uri(&path)
+                self.read_uri(path.trim())
                     .map(|document| json!({"uri": document.uri, "text": document.text})),
             );
         }
@@ -8346,6 +8379,20 @@ fn is_document_name(value: &str) -> bool {
     )
 }
 
+fn looks_like_read_target(root: &Path, raw: &str) -> bool {
+    let path = raw.trim().trim_matches(['"', '\'']);
+    if path.is_empty() || path.starts_with("rheo://") || path.starts_with("library://") {
+        return false;
+    }
+    let candidate = Path::new(path);
+    let joined = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        root.join(candidate)
+    };
+    joined.exists() || path.contains('/') || path.contains('\\') || path.contains('.')
+}
+
 /// Whether a turn names a document. The cached last attachment is inherited
 /// only by a turn that says which document it means: a bare noun for a
 /// document, or the document's own name. A prompt that names nothing is
@@ -12697,6 +12744,102 @@ mod tests {
                 );
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v23_service_chat_reads_grep_and_optimize_share_core() {
+        let source = "/// Returns the sum of values.\npub fn total(values: &[i64]) -> i64 {\n    values.iter().sum()\n}\n";
+        let manifest = rheo_host::test_support::cargo_toml("serve-v23");
+        let dir = rheo_host::test_support::temp_crate(
+            "serve-v23",
+            &[
+                ("Cargo.toml", manifest.as_str()),
+                ("src/lib.rs", source),
+                (
+                    "docs/guide.md",
+                    "# Guide\n\n## Setup\n\nThe cache is bounded by configuration.\n",
+                ),
+            ],
+        );
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let ask = |prompt: &str, json_mode: bool| {
+            let mut body = json!({
+                "model": "rheo",
+                "messages": [{"role": "user", "content": prompt}]
+            });
+            if json_mode {
+                body["response_format"] = json!({"type": "json_object"});
+            }
+            let request = Request {
+                method: "POST".to_string(),
+                path: "/v1/chat/completions".to_string(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            service.chat(&request)
+        };
+        let content = |reply: Reply| {
+            let Reply::Json(200, value) = reply else {
+                panic!("expected 200 json");
+            };
+            value["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+
+        let read = content(ask("read src/lib.rs", false));
+        assert!(read.contains("pub fn total"), "{read}");
+        assert!(!read.contains("not an allowed resource"), "{read}");
+        let read_json = content(ask("read src/lib.rs", true));
+        let nested: Value = serde_json::from_str(&read_json).expect("read json");
+        assert_eq!(nested["kind"], "read", "{nested}");
+        assert!(
+            nested["answer"]
+                .as_str()
+                .is_some_and(|answer| answer.contains("pub fn total")),
+            "{nested}"
+        );
+
+        for prompt in [
+            "grep cache docs",
+            "search cache docs",
+            "search for cache",
+            "find cache in docs/guide.md",
+        ] {
+            let grep = content(ask(prompt, false));
+            assert!(
+                grep.contains("docs/guide.md") && grep.contains("purpose:"),
+                "{prompt}: {grep}"
+            );
+        }
+        let natural_grep = content(ask("find an API to write a file", false));
+        assert!(!natural_grep.contains("purpose:"), "{natural_grep}");
+        let natural_read = content(ask("read the docs", false));
+        assert!(
+            !natural_read.contains("not an allowed resource"),
+            "{natural_read}"
+        );
+
+        let optimize = content(ask("optimize src/lib.rs", false));
+        assert!(
+            optimize.contains("proposed") && !optimize.contains("missing_knowledge"),
+            "{optimize}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

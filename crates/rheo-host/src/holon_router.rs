@@ -1692,7 +1692,6 @@ pub fn looks_like_coding_task(text: &str) -> bool {
         "add a ",
         "write a ",
         "refactor ",
-        "optimize ",
         "generate a ",
         "design a ",
     ]
@@ -3692,10 +3691,16 @@ pub fn classify_task_intent(text: &str, source: Option<&str>) -> Option<TaskInte
         }
     }
     if let Some(rest) = lower.strip_prefix("check ").map(|_| clean[6..].trim()) {
-        let first = rest.split_whitespace().next()?.trim_matches('`');
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let first = words.first()?.trim_matches('`');
+        let exists_cue = words
+            .get(1)
+            .map(|word| word.trim_matches(['`', '.']).to_ascii_lowercase())
+            .is_some_and(|word| matches!(word.as_str(), "exists" | "exist" | "present"));
         if (first.contains('/') || first.contains('.'))
             && !first.contains(':')
-            && rest.split_whitespace().count() <= 2
+            && words.len() == 2
+            && exists_cue
         {
             return Some(TaskIntent::Check {
                 path: first.to_string(),
@@ -4957,6 +4962,7 @@ mod tests {
                 path: "src/lib.rs".to_string(),
             })
         );
+        assert_eq!(classify_task_intent("check src/lib.rs", None), None);
         assert_eq!(
             classify_task_intent("what rules have you learned?", None),
             Some(TaskIntent::RecallRules)

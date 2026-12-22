@@ -84,3 +84,33 @@
 - `[x]` **V22.5 — Unified doc grep for markdown/txt/json/html.**
   Extend grep sections/purpose/grouping to markdown headings (existing), plain-text paragraphs, HTML `<h1..h6>` headings, and JSON top-level keys (with value preview), reusing the same `section` JSON shape, grouped headers, purpose lines, and next-read hints as code grep.
   Falsifier: grep on `.md`, `.txt`, `.json`, `.html` fixtures emits grouped section headers with `purpose:` and next reads; markdown behavior stays backward compatible.
+
+## V23 — MCP & OpenAI-service user testing
+
+- `[x]` **V23.1 — MCP `optimize` and `check <file>` routes restored.**
+  Removed `optimize ` from `looks_like_coding_task` so `optimize` reaches the
+  code rewrite path instead of codegen refusal; `TaskIntent::Check` now requires
+  an `exists`/`present` cue, so bare `check <file>` and `review mode=check`
+  return the check report. Covered by `v23_mcp_fixes_escape_preview_and_structured_root`,
+  `v23_service_chat_reads_grep_and_optimize_share_core`, existing audit tests.
+
+- `[x]` **V23.2 — Write path containment and shell/structured previews.**
+  `change` now rejects single-edit, create, and multi-edit targets (including
+  symlinks) escaping the workspace root. Shell previews include the unified
+  diff; structured JSON/YAML writes anchor `.rheo` backups/receipts at the
+  workspace git root, not the file's subdirectory.
+
+- `[x]` **V23.3 — Service chat shares read/grep/optimize core.**
+  `read src/lib.rs` (plain or JSON) returns the shared read report instead of
+  HTTP 400; `grep cache docs`, `search cache docs`, `search for cache`, and
+  `find cache in docs/guide.md` parse while natural prompts still fall through.
+  Grep text now renders `context_lines`; `read .` skips build/VCS noise; focused
+  reads omit no-op contract refusals and test-function coverage hints.
+
+- `[x]` **V23.4 — Grep purpose reuses explain/summarize intent.**
+  `symbol_purpose` consumes `code_reader::explain` (the same body sentence the
+  summarize path projects): natural prose returns are kept, simple call-only
+  returns become intent phrases from name + body (e.g. `outdoor_sky` →
+  `produces outdoor sky`), and long/complex bodies fall back to name/effect
+  purpose instead of echoing the signature summary. Covered by
+  `v23_purpose_reuses_explain_intent_not_signature_echo`.

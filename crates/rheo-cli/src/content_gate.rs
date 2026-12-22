@@ -476,7 +476,18 @@ fn structured_content(
     }
     let (root, relative) = match movement_gate_locations(file) {
         Some(locations) => locations?,
-        None => crate::plan::resolve_file(file).map_err(|error| format!("path: {error}"))?,
+        None => {
+            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let fallback = existing_dir(parent);
+            let root = match git_toplevel(&fallback) {
+                Ok(root) => root,
+                Err(_) => fallback
+                    .canonicalize()
+                    .map_err(|error| format!("root: {}: {error}", fallback.display()))?,
+            };
+            let relative = relative_path(&root, file)?;
+            (root, relative)
+        }
     };
     let mut suite_cancelled = false;
     let mut suite_warning = None;
@@ -707,6 +718,7 @@ fn syntax_only_content(
         ..
     } = gate;
     if !write {
+        let diff = rheo_host::docdrift::unified_diff(Path::new(file), before, content);
         if as_json {
             crate::json_out::print(
                 json!({
@@ -717,6 +729,12 @@ fn syntax_only_content(
                     "kind": kind,
                     "syntax": "ok",
                     "red": "none (syntax-only; no suite)",
+                    "diff": diff,
+                    "diff_summary": rheo_host::write_report::diff_summary_between(
+                        &[file.to_string()],
+                        before,
+                        content,
+                    ),
                 }),
                 Path::new(file),
             )?;
@@ -727,6 +745,7 @@ fn syntax_only_content(
             println!("syntax: ok");
             println!("red: none (syntax-only; no suite)");
             println!("status: preview (not applied)");
+            print!("{diff}");
         }
         return Ok(ExitCode::SUCCESS);
     }

@@ -236,6 +236,12 @@ impl Operation {
                 return prepare_multi_edit(args);
             }
             let path = args.path.clone().unwrap_or_default();
+            if !args.is_patch && !path.is_empty() {
+                let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
+                let root = canonical_workspace_root(&cwd, args.root.as_deref())?;
+                let target = resolve_edit_target(&root, &path);
+                ensure_edit_target_in_root(&root, &target, &path)?;
+            }
             if args.create && !args.is_patch && !path.is_empty() && Path::new(&path).exists() {
                 return Err(format!(
                     "create refused: {path} already exists; omit create or edit it"
@@ -1121,7 +1127,11 @@ fn parse_edit(arguments: &Value) -> Result<EditArgs, String> {
             return Err("`base` applies to a patch; omit it for a whole-file write".to_string());
         }
         if path.is_none() {
-            return Err("`path` is required for a whole-file write".to_string());
+            return Err(if create {
+                "`path` is required for a whole-file write; `create: true` needs the target path (or use `edits:[{path, content, create: true}]` for multiple files)".to_string()
+            } else {
+                "`path` is required for a whole-file write".to_string()
+            });
         }
     }
     Ok(EditArgs {
@@ -2180,6 +2190,10 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
             edit_errors.push(format!("{label}: {} is a directory", edit.path));
             continue;
         }
+        if let Err(reason) = ensure_edit_target_in_root(&git_root, &absolute, &edit.path) {
+            edit_errors.push(format!("{label}: {reason}"));
+            continue;
+        }
         let relative = match relative_edit_path(&git_root, &absolute) {
             Ok(relative) => relative,
             Err(reason) => {
@@ -2398,6 +2412,51 @@ fn resolve_edit_target(base: &Path, raw: &str) -> PathBuf {
         base.join(path)
     };
     lexical_normalize(&joined)
+}
+
+fn canonical_workspace_root(cwd: &Path, root: Option<&str>) -> Result<PathBuf, String> {
+    let base = match root {
+        Some(raw) if Path::new(raw).is_absolute() => PathBuf::from(raw),
+        _ => cwd.to_path_buf(),
+    };
+    let workspace = crate::worktree::git_toplevel(&base).unwrap_or(base);
+    workspace
+        .canonicalize()
+        .map_err(|error| format!("edit: root {}: {error}", workspace.display()))
+}
+
+fn ensure_edit_target_in_root(root: &Path, target: &Path, label: &str) -> Result<(), String> {
+    let escape = || {
+        format!(
+            "path_escape: `{label}` escapes workspace root {}",
+            root.display()
+        )
+    };
+    if target == root {
+        return Err("edit path names the root directory".to_string());
+    }
+    let mut probe = target.to_path_buf();
+    while !probe.exists() {
+        if !probe.pop() {
+            break;
+        }
+    }
+    let canonical = if probe.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else {
+        probe
+            .canonicalize()
+            .map_err(|error| format!("edit: {label}: {error}"))?
+    };
+    if !canonical.starts_with(root) {
+        return Err(escape());
+    }
+    if let Ok(existing) = target.canonicalize()
+        && !existing.starts_with(root)
+    {
+        return Err(escape());
+    }
+    Ok(())
 }
 
 pub(crate) fn lexical_normalize(path: &Path) -> PathBuf {
