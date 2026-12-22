@@ -236,7 +236,10 @@ impl Operation {
                 return prepare_multi_edit(args);
             }
             let path = args.path.clone().unwrap_or_default();
-            if !args.is_patch && !path.is_empty() {
+            if !args.is_patch
+                && !path.is_empty()
+                && !(args.root.is_none() && Path::new(&path).is_absolute())
+            {
                 let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
                 let root = canonical_workspace_root(&cwd, args.root.as_deref())?;
                 let target = resolve_edit_target(&root, &path);
@@ -3639,6 +3642,7 @@ mod tests {
                 "read",
                 "grep",
                 "ask",
+                "agent_task",
                 "review",
                 "change",
                 "write",

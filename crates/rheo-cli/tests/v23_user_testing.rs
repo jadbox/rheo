@@ -2,9 +2,11 @@
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn git_crate(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rheo-v23-{name}-{}", std::process::id()));
@@ -246,5 +248,186 @@ fn v23_mcp_fixes_escape_preview_and_structured_root() {
         "{ask_read_text}"
     );
     let _ = std::fs::remove_file(&outside);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("free port")
+        .local_addr()
+        .expect("addr")
+        .port()
+}
+
+fn http(bind: &str, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
+    let mut stream = TcpStream::connect(bind).expect("connect");
+    let payload = body.unwrap_or("");
+    let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {bind}\r\nConnection: close\r\n");
+    if body.is_some() {
+        request.push_str("Content-Type: application/json\r\n");
+        request.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+    }
+    request.push_str("\r\n");
+    request.push_str(payload);
+    stream.write_all(request.as_bytes()).expect("write");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("read");
+    let status = response
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(0);
+    let body = response
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_string())
+        .unwrap_or_default();
+    (status, body)
+}
+
+struct ServiceGuard {
+    bind: String,
+    state: PathBuf,
+}
+
+impl Drop for ServiceGuard {
+    fn drop(&mut self) {
+        let _ = Command::new(env!("CARGO_BIN_EXE_rheo"))
+            .args(["serve", "stop", "--bind", &self.bind, "--state-dir"])
+            .arg(&self.state)
+            .output();
+        let _ = std::fs::remove_dir_all(&self.state);
+    }
+}
+
+#[test]
+fn v24_service_mcp_executes_shared_operations_in_process() {
+    let dir = git_crate("service-mcp");
+    let bind = format!("127.0.0.1:{}", free_port());
+    let state = std::env::temp_dir().join(format!("rheo-v24-service-state-{}", std::process::id()));
+    let log = state.join("serve.log");
+    std::fs::create_dir_all(&state).expect("state");
+    let started = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .env("RHEO_LIBRARY_DIR", state.join("library"))
+        .args(["serve", "start", "--bind", &bind, "--root"])
+        .arg(&dir)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("--log")
+        .arg(&log)
+        .args(["--no-library"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("serve start");
+    assert!(
+        started.status.success(),
+        "serve start: {}{}",
+        String::from_utf8_lossy(&started.stdout),
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let _guard = ServiceGuard {
+        bind: bind.clone(),
+        state: state.clone(),
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut healthy = false;
+    while Instant::now() < deadline {
+        if let Ok(mut stream) = TcpStream::connect(&bind) {
+            let request =
+                format!("GET /health HTTP/1.1\r\nHost: {bind}\r\nConnection: close\r\n\r\n");
+            if stream.write_all(request.as_bytes()).is_ok() {
+                let mut response = String::new();
+                if stream.read_to_string(&mut response).is_ok()
+                    && response.starts_with("HTTP/1.1 200")
+                {
+                    healthy = true;
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(healthy, "service did not become healthy at {bind}");
+
+    let mcp = |method: &str, params: Value| -> Value {
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        let (status, body) = http(&bind, "POST", "/mcp", Some(&payload.to_string()));
+        assert_eq!(status, 200, "{body}");
+        let reply: Value = serde_json::from_str(&body).expect("jsonrpc");
+        assert!(reply.get("error").is_none(), "{reply}");
+        reply["result"].clone()
+    };
+    let call = |name: &str, arguments: Value| -> Value {
+        let result = mcp("tools/call", json!({"name": name, "arguments": arguments}));
+        assert_eq!(result["isError"], false, "{name}: {result}");
+        result
+    };
+
+    let list = mcp("tools/list", json!({}));
+    let names: Vec<&str> = list["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for expected in [
+        "rheo_read",
+        "rheo_grep",
+        "rheo_ask",
+        "rheo_review",
+        "rheo_change",
+        "rheo_optimize",
+        "rheo_gate",
+        "rheo_undo",
+        "rheo_query",
+        "rheo_help",
+        "rheo-help",
+    ] {
+        assert!(names.contains(&expected), "missing {expected}: {names:?}");
+    }
+    assert_eq!(names.iter().filter(|name| **name == "rheo_read").count(), 1);
+
+    let read = call(
+        "rheo_read",
+        json!({"path": "src/lib.rs", "function": "total"}),
+    );
+    assert!(
+        read["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("pub fn total")),
+        "{read}"
+    );
+    let ask = call("rheo_ask", json!({"question": "search cache"}));
+    assert!(
+        ask["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("purpose:")),
+        "{ask}"
+    );
+    let review = call(
+        "rheo_review",
+        json!({"path": "src/lib.rs", "mode": "check"}),
+    );
+    assert!(
+        review["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("exact")),
+        "{review}"
+    );
+    let change = call(
+        "rheo_change",
+        json!({
+            "path": "docs/guide.md",
+            "old_string": "bounded",
+            "new_string": "limited"
+        }),
+    );
+    assert_eq!(change["structuredContent"]["status"], "preview", "{change}");
+    assert!(
+        std::fs::read_to_string(dir.join("docs/guide.md"))
+            .unwrap()
+            .contains("bounded"),
+        "a preview must not write"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

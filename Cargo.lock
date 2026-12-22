@@ -717,6 +717,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "rheo-ops"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "personality-plugin",
+ "plugin-api",
+ "plugin-bash",
+ "plugin-calc",
+ "plugin-formalities",
+ "plugin-linalg",
+ "plugin-lp",
+ "plugin-lsp",
+ "rheo-build",
+ "rheo-census",
+ "rheo-code",
+ "rheo-effect",
+ "rheo-go",
+ "rheo-host",
+ "rheo-library",
+ "rheo-probability",
+ "rheo-py",
+ "rheo-read",
+ "rheo-reason",
+ "rheo-repair",
+ "rheo-rust",
+ "rheo-simplify",
+ "rheo-tool",
+ "rheo-ts",
+ "rheo-wgsl",
+ "serde_json",
+ "serde_yml",
+ "world-plugin",
+]
+
+[[package]]
 name = "rheo-probability"
 version = "0.1.0"
 dependencies = [
@@ -825,6 +860,7 @@ dependencies = [
  "rheo-effect",
  "rheo-host",
  "rheo-library",
+ "rheo-ops",
  "rheo-probability",
  "rheo-read",
  "rheo-reason",

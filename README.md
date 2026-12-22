@@ -1195,11 +1195,12 @@ the returned descriptions), `inspect_video` assesses one short clip;
 working diff/patch or applied `plan`, and verifies a persisted `receipt` or
 plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
 aliases resolve to the same operations; `RHEO_BIN` remains the explicit
-diagnostic override. The service `/mcp` endpoint exposes its own native
-`rheo-help`, `rheo_read`/`rheo_grep`, and `rheo_connect` surface. Calls
-execute in-process through one typed dispatcher and return
-`structuredContent` beside text. A refusal returns `isError: true` and the
-named reason.
+diagnostic override. The service `/mcp` endpoint projects the same registry
+as `rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
+`rheo_optimize`, `rheo_gate`, `rheo_undo`, and `rheo-help`, plus legacy native
+tools (`rheo_query`, `rheo_check`, `rheo_connect`, ...). Calls execute
+in-process through the same typed dispatcher and return `structuredContent`
+beside text. A refusal returns `isError: true` and the named reason.
 
 #### MCP write operation (`change` / `write`)
 
@@ -1277,9 +1278,10 @@ advertised.
   top level or copy the text `body`. Previews return the plan shape without
   writing and report planned oracle/red; writes add the receipt summary and
   backup/restore paths. `root` scopes relative paths; calls run in-process.
-- **OpenAI service**: chat exposes the same gate through the native
-  `rheo_write` tool (`path`+`content` or patch, `write: true` to apply; default
-  preview) and `/mcp tools/call`; the result carries the full JSON report.
+- **OpenAI service**: chat exposes the same gate through the shared
+  `rheo_change` tool (`path`+`content` or patch, `write: true` to apply;
+  default preview) and `/mcp tools/call`; the result carries the full JSON
+  report.
   Harness-declared `write`/`edit` tools are honored only for explicit tool
   calls, never as a silent second write after a service-side write.
 

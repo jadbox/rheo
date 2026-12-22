@@ -45,7 +45,7 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
 }
 
 #[derive(Default)]
-struct SessionCache {
+pub struct SessionCache {
     views: BTreeMap<PathBuf, WorkspaceView>,
     conversations: BTreeMap<String, ConversationState>,
     recent_acts: BTreeMap<String, Vec<String>>,
@@ -1800,7 +1800,7 @@ fn read_only_ask_refusal(canonical: &str, reason: &str, root: Option<&str>) -> V
     })
 }
 
-fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
+pub(crate) fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let name = params
         .get("name")
         .and_then(Value::as_str)

@@ -11,7 +11,6 @@
 //! resources; the one document reader remains `rheo-read`.
 
 use rheo_host::conversation::{ConversationState, FollowupResolution, TurnObservation, TurnScope};
-use rheo_host::insight::{GrepOptions, ReadOptions};
 use rheo_host::paths::{default_state_dir, find_lexicons};
 use rheo_host::soft::{
     SoftAssertion, SoftFact, SoftSeed, apply as apply_soft, extract_all as extract_soft_all,
@@ -1009,6 +1008,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         reader_lock: Mutex::new(()),
         last_documents: Mutex::new(last_documents),
         mcp: Mutex::new(mcp),
+        tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
         counter: AtomicU64::new(1),
     });
     // Warm the verified model snapshot off the accept path: the first chat
@@ -1427,6 +1427,7 @@ struct Server {
     /// Operator-configured MCP servers. Discovery is startup-only; a call is
     /// executed server-side and projected `External`.
     mcp: Mutex<Registry>,
+    tool_sessions: Mutex<rheo_ops::kernel::ToolSessions>,
     counter: AtomicU64,
 }
 
@@ -5768,30 +5769,30 @@ impl Server {
         }
     }
 
-    /// The `/mcp` tools/list: the native engine tools plus every discovered
+    /// The `/mcp` tools/list: the shared operation registry projected onto
+    /// service names, the legacy native engine tools, and every discovered
     /// `server__tool` row. A resource method is never a tool.
     fn mcp_tool_definitions(&self) -> Value {
-        let mut tools = tool_definitions();
-        let Ok(registry) = self.mcp.lock() else {
-            return tools;
-        };
-        let Some(array) = tools.as_array_mut() else {
-            return tools;
-        };
-        for spec in registry.catalog().specs() {
-            if spec.origin != rheo_tool::Origin::Mcp
-                || spec.name == rheo_tool::RESOURCES_LIST
-                || spec.name.starts_with("resources/")
-            {
-                continue;
-            }
-            array.push(json!({
-                "name": spec.name,
-                "description": spec.description,
-                "inputSchema": spec.schema.clone(),
-            }));
+        let mut tools = rheo_ops::kernel::service_tool_definitions();
+        if let Some(legacy) = tool_definitions().as_array() {
+            tools.extend(legacy.iter().cloned());
         }
-        tools
+        if let Ok(registry) = self.mcp.lock() {
+            for spec in registry.catalog().specs() {
+                if spec.origin != rheo_tool::Origin::Mcp
+                    || spec.name == rheo_tool::RESOURCES_LIST
+                    || spec.name.starts_with("resources/")
+                {
+                    continue;
+                }
+                tools.push(json!({
+                    "name": spec.name,
+                    "description": spec.description,
+                    "inputSchema": spec.schema.clone(),
+                }));
+            }
+        }
+        Value::Array(tools)
     }
 
     /// The server and tool a namespaced MCP name resolves to, if it is one.
@@ -5844,28 +5845,50 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        if tool_base(name) == TOOL_RHEO_HELP {
-            let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
-            let text = if full {
-                rheo_host::readme_text()
-            } else {
-                rheo_host::mcp_guide()
-            };
-            return Ok(json!({
-                "content": [{"type": "text", "text": text.clone()}],
-                "structuredContent": {
-                    "status": "ok",
-                    "operation": TOOL_RHEO_HELP,
-                    "chars": text.len(),
-                    "is_error": false,
-                    "full": full,
-                    "text": text
-                },
-                "isError": false
-            }));
-        }
         if let Some((server, tool)) = self.mcp_lookup(name) {
             return self.call_mcp_tool(name, &server, &tool, &args);
+        }
+        let legacy_only = matches!(
+            tool_base(name),
+            TOOL_QUERY
+                | TOOL_CHECK
+                | TOOL_CONTRACT
+                | TOOL_ADD_FN
+                | TOOL_MODIFY_FN
+                | TOOL_READ
+                | TOOL_BUILD
+                | TOOL_HELP
+                | TOOL_PLAN
+                | TOOL_JOIN
+                | TOOL_CONNECT
+                | TOOL_LIST
+        );
+        if !legacy_only {
+            let shared_name = if rheo_ops::kernel::canonical_name(name).is_some() {
+                Some(name.to_string())
+            } else {
+                match tool_base(name) {
+                    TOOL_WRITE | TOOL_FILE_READ | TOOL_GREP | TOOL_RHEO_HELP => {
+                        Some(tool_base(name).to_string())
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(shared_name) = shared_name {
+                let mut arguments = args.clone();
+                if let Some(object) = arguments.as_object_mut() {
+                    object
+                        .entry("root".to_string())
+                        .or_insert_with(|| json!(self.host.root().display().to_string()));
+                }
+                let params = json!({"name": shared_name, "arguments": arguments});
+                let mut sessions = self
+                    .tool_sessions
+                    .lock()
+                    .map_err(|_| (-32603, "tool session cache lock poisoned".to_string()))?;
+                return rheo_ops::kernel::call_tool(&params, &mut sessions)
+                    .map_err(|error| (-32602, error));
+            }
         }
         let result = match tool_base(name) {
             TOOL_QUERY => {
@@ -5973,7 +5996,6 @@ impl Server {
                 let prompt = format!("update function {name} in {relative} to {mechanism}");
                 self.run_cli_ask(&prompt, apply)
             }
-            TOOL_WRITE => self.write_tool(&args),
             TOOL_PLAN => {
                 let prompt = args
                     .get("prompt")
@@ -6108,150 +6130,6 @@ impl Server {
                 .map_err(|error| (-32602, error))?;
                 serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
             }
-            TOOL_FILE_READ => {
-                let meta_only = args
-                    .get("meta_only")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if let Some(reads_val) = args.get("reads").filter(|v| !v.is_null()) {
-                    let items: Vec<rheo_host::insight::ReadBatchItem> =
-                        serde_json::from_value(reads_val.clone())
-                            .map_err(|error| (-32602, format!("invalid `reads`: {error}")))?;
-                    rheo_host::insight::read_batch_report(self.host.root(), &items)
-                        .map_err(|error| (-32602, error))
-                } else if let Some(sections_val) = args.get("sections").filter(|v| !v.is_null()) {
-                    let path = args
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| (-32602, "path is required with `sections`".to_string()))?;
-                    let arr = sections_val.as_array().ok_or_else(|| {
-                        (
-                            -32602,
-                            "`sections` must be an array of slice objects".to_string(),
-                        )
-                    })?;
-                    let mut items = Vec::with_capacity(arr.len());
-                    for row in arr {
-                        items.push(rheo_host::insight::ReadBatchItem {
-                            path: path.to_string(),
-                            start_line: row
-                                .get("start_line")
-                                .and_then(Value::as_u64)
-                                .map(|v| v as usize),
-                            end_line: row
-                                .get("end_line")
-                                .and_then(Value::as_u64)
-                                .map(|v| v as usize),
-                            function: row
-                                .get("function")
-                                .and_then(Value::as_str)
-                                .map(str::to_string),
-                            meta_only: row
-                                .get("meta_only")
-                                .and_then(Value::as_bool)
-                                .unwrap_or(meta_only),
-                        });
-                    }
-                    rheo_host::insight::read_batch_report(self.host.root(), &items)
-                        .map_err(|error| (-32602, error))
-                } else {
-                    let path = args
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| (-32602, "path (or reads) is required".to_string()))?;
-                    let options = ReadOptions {
-                        start_line: args
-                            .get("start_line")
-                            .and_then(Value::as_u64)
-                            .map(|value| value as usize),
-                        end_line: args
-                            .get("end_line")
-                            .and_then(Value::as_u64)
-                            .map(|value| value as usize),
-                        function: args
-                            .get("function")
-                            .and_then(Value::as_str)
-                            .map(str::to_string),
-                        meta_only,
-                    };
-                    rheo_host::insight::read_report(self.host.root(), path, &options)
-                        .map_err(|error| (-32602, error))
-                }
-            }
-            TOOL_GREP => {
-                let default_path = args.get("path").and_then(Value::as_str).map(str::to_string);
-                let default_regex = args.get("regex").and_then(Value::as_bool).unwrap_or(false);
-                let default_ic = args
-                    .get("ignore_case")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let default_limit = args
-                    .get("limit")
-                    .and_then(Value::as_u64)
-                    .map(|v| v as usize)
-                    .unwrap_or(50)
-                    .clamp(1, 200);
-                let default_max_total = args
-                    .get("max_total_matches")
-                    .and_then(Value::as_u64)
-                    .map(|v| v as usize)
-                    .unwrap_or(rheo_host::insight::DEFAULT_MAX_TOTAL_MATCHES)
-                    .clamp(1, 300);
-                let default_ctx = args
-                    .get("context_lines")
-                    .and_then(Value::as_u64)
-                    .map(|v| v as usize)
-                    .unwrap_or(0)
-                    .min(3);
-                if let Some(greps_val) = args.get("greps").filter(|v| !v.is_null()) {
-                    let items: Vec<rheo_host::insight::GrepBatchItem> =
-                        serde_json::from_value(greps_val.clone())
-                            .map_err(|error| (-32602, format!("invalid `greps`: {error}")))?;
-                    rheo_host::insight::grep_batch_report(self.host.root(), &items)
-                        .map_err(|error| (-32602, error))
-                } else if let Some(patterns_val) = args.get("patterns").filter(|v| !v.is_null()) {
-                    let arr = patterns_val.as_array().ok_or_else(|| {
-                        (-32602, "`patterns` must be an array of strings".to_string())
-                    })?;
-                    let mut items = Vec::with_capacity(arr.len());
-                    for row in arr {
-                        let pat = row.as_str().filter(|s| !s.is_empty()).ok_or_else(|| {
-                            (
-                                -32602,
-                                "`patterns` entries must be non-empty strings".to_string(),
-                            )
-                        })?;
-                        items.push(rheo_host::insight::GrepBatchItem {
-                            pattern: pat.to_string(),
-                            path: default_path.clone(),
-                            regex: default_regex,
-                            ignore_case: default_ic,
-                            limit: default_limit,
-                            max_total_matches: default_max_total,
-                            context_lines: default_ctx,
-                        });
-                    }
-                    rheo_host::insight::grep_batch_report(self.host.root(), &items)
-                        .map_err(|error| (-32602, error))
-                } else {
-                    let pattern = args.get("pattern").and_then(Value::as_str).ok_or_else(|| {
-                        (
-                            -32602,
-                            "pattern (or patterns/greps) is required".to_string(),
-                        )
-                    })?;
-                    let options = GrepOptions {
-                        path: default_path,
-                        regex: default_regex,
-                        ignore_case: default_ic,
-                        limit: default_limit,
-                        max_total_matches: default_max_total,
-                        context_lines: default_ctx,
-                    };
-                    rheo_host::insight::grep_report(self.host.root(), pattern, &options)
-                        .map_err(|error| (-32602, error))
-                }
-            }
             TOOL_LIST => self.list_resources(),
             TOOL_READ => {
                 if let Some(uri) = args.get("uri").and_then(Value::as_str) {
@@ -6269,35 +6147,6 @@ impl Server {
             _ => return Err((-32602, format!("tool_undeclared: `{name}` is not declared"))),
         };
         match result {
-            Ok(value) if tool_base(name) == TOOL_WRITE => Ok(json!({
-                "content": [{"type":"text","text": rheo_host::write_report::render_value_text(&value)}],
-                "structuredContent": value,
-                "isError": false,
-            })),
-            Ok(value) if tool_base(name) == TOOL_FILE_READ => {
-                let text = if value.get("batch").and_then(Value::as_bool) == Some(true) {
-                    rheo_host::insight::render_read_batch(&value)
-                } else {
-                    rheo_host::insight::render_read(&value)
-                };
-                Ok(json!({
-                    "content": [{"type":"text","text": text}],
-                    "structuredContent": value,
-                    "isError": false,
-                }))
-            }
-            Ok(value) if tool_base(name) == TOOL_GREP => {
-                let text = if value.get("batch").and_then(Value::as_bool) == Some(true) {
-                    rheo_host::insight::render_grep_batch(&value)
-                } else {
-                    rheo_host::insight::render_grep(&value)
-                };
-                Ok(json!({
-                    "content": [{"type":"text","text": text}],
-                    "structuredContent": value,
-                    "isError": false,
-                }))
-            }
             Ok(value) => Ok(json!({
                 "content": [{"type":"text","text": serde_json::to_string(&value).unwrap_or_default()}],
                 "isError": false,
@@ -6878,58 +6727,6 @@ fn tool_definitions() -> Value {
             }
         },
         {
-            "name": TOOL_WRITE,
-            "description": "Write a whole file or unified patch through the shared write gate. Preview by default; write=true applies through ChangePlan with backup, undo, checks, oracle evidence, warnings, and hash-guarded next actions. Code edits default red_before optional (green suite + weak-oracle warning); set required to demand a covering red test. Args: path+content (whole file) or content patch, optional goal, intent, suite, red_before, write, suggest.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type":"string", "description":"workspace-relative file for a whole-file write; omit for a patch"},
-                    "content": {"type":"string", "description":"whole file content or unified patch"},
-                    "goal": {"type":"string", "description":"optional checked claim"},
-                    "intent": {"type":"string", "description":"short write intent"},
-                    "write": {"type":"boolean", "description":"false (default): preview; true: apply through the gate"},
-                    "suite": {"type":"string", "description":"optional verification command; 60s timeout"},
-                    "red_before": {"type":"string", "enum":["optional","required"], "description":"code edits: optional (default) writes on a green suite with a weak-oracle warning; required refuses until a covering test fails on the old production"},
-                    "suggest": {"type":"boolean", "description":"append follow-up hints after write (default true)"}
-                },
-                "required": ["content"]
-            }
-        },
-        {
-            "name": TOOL_FILE_READ,
-            "description": "Read a workspace file or directory with structural insight: code outline, function contracts/coverage, document headings, hashes, and next calls. Supports start_line/end_line or function.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "start_line": {"type": "integer", "minimum": 1},
-                    "end_line": {"type": "integer", "minimum": 1},
-                    "function": {"type": "string"},
-                    "meta_only": {"type": "boolean", "default": false},
-                    "sections": {"type": "array", "items": {"type": "object"}},
-                    "reads": {"type": "array", "items": {"type": "object"}}
-                }
-            }
-        },
-        {
-            "name": TOOL_GREP,
-            "description": "Search workspace files and group matches by enclosing function or Markdown section, with per-file insight and next read/review calls. Supports `patterns`, `greps`, and `max_total_matches` (default 32).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "pattern": {"type": "string"},
-                    "patterns": {"type": "array", "items": {"type": "string"}},
-                    "greps": {"type": "array", "items": {"type": "object"}},
-                    "path": {"type": "string"},
-                    "regex": {"type": "boolean"},
-                    "ignore_case": {"type": "boolean"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 200},
-                    "max_total_matches": {"type": "integer", "minimum": 1, "maximum": 300, "default": 32},
-                    "context_lines": {"type": "integer", "minimum": 0, "maximum": 3}
-                }
-            }
-        },
-        {
             "name": TOOL_READ,
             "description": "Read a workspace resource by rheo:/// URI or relative path.",
             "inputSchema": {
@@ -6960,11 +6757,6 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["command"]
             }
-        },
-        {
-            "name": TOOL_RHEO_HELP,
-            "description": "Return the build git hash and a compact MCP operating guide; pass full:true for README.md. Read-only.",
-            "inputSchema": {"type": "object", "properties": {"full": {"type": "boolean", "description": "Return the full README instead of the compact guide. Default false.", "default": false}}}
         },
         {
             "name": TOOL_PLAN,
@@ -10294,19 +10086,93 @@ mod tests {
                 TOOL_CONTRACT,
                 TOOL_ADD_FN,
                 TOOL_MODIFY_FN,
-                TOOL_WRITE,
-                TOOL_FILE_READ,
-                TOOL_GREP,
                 TOOL_READ,
                 TOOL_BUILD,
                 TOOL_HELP,
-                TOOL_RHEO_HELP,
                 TOOL_PLAN,
                 TOOL_JOIN,
                 TOOL_CONNECT,
                 TOOL_LIST
             ]
         );
+    }
+
+    #[test]
+    fn mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools() {
+        let dir = rheo_host::test_support::temp_crate("serve-mcp-catalog", &[]);
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: false,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
+            counter: AtomicU64::new(1),
+        };
+        let definitions = service.mcp_tool_definitions();
+        let tools = definitions.as_array().expect("tools");
+        let mut names = std::collections::BTreeSet::new();
+        for tool in tools {
+            let name = tool["name"].as_str().expect("name");
+            assert!(names.insert(name.to_string()), "duplicate {name}");
+        }
+        for spec in rheo_ops::kernel::tool_definitions() {
+            let canonical = spec["name"].as_str().expect("canonical name");
+            let served_name = rheo_ops::kernel::service_tool_name(canonical);
+            let served = tools
+                .iter()
+                .find(|tool| tool["name"] == served_name)
+                .unwrap_or_else(|| panic!("missing {served_name}: {definitions}"));
+            assert_eq!(served["inputSchema"], spec["inputSchema"], "{served_name}");
+            assert_eq!(served["description"], spec["description"], "{served_name}");
+        }
+        for legacy in [
+            TOOL_QUERY,
+            TOOL_CHECK,
+            TOOL_CONTRACT,
+            TOOL_ADD_FN,
+            TOOL_MODIFY_FN,
+            TOOL_READ,
+            TOOL_BUILD,
+            TOOL_HELP,
+            TOOL_PLAN,
+            TOOL_JOIN,
+            TOOL_CONNECT,
+            TOOL_LIST,
+        ] {
+            assert!(
+                names.contains(legacy),
+                "missing legacy {legacy}: {definitions}"
+            );
+        }
+        for shared in [
+            "rheo_read",
+            "rheo_grep",
+            "rheo_ask",
+            "rheo_review",
+            "rheo_change",
+            "rheo_optimize",
+            "rheo_generate_code",
+            "rheo_gate",
+            "rheo_undo",
+            "rheo_inspect_image",
+            "rheo_inspect_video",
+            "rheo-help",
+        ] {
+            assert!(
+                names.contains(shared),
+                "missing shared {shared}: {definitions}"
+            );
+        }
+        assert_eq!(names.iter().filter(|name| *name == "rheo_read").count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -10345,6 +10211,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let go = service
@@ -10399,6 +10266,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -10527,6 +10395,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let result = service
@@ -10563,6 +10432,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let call = |forms: Value| -> Value {
@@ -10625,6 +10495,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let chat = |prompt: &str| -> String {
@@ -10699,6 +10570,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -10757,6 +10629,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -10803,6 +10676,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let req = Request {
@@ -10842,6 +10716,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let chat = |session: &str, prompt: &str| {
@@ -10904,6 +10779,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         assert_eq!(service.reader_cache(), dir.join("cache/reader"));
@@ -10926,6 +10802,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -11021,6 +10898,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -11079,6 +10957,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let chat = |prompt: &str| -> String {
@@ -11132,6 +11011,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -11190,6 +11070,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let body = json!({
@@ -11245,6 +11126,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let call_chat = |payload: &Value| -> Value {
@@ -11423,6 +11305,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -11466,6 +11349,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let text = "In *Wholeness and the Implicate Order*, David Bohm develops a distinction between **explicate order**, in which things appear as separately located forms, and **implicate order**, in which their relationships are enfolded within a wider organization.";
@@ -11508,6 +11392,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([{"role": "user", "content": "@docs/philosophy.md How does the implicate order differ from the explicate order?"}]);
@@ -11544,6 +11429,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let document = Document {
@@ -11596,6 +11482,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         if reader_binary().is_none() {
@@ -11649,6 +11536,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         if reader_binary().is_none() {
@@ -11701,6 +11589,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         if reader_binary().is_none() {
@@ -11767,6 +11656,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         if rheo_binary().is_none() {
@@ -11830,6 +11720,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         if reader_binary().is_none() {
@@ -11882,6 +11773,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let messages = json!([
@@ -11982,6 +11874,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let reader = Path::new("/bin/true");
@@ -12163,6 +12056,7 @@ mod tests {
                 mime: "text/markdown",
             }]),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let request = Request {
@@ -12221,6 +12115,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let chat = |messages: Value| -> String {
@@ -12278,6 +12173,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let body = format!(
@@ -12337,6 +12233,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let error = service
@@ -12380,6 +12277,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let answer = service
@@ -12573,6 +12471,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
 
@@ -12668,6 +12567,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let model_dir = rheo_host::privacy::model_dir_for(Some(&dir));
@@ -12736,6 +12636,7 @@ mod tests {
             reader_lock: Mutex::new(()),
             last_documents: Mutex::new(Vec::new()),
             mcp: Mutex::new(Registry::new()),
+            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
         let ask = |prompt: &str, json_mode: bool| {

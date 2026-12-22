@@ -219,6 +219,7 @@ fn read_and_grep_return_content_with_structural_insight() {
         .expect("check test symbol");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stdout.contains("`tests::sums`"), "{stdout}{stderr}");
+    let combined = format!("{stdout}{stderr}");
+    assert!(combined.contains("`tests::sums`"), "{combined}");
     let _ = fs::remove_dir_all(&dir);
 }

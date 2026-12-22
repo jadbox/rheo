@@ -133,12 +133,22 @@
   `plan_selects_components_by_effect_signature` now expects `5 derived, 4 template`,
   matching `inquiry.rs` and the `tick_loop` template already in the plan.
 
-- `[ ]` **V24.4 — Service `/mcp` catalog parity.**
-  `/mcp` still exposes the older native subset (`rheo_read`, `rheo_grep`,
-  `rheo_write`, ...), not the full stdio MCP catalog (`ask`, `review`,
-  `change`, `optimize`, `gate`, `undo`, ...). Requires one host-owned tool
-  dispatcher rather than a second hand-written surface.
-  Falsifier: the same tool call produces identical payloads through stdio MCP
-  and service `/mcp`, or names the adapter difference.
+- `[x]` **V24.4 — Service `/mcp` unified onto the shared typed operation kernel.**
+  Added `rheo-ops` (`crates/rheo-cli/src/lib.rs`, `kernel.rs`, `common.rs`)
+  so `rheo-cli`, stdio MCP, and `rheo-serve` share one typed `Operation`
+  registry and in-process executor. `/mcp` projects it onto service names
+  (`rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
+  `rheo_optimize`, `rheo_gate`, `rheo_undo`, `rheo-help`, ...), injects `root`,
+  and keeps legacy-only native tools (`rheo_query`, `rheo_check`, ...).
+  Deleted the duplicate service `rheo_read`/`rheo_grep`/`rheo_write`/`rheo-help`
+  handlers and definitions. Evidence:
+  `mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools` (serve)
+  and `v24_service_mcp_executes_shared_operations_in_process` (cli).
+  Falsifier: a shared call returns a different payload shape through stdio
+  MCP and `/mcp`, or `/mcp` advertises a duplicate shared tool name.
+
+- `[x]` **V24.5 — Stale `tool_command` error-stream assertion refreshed.**
+  `read_and_grep_return_content_with_structural_insight` checks stdout+stderr;
+  the `ask check` error is printed to stderr by the CLI top-level.
 
 Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/brainstorming/2026-12-22-foundation-polish.md).

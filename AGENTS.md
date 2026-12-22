@@ -261,6 +261,7 @@ and the limits of what to touch, then review the work against the active task.
 - `crates/rheo-ts`, `crates/rheo-py`, `crates/rheo-go` — adapters on hold.
 - `crates/rheo-host` — host/update surface and line laws.
 - `crates/rheo-cli` — `rheo` CLI composition root.
+- `crates/rheo-ops` — typed operation kernel and tool registry shared by CLI, MCP, and service.
 - `crates/rheo-serve` — OpenAI-compatible service.
 - `crates/rheo-effect` — the one envelope contract.
 - `crates/rheo-library` — global library index.

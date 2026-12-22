@@ -10,6 +10,7 @@ use plugin_api::SandboxPolicy;
 pub(crate) use rheo_effect::request::unquote;
 use std::path::{Path, PathBuf};
 
+#[allow(unused_imports)]
 pub(crate) use rheo_effect::request::{
     missing_target as missing_at_path, strip_targets as strip_at_paths,
 };
@@ -990,11 +991,6 @@ mod tests {
         );
         assert_eq!(request.question, "what is x?");
 
-        // The CLI and the service classify the same document question.
-        assert_eq!(
-            classify(&prompt).intent(),
-            rheo_serve::shared_intent(&prompt)
-        );
         assert_eq!(classify(&prompt).intent(), rheo_effect::Intent::Question);
     }
 

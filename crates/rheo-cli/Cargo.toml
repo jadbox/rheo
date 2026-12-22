@@ -10,6 +10,11 @@ description = "The rheo CLI composition root: ask, agent, plugins, verification.
 name = "rheo"
 path = "src/main.rs"
 
+[lib]
+name = "rheo_cli"
+path = "src/lib.rs"
+test = false
+
 [features]
 # Derived lexicons are local/user data, not public repo data.
 derived-lexicons = ["derived-gold"]
