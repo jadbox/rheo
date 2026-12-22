@@ -44,11 +44,15 @@ pub(crate) fn demo_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let dir = dir.ok_or("demo: <DIR> is required")?;
+    run_operation(&dir, as_json)
+}
+
+pub(crate) fn run_operation(dir: &str, as_json: bool) -> Result<ExitCode, String> {
     // The child runs with `current_dir(root)`; `--root` must be absolute or it
     // resolves against that dir a second time.
-    let absolute = std::fs::canonicalize(&dir)
+    let absolute = std::fs::canonicalize(dir)
         .map(|path| path.display().to_string())
-        .unwrap_or_else(|_| dir.clone());
+        .unwrap_or_else(|_| dir.to_string());
     let root = Path::new(&absolute);
     let manifest = root.join("demo.json");
     let text = std::fs::read_to_string(&manifest)

@@ -1484,6 +1484,49 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
     }
 }
 
+/// Typed entrypoint for the shared operation kernel.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_operation(
+    question: &str,
+    source: Option<&str>,
+    panels: Option<&str>,
+    region: Option<&str>,
+    roles: Option<&str>,
+    root: Option<&Path>,
+) -> Result<ExitCode, String> {
+    let mut args = match source {
+        Some(source) => vec![source.to_string(), question.to_string()],
+        None => vec![question.to_string()],
+    };
+    if let Some(panels) = panels {
+        args.push("--panels".to_string());
+        args.push(panels.to_string());
+    }
+    if let Some(region) = region {
+        args.push("--region".to_string());
+        args.push(region.to_string());
+    }
+    if let Some(roles) = roles {
+        args.push("--roles".to_string());
+        args.push(roles.to_string());
+    }
+    if let Some(root) = root {
+        args.push("--root".to_string());
+        args.push(root.display().to_string());
+    }
+    ask_command(&args)
+}
+
+/// Typed entrypoint for read-only code review prompts.
+pub(crate) fn run_review(prompt: &str, root: Option<&Path>) -> Result<ExitCode, String> {
+    let mut args = vec![prompt.to_string()];
+    if let Some(root) = root {
+        args.push("--root".to_string());
+        args.push(root.display().to_string());
+    }
+    ask_command(&args)
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     // A bare document name is resolved under `--root`, the sandbox the user
     // named; the handlers all see the absolute path.

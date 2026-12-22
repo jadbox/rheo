@@ -139,25 +139,34 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
         return assess_receipt(&target, goal.as_deref(), core, heal, as_json);
     }
     let path = ledger_path.ok_or("receipt: --ledger <path> is required")?;
-    let text = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+    verify_receipt_operation(Path::new(&path), as_json, replay)
+}
+
+pub(crate) fn verify_receipt_operation(
+    path: &Path,
+    as_json: bool,
+    replay: bool,
+) -> Result<ExitCode, String> {
+    let path_text = path.display().to_string();
+    let text = fs::read_to_string(path).map_err(|error| format!("{path_text}: {error}"))?;
     let value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+        serde_json::from_str(&text).map_err(|error| format!("{path_text}: {error}"))?;
     if value.get("semantics").and_then(|value| value.as_str()) == Some(crate::plan::PLAN_SEMANTICS)
     {
-        crate::plan::verify_receipt_file_with(Path::new(&path), as_json, replay)?;
+        crate::plan::verify_receipt_file_with(path, as_json, replay)?;
         return Ok(ExitCode::SUCCESS);
     }
     if value.get("semantics").and_then(|value| value.as_str()) == Some("heal/v1") {
-        return verify_heal_receipt(Path::new(&path), &value, as_json);
+        return verify_heal_receipt(path, &value, as_json);
     }
-    let ledger = ledger_io::read(Path::new(&path))?;
+    let ledger = ledger_io::read(path)?;
     let pack = match ledger.semantics.as_str() {
         "repair/v1" => crate::repair_ledger::pack()?,
         "repair-plan/v1" => rheo_repair::planner::pack()?,
         other => {
             return Err(format!(
                 "receipt: `{}` has unsupported ledger semantics `{other}`",
-                path
+                path_text
             ));
         }
     };
@@ -206,7 +215,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     } else {
         payload.strip_prefix("unknown: ").unwrap_or(payload)
     };
-    let root = Path::new(&path)
+    let root = path
         .parent()
         .and_then(|parent| parent.parent())
         .and_then(|parent| parent.parent());
@@ -237,7 +246,7 @@ pub(crate) fn receipt_command(args: &[String]) -> Result<ExitCode, String> {
     if as_json {
         crate::json_out::print(
             json!({
-                "ledger": path,
+                "ledger": path_text,
                 "verified": true,
                 "changed": changed,
                 "changed_at": changed_at,

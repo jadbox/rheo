@@ -832,12 +832,9 @@ struct Region {
     y2: u32,
 }
 
-fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
-    let value = args
-        .windows(2)
-        .rev()
-        .find(|pair| pair[0] == "--region")
-        .map(|pair| pair[1].clone())
+fn parse_region(value: Option<&str>) -> Result<Option<Region>, String> {
+    let value = value
+        .map(str::to_string)
         .or_else(|| vision_setting("RHEO_VISION_REGION"));
     let Some(value) = value else {
         return Ok(None);
@@ -857,12 +854,18 @@ fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
     Ok(Some(Region { x1, y1, x2, y2 }))
 }
 
-fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
+fn region_arg(args: &[String]) -> Result<Option<Region>, String> {
     let value = args
         .windows(2)
         .rev()
-        .find(|pair| pair[0] == "--roles")
-        .map(|pair| pair[1].clone())
+        .find(|pair| pair[0] == "--region")
+        .map(|pair| pair[1].as_str());
+    parse_region(value)
+}
+
+fn parse_roles(value: Option<&str>) -> Result<Vec<String>, String> {
+    let value = value
+        .map(str::to_string)
         .or_else(|| vision_setting("RHEO_VISION_ROLES"));
     let Some(value) = value else {
         return Ok(Vec::new());
@@ -877,6 +880,15 @@ fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
         return Err("`--roles` needs at least one name".to_string());
     }
     Ok(roles)
+}
+
+fn roles_arg(args: &[String]) -> Result<Vec<String>, String> {
+    let value = args
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "--roles")
+        .map(|pair| pair[1].as_str());
+    parse_roles(value)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -926,17 +938,88 @@ pub(crate) fn parse_panel_grid(value: &str) -> Result<Grid, String> {
     Ok(Grid { cols, rows })
 }
 
-fn panels_arg(args: &[String]) -> Result<Grid, String> {
-    let value = args
-        .windows(2)
-        .rev()
-        .find(|pair| pair[0] == "--panels")
-        .map(|pair| pair[1].clone())
+fn parse_panels(value: Option<&str>) -> Result<Grid, String> {
+    let value = value
+        .map(str::to_string)
         .or_else(|| vision_setting("RHEO_VISION_PANELS"));
     let Some(value) = value else {
         return Ok(Grid::ONE);
     };
     parse_panel_grid(&value)
+}
+
+fn panels_arg(args: &[String]) -> Result<Grid, String> {
+    let value = args
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == "--panels")
+        .map(|pair| pair[1].as_str());
+    parse_panels(value)
+}
+
+/// Execute one typed media inspection operation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_operation(
+    video: bool,
+    paths: &[String],
+    question: &str,
+    panels: Option<&str>,
+    region: Option<&str>,
+    roles: Option<&str>,
+    root: Option<&Path>,
+) -> Result<ExitCode, String> {
+    let grid = parse_panels(panels)?;
+    let region = parse_region(region)?;
+    let roles = parse_roles(roles)?;
+    let timeout = timeout_seconds(&[]);
+    if paths.is_empty() {
+        return Err("inspect_media: `path` is required".to_string());
+    }
+    if video {
+        if paths.len() > 1 {
+            return Err(
+                "media review accepts one video at a time; pass images as separate paths"
+                    .to_string(),
+            );
+        }
+        let path = &paths[0];
+        if grid.count() > 1 {
+            return Err("`--panels` is for images; a video is sampled frame by frame".to_string());
+        }
+        if !roles.is_empty() {
+            return Err(
+                "`--roles` is for image panels; a video is sampled frame by frame".to_string(),
+            );
+        }
+        return run_video(path, root, false, timeout, question, region);
+    }
+    if paths.len() > 1 {
+        if paths.iter().any(|path| has_video_extension(path)) {
+            return Err(
+                "media review accepts one video at a time; pass images as separate paths"
+                    .to_string(),
+            );
+        }
+        return run_images(paths, root, false, timeout, question, grid, region, &roles);
+    }
+    let path = &paths[0];
+    if has_video_extension(path) {
+        if grid.count() > 1 {
+            return Err("`--panels` is for images; a video is sampled frame by frame".to_string());
+        }
+        if !roles.is_empty() {
+            return Err(
+                "`--roles` is for image panels; a video is sampled frame by frame".to_string(),
+            );
+        }
+        return run_video(path, root, false, timeout, question, region);
+    }
+    if !has_vision_extension(path) {
+        return Err(format!(
+            "inspect_media supports .jpg, .jpeg, .png, .mp4, and .webm; `{path}` is not one"
+        ));
+    }
+    run(path, root, false, timeout, question, grid, region, &roles)
 }
 
 fn composite_grid_error(prefix: &str, cols: usize, rows: usize, multi_image: bool) -> String {

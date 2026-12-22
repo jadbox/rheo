@@ -24,13 +24,17 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let (root, json, text) = parse_args(args)?;
+    run_operation(&root, &text, json)
+}
+
+pub(crate) fn run_operation(root: &Path, text: &str, json: bool) -> Result<ExitCode, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("{}: {error}", root.display()))?;
     if !root.is_dir() {
         return Err(format!("--root is not a directory: {}", root.display()));
     }
-    let plan = parse_movement_plan(&text)?;
+    let plan = parse_movement_plan(text)?;
     if let Some(replayed) = replay_receipt(&root, &plan)? {
         let ok = replayed.status == "verified";
         emit_receipt(&root, &replayed, json)?;

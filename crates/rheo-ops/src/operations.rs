@@ -235,209 +235,16 @@ impl Operation {
         self.prepare_cli_at(&cwd, false)
     }
 
-    fn prepare_in_process(&self) -> Result<(Vec<String>, Option<PathBuf>), String> {
-        let base_dir = operation_base_dir(self)?;
-        let mut prepared = self.prepare_cli_at(&base_dir, true)?;
-        let root_abs = match self.root() {
-            Some(raw) if Path::new(raw).is_absolute() => Some(PathBuf::from(raw)),
-            Some(_) => Some(base_dir.clone()),
-            None => None,
-        };
-        let cli = &mut prepared.0;
-        match self {
-            Self::Ask(_) | Self::Review(_) | Self::Optimize(_) | Self::Move(_) => {
-                if let Some(root) = &root_abs {
-                    cli.push("--root".to_string());
-                    cli.push(root.display().to_string());
-                }
-            }
-            Self::Gate(args) => {
-                if let Some(root) = &root_abs {
-                    cli.push("--root".to_string());
-                    cli.push(root.display().to_string());
-                }
-                if let Some(receipt) = &args.receipt {
-                    let path = Path::new(receipt);
-                    if !path.is_absolute()
-                        && let Some(index) = cli.iter().position(|arg| arg == "--receipt")
-                        && let Some(slot) = cli.get_mut(index + 1)
-                    {
-                        *slot = base_dir.join(path).display().to_string();
-                    }
-                }
-            }
-            Self::InspectImage(_) | Self::InspectVideo(_) => {
-                if let Some(root) = &root_abs {
-                    cli.push("--root".to_string());
-                    cli.push(root.display().to_string());
-                }
-            }
-            Self::Verify(args) => {
-                let path = Path::new(&args.path);
-                if !path.is_absolute()
-                    && let Some(index) = cli.iter().position(|arg| arg == "--verify")
-                    && let Some(slot) = cli.get_mut(index + 1)
-                {
-                    *slot = base_dir.join(path).display().to_string();
-                }
-            }
-            _ => {}
-        }
-        Ok(prepared)
-    }
-
     fn prepare_cli_at(
         &self,
         base_dir: &Path,
         absolute: bool,
     ) -> Result<(Vec<String>, Option<PathBuf>), String> {
         if let Self::Edit(args) = self {
-            if !args.edits.is_empty() {
-                return prepare_multi_edit_at(args, base_dir);
-            }
-            let path = args.path.clone().unwrap_or_default();
-            let mut resolved = path.clone();
-            let mut edit_root: Option<PathBuf> = None;
-            if !args.is_patch
-                && !path.is_empty()
-                && !(args.root.is_none() && Path::new(&path).is_absolute())
-            {
-                let root = canonical_workspace_root(base_dir, args.root.as_deref())?;
-                let target = resolve_edit_target(&root, &path);
-                ensure_edit_target_in_root(&root, &target, &path)?;
-                resolved = target.display().to_string();
-                edit_root = Some(root);
-            }
-            if args.is_patch && absolute {
-                edit_root = Some(
-                    crate::worktree::git_toplevel(base_dir)
-                        .unwrap_or_else(|_| base_dir.to_path_buf()),
-                );
-            }
-            if args.create && !args.is_patch && !path.is_empty() {
-                let exists = if Path::new(&resolved).is_absolute() {
-                    Path::new(&resolved).exists()
-                } else {
-                    base_dir.join(&resolved).exists()
-                };
-                if exists {
-                    return Err(format!(
-                        "create refused: {path} already exists; omit create or edit it"
-                    ));
-                }
-            }
-            let read_path = if Path::new(&resolved).is_absolute() {
-                PathBuf::from(&resolved)
-            } else {
-                base_dir.join(&resolved)
-            };
-            let content = if let Some(symbol) = &args.symbol {
-                let path = args
-                    .path
-                    .as_deref()
-                    .ok_or_else(|| "`path` is required for a symbol edit".to_string())?;
-                let source = std::fs::read_to_string(&read_path)
-                    .map_err(|error| format!("edit: {path}: {error}"))?;
-                let whole = (args.old_string.is_none()).then_some(args.content.as_str());
-                apply_symbol_edit(
-                    &source,
-                    Path::new(path),
-                    symbol,
-                    whole,
-                    args.old_string.as_deref(),
-                    args.new_string.as_deref(),
-                    args.replace_all,
-                )?
-            } else {
-                match (&args.old_string, &args.new_string) {
-                    (Some(old), Some(new)) => {
-                        let path = args.path.as_deref().ok_or_else(|| {
-                            "`path` is required for an old/new replacement".to_string()
-                        })?;
-                        let source = std::fs::read_to_string(&read_path)
-                            .map_err(|error| format!("edit: {path}: {error}"))?;
-                        replace_with_diagnostics(&source, path, old, new, args.replace_all)?
-                    }
-                    _ => args.content.clone(),
-                }
-            };
-            let proposed = content_file(&content)?;
-            let target_arg = path;
-            let mut cli = if args.is_patch {
-                let mut out = vec![
-                    "heal".to_string(),
-                    "--diff".to_string(),
-                    proposed.display().to_string(),
-                ];
-                if args.write {
-                    out.push("--write".to_string());
-                } else {
-                    out.push("--check".to_string());
-                }
-                if let Some(goal) = &args.goal {
-                    out.push("--goal".to_string());
-                    out.push(goal.clone());
-                }
-                if let Some(intent) = &args.intent {
-                    out.push("--intent".to_string());
-                    out.push(intent.clone());
-                }
-                if let Some(base) = &args.base {
-                    out.push("--base".to_string());
-                    out.push(base.clone());
-                }
-                if let Some(suite) = &args.suite {
-                    out.push("--test".to_string());
-                    out.push(suite.clone());
-                    out.push("--test-timeout-ms".to_string());
-                    out.push(mcp_suite_timeout_ms().to_string());
-                }
-                out.push("--red-before".to_string());
-                out.push(args.red_before.clone());
-                if absolute && let Some(root) = &edit_root {
-                    out.push("--root".to_string());
-                    out.push(root.display().to_string());
-                }
-                out
-            } else {
-                let mut out = vec![
-                    "heal".to_string(),
-                    target_arg,
-                    "--from".to_string(),
-                    proposed.display().to_string(),
-                ];
-                if args.write {
-                    out.push("--write".to_string());
-                }
-                if let Some(goal) = &args.goal {
-                    out.push("--goal".to_string());
-                    out.push(goal.clone());
-                }
-                if let Some(intent) = &args.intent {
-                    out.push("--intent".to_string());
-                    out.push(intent.clone());
-                }
-                if let Some(suite) = &args.suite {
-                    out.push("--test".to_string());
-                    out.push(suite.clone());
-                    out.push("--test-timeout-ms".to_string());
-                    out.push(mcp_suite_timeout_ms().to_string());
-                }
-                out.push("--red-before".to_string());
-                out.push(args.red_before.clone());
-                if absolute && let Some(root) = &edit_root {
-                    out.push("--root".to_string());
-                    out.push(root.display().to_string());
-                }
-                out
-            };
-            for snapshot in &args.snapshot_files {
-                cli.push("--snapshot-file".to_string());
-                cli.push(snapshot.clone());
-            }
-            if args.json {
-                cli.push("--json".to_string());
-            }
+            let prepared = prepare_edit_at(args, base_dir)?;
+            let proposed = content_file(&prepared.content)?;
+            let include_root = !args.edits.is_empty() || absolute;
+            let cli = edit_cli(&prepared, &proposed, include_root);
             return Ok((cli, Some(proposed)));
         }
         Ok((self.cli_args(), None))
@@ -2264,10 +2071,14 @@ fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>),
     prepare_multi_edit_at(args, &cwd)
 }
 
-fn prepare_multi_edit_at(
-    args: &EditArgs,
-    cwd: &Path,
-) -> Result<(Vec<String>, Option<PathBuf>), String> {
+struct MultiEditPlan {
+    patch: String,
+    root: PathBuf,
+    snapshots: Vec<String>,
+    auto_base: bool,
+}
+
+fn multi_edit_plan(args: &EditArgs, cwd: &Path) -> Result<MultiEditPlan, String> {
     let base = edit_base_dir(cwd, args.root.as_deref());
     let git_root = crate::worktree::git_toplevel(&base)?
         .canonicalize()
@@ -2443,49 +2254,272 @@ fn prepare_multi_edit_at(
     snapshots.dedup();
     let auto_base =
         args.base.is_none() && snapshots.is_empty() && crate::worktree::dirty(&git_root)?;
-    let proposed = content_file(&patch)?;
-    let mut cli = vec![
-        "heal".to_string(),
-        "--diff".to_string(),
-        proposed.display().to_string(),
-        "--root".to_string(),
-        git_root.display().to_string(),
-    ];
-    if args.write {
-        cli.push("--write".to_string());
+    Ok(MultiEditPlan {
+        patch,
+        root: git_root,
+        snapshots,
+        auto_base,
+    })
+}
+
+struct PreparedEdit {
+    content: String,
+    file: Option<String>,
+    root: Option<PathBuf>,
+    base: Option<String>,
+    snapshots: Vec<String>,
+    write: bool,
+    goal: Option<String>,
+    intent: Option<String>,
+    suite: Option<String>,
+    red_before: String,
+    json: bool,
+}
+
+fn edit_cli(prepared: &PreparedEdit, proposed: &Path, include_root: bool) -> Vec<String> {
+    let mut cli = if let Some(file) = &prepared.file {
+        vec![
+            "heal".to_string(),
+            file.clone(),
+            "--from".to_string(),
+            proposed.display().to_string(),
+        ]
     } else {
+        vec![
+            "heal".to_string(),
+            "--diff".to_string(),
+            proposed.display().to_string(),
+        ]
+    };
+    if prepared.write {
+        cli.push("--write".to_string());
+    } else if prepared.file.is_none() {
         cli.push("--check".to_string());
     }
-    if let Some(goal) = &args.goal {
+    if let Some(goal) = &prepared.goal {
         cli.push("--goal".to_string());
         cli.push(goal.clone());
     }
-    if let Some(intent) = &args.intent {
+    if let Some(intent) = &prepared.intent {
         cli.push("--intent".to_string());
         cli.push(intent.clone());
     }
-    if let Some(base) = &args.base {
+    if let Some(base) = &prepared.base {
         cli.push("--base".to_string());
         cli.push(base.clone());
-    } else if auto_base {
-        cli.push("--base".to_string());
-        cli.push("HEAD".to_string());
     }
-    if let Some(suite) = &args.suite {
+    if let Some(suite) = &prepared.suite {
         cli.push("--test".to_string());
         cli.push(suite.clone());
         cli.push("--test-timeout-ms".to_string());
         cli.push(mcp_suite_timeout_ms().to_string());
     }
     cli.push("--red-before".to_string());
-    cli.push(args.red_before.clone());
-    for snapshot in &snapshots {
+    cli.push(prepared.red_before.clone());
+    if include_root && let Some(root) = &prepared.root {
+        cli.push("--root".to_string());
+        cli.push(root.display().to_string());
+    }
+    for snapshot in &prepared.snapshots {
         cli.push("--snapshot-file".to_string());
         cli.push(snapshot.clone());
     }
-    if args.json {
+    if prepared.json {
         cli.push("--json".to_string());
     }
+    cli
+}
+
+fn prepare_edit_at(args: &EditArgs, base_dir: &Path) -> Result<PreparedEdit, String> {
+    if !args.edits.is_empty() {
+        let plan = multi_edit_plan(args, base_dir)?;
+        return Ok(PreparedEdit {
+            content: plan.patch,
+            file: None,
+            root: Some(plan.root),
+            base: args
+                .base
+                .clone()
+                .or_else(|| plan.auto_base.then(|| "HEAD".to_string())),
+            snapshots: plan.snapshots,
+            write: args.write,
+            goal: args.goal.clone(),
+            intent: args.intent.clone(),
+            suite: args.suite.clone(),
+            red_before: args.red_before.clone(),
+            json: args.json,
+        });
+    }
+    let path = args.path.clone().unwrap_or_default();
+    let mut resolved = path.clone();
+    let mut edit_root: Option<PathBuf> = None;
+    if !args.is_patch
+        && !path.is_empty()
+        && !(args.root.is_none() && Path::new(&path).is_absolute())
+    {
+        let root = canonical_workspace_root(base_dir, args.root.as_deref())?;
+        let target = resolve_edit_target(&root, &path);
+        ensure_edit_target_in_root(&root, &target, &path)?;
+        resolved = target.display().to_string();
+        edit_root = Some(root);
+    }
+    if args.is_patch {
+        edit_root = Some(
+            crate::worktree::git_toplevel(base_dir).unwrap_or_else(|_| base_dir.to_path_buf()),
+        );
+    }
+    if args.create && !args.is_patch && !path.is_empty() {
+        let exists = if Path::new(&resolved).is_absolute() {
+            Path::new(&resolved).exists()
+        } else {
+            base_dir.join(&resolved).exists()
+        };
+        if exists {
+            return Err(format!(
+                "create refused: {path} already exists; omit create or edit it"
+            ));
+        }
+    }
+    let read_path = if Path::new(&resolved).is_absolute() {
+        PathBuf::from(&resolved)
+    } else {
+        base_dir.join(&resolved)
+    };
+    let content = if let Some(symbol) = &args.symbol {
+        let path = args
+            .path
+            .as_deref()
+            .ok_or_else(|| "`path` is required for a symbol edit".to_string())?;
+        let source = std::fs::read_to_string(&read_path)
+            .map_err(|error| format!("edit: {path}: {error}"))?;
+        let whole = (args.old_string.is_none()).then_some(args.content.as_str());
+        apply_symbol_edit(
+            &source,
+            Path::new(path),
+            symbol,
+            whole,
+            args.old_string.as_deref(),
+            args.new_string.as_deref(),
+            args.replace_all,
+        )?
+    } else {
+        match (&args.old_string, &args.new_string) {
+            (Some(old), Some(new)) => {
+                let path = args
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| "`path` is required for an old/new replacement".to_string())?;
+                let source = std::fs::read_to_string(&read_path)
+                    .map_err(|error| format!("edit: {path}: {error}"))?;
+                replace_with_diagnostics(&source, path, old, new, args.replace_all)?
+            }
+            _ => args.content.clone(),
+        }
+    };
+    Ok(PreparedEdit {
+        content,
+        file: (!args.is_patch).then_some(path),
+        root: edit_root,
+        base: args.base.clone(),
+        snapshots: args.snapshot_files.clone(),
+        write: args.write,
+        goal: args.goal.clone(),
+        intent: args.intent.clone(),
+        suite: args.suite.clone(),
+        red_before: args.red_before.clone(),
+        json: args.json,
+    })
+}
+
+fn execute_edit_direct(args: &EditArgs, base_dir: &Path) -> Result<InProcessResult, String> {
+    let prepared = prepare_edit_at(args, base_dir)?;
+    let root = prepared
+        .root
+        .as_ref()
+        .map(|path| path.display().to_string());
+    let timeout = prepared.suite.as_ref().map(|_| mcp_suite_timeout_ms());
+    let red_required = prepared.red_before == "required";
+    if let Some(file) = prepared.file.as_deref() {
+        let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+            crate::out::capture(|| {
+                crate::content_gate::content_heal(crate::content_gate::ContentHeal {
+                    file,
+                    content: &prepared.content,
+                    goal: prepared.goal.as_deref(),
+                    intent: prepared.intent.as_deref(),
+                    suite: prepared.suite.as_deref(),
+                    suite_timeout_ms: timeout,
+                    snapshot_files: &prepared.snapshots,
+                    write: prepared.write,
+                    as_json: prepared.json,
+                    red_required,
+                    root: root.as_deref(),
+                })
+            })
+        });
+        let code = outcome.map_err(|_| "operation panicked".to_string())?;
+        Ok(InProcessResult {
+            code,
+            stdout,
+            stderr,
+        })
+    } else {
+        let patch = content_file(&prepared.content)?;
+        let patch_text = patch.display().to_string();
+        let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+            crate::out::capture(|| {
+                crate::content_gate::heal_diff(crate::content_gate::DiffWrite {
+                    patch: &patch_text,
+                    root: root.as_deref(),
+                    scopes: &[],
+                    base: prepared.base.as_deref(),
+                    strict: false,
+                    goal: prepared.goal.as_deref(),
+                    intent: prepared.intent.as_deref(),
+                    write: prepared.write,
+                    as_json: prepared.json,
+                    suite: prepared.suite.as_deref(),
+                    suite_timeout_ms: timeout,
+                    snapshot_files: &prepared.snapshots,
+                    check: !prepared.write,
+                    red_required,
+                })
+            })
+        });
+        let _ = std::fs::remove_file(&patch);
+        let code = outcome.map_err(|_| "operation panicked".to_string())?;
+        Ok(InProcessResult {
+            code,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+#[cfg(test)]
+fn prepare_multi_edit_at(
+    args: &EditArgs,
+    cwd: &Path,
+) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let plan = multi_edit_plan(args, cwd)?;
+    let prepared = PreparedEdit {
+        content: plan.patch,
+        file: None,
+        root: Some(plan.root),
+        base: args
+            .base
+            .clone()
+            .or_else(|| plan.auto_base.then(|| "HEAD".to_string())),
+        snapshots: plan.snapshots,
+        write: args.write,
+        goal: args.goal.clone(),
+        intent: args.intent.clone(),
+        suite: args.suite.clone(),
+        red_before: args.red_before.clone(),
+        json: args.json,
+    };
+    let proposed = content_file(&prepared.content)?;
+    let cli = edit_cli(&prepared, &proposed, true);
     Ok((cli, Some(proposed)))
 }
 
@@ -2713,12 +2747,116 @@ fn operation_base_dir(operation: &Operation) -> Result<PathBuf, String> {
 }
 
 /// Execute one typed operation directly without mutating cwd or capturing fds.
-/// Returns `None` when the operation still uses the legacy CLI handler.
+/// Every operation variant has a native dispatch arm.
 fn execute_native(
     operation: &Operation,
     confined: bool,
 ) -> Option<Result<InProcessResult, String>> {
     match operation {
+        Operation::Ask(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let root = operation.root().map(|_| base);
+            let (outcome, stdout, stderr) = crate::out::capture(|| {
+                crate::ask::run_operation(
+                    &args.question,
+                    args.source.as_deref(),
+                    args.panels.as_deref(),
+                    args.region.as_deref(),
+                    args.roles.as_deref(),
+                    root.as_deref(),
+                )
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
+        Operation::Review(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let root = operation.root().map(|_| base);
+            let prompt = review_question(args);
+            let (outcome, stdout, stderr) =
+                crate::out::capture(|| crate::ask::run_review(&prompt, root.as_deref()));
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
+        Operation::GenerateCode(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            Some(
+                match crate::generate::run_operation(
+                    &base,
+                    args.document.as_deref(),
+                    args.prompt.as_deref(),
+                    args.write,
+                ) {
+                    Ok(report) => {
+                        let ok = report.ok();
+                        let stdout = serde_json::to_string(&report.to_json()).unwrap_or_default();
+                        Ok(InProcessResult {
+                            code: Ok(if ok {
+                                std::process::ExitCode::SUCCESS
+                            } else {
+                                std::process::ExitCode::from(1)
+                            }),
+                            stdout,
+                            stderr: String::new(),
+                        })
+                    }
+                    Err(error) => Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }),
+                },
+            )
+        }
         Operation::Help { full } => Some(Ok(InProcessResult {
             code: Ok(std::process::ExitCode::SUCCESS),
             stdout: if *full {
@@ -2832,6 +2970,94 @@ fn execute_native(
                 }),
             })
         }
+        Operation::Edit(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            Some(execute_edit_direct(args, &base))
+        }
+        Operation::InspectImage(args) | Operation::InspectVideo(args) => {
+            let video = matches!(operation, Operation::InspectVideo(_));
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let root = operation.root().map(|_| base);
+            let (outcome, stdout, stderr) = crate::out::capture(|| {
+                crate::image::run_operation(
+                    video,
+                    &args.paths,
+                    args.question.as_deref().unwrap_or(""),
+                    args.panels.as_deref(),
+                    args.region.as_deref(),
+                    args.roles.as_deref(),
+                    root.as_deref(),
+                )
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
+        Operation::Optimize(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let root = operation.root().map(|_| base);
+            let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+                crate::out::capture(|| {
+                    crate::optimize::run_operation(
+                        root.as_deref(),
+                        &args.target,
+                        args.write,
+                        args.lossy,
+                        args.json,
+                    )
+                })
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
         Operation::Summarize(args) => {
             let base = match operation_base_dir(operation) {
                 Ok(base) => base,
@@ -2881,34 +3107,125 @@ fn execute_native(
                 },
             )
         }
-        Operation::Gate(args) if args.plan.is_some() && args.receipt.is_none() => {
-            let root = Path::new(args.root.as_deref().unwrap_or("."));
-            let plan = args.plan.as_deref().unwrap_or("");
-            Some(match crate::gate::execute_plan_gate(root, plan) {
-                Ok(report) => {
-                    let stdout = if args.json {
-                        serde_json::to_string(&report).unwrap_or_default()
-                    } else {
-                        let plan_id = report["plan_id"].as_str().unwrap_or("unknown");
-                        let files = report["files"].as_u64().unwrap_or(0);
-                        format!(
-                            "gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)\n"
-                        )
-                    };
-                    Ok(InProcessResult {
-                        code: Ok(std::process::ExitCode::SUCCESS),
-                        stdout,
+        Operation::Move(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
                         stderr: String::new(),
-                    })
+                    }));
                 }
+            };
+            let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+                crate::out::capture(|| crate::movement::run_operation(&base, &args.plan, args.json))
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
                 Err(error) => Ok(InProcessResult {
                     code: Err(error),
-                    stdout: String::new(),
-                    stderr: String::new(),
+                    stdout,
+                    stderr,
                 }),
             })
         }
-        _ => None,
+        Operation::Demo { dir } => {
+            let (outcome, stdout, stderr) =
+                crate::out::capture(|| crate::demo::run_operation(dir, false));
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
+        Operation::Verify(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let path = Path::new(&args.path);
+            let resolved = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                base.join(path)
+            };
+            let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+                crate::out::capture(|| {
+                    crate::receipt::verify_receipt_operation(&resolved, args.json, false)
+                })
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
+        Operation::Gate(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let (outcome, stdout, stderr) = crate::json_out::without_pin(|| {
+                crate::out::capture(|| {
+                    crate::gate::run_operation(crate::gate::GateRequest {
+                        root: &base,
+                        base: args.base.as_deref(),
+                        suite: args.test.as_deref(),
+                        diff: args.diff.as_deref(),
+                        plan: args.plan.as_deref(),
+                        receipt: args.receipt.as_deref(),
+                        json: args.json,
+                    })
+                })
+            });
+            let code = outcome.map_err(|_| "operation panicked".to_string());
+            Some(match code {
+                Ok(code) => Ok(InProcessResult {
+                    code,
+                    stdout,
+                    stderr,
+                }),
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout,
+                    stderr,
+                }),
+            })
+        }
     }
 }
 
@@ -2923,10 +3240,6 @@ pub(crate) fn execute_in_process_with_mode(
     operation: &Operation,
     confined: bool,
 ) -> Result<InProcessResult, String> {
-    if let Some(native) = execute_native(operation, confined) {
-        return native;
-    }
-    let (cli, cleanup) = operation.prepare_in_process()?;
     if matches!(
         operation,
         Operation::InspectImage(_) | Operation::InspectVideo(_)
@@ -2937,45 +3250,11 @@ pub(crate) fn execute_in_process_with_mode(
             std::env::set_var("RHEO_VISION_SESSION", std::process::id().to_string());
         }
     }
-    let args = cli
-        .get(1..)
-        .ok_or_else(|| "operation has no CLI arguments".to_string())?
-        .to_vec();
-    let canonical = operation.canonical_name();
-    let run = || match canonical {
-        "ask" | "review" => crate::ask::ask_command(&args),
-        "read" => crate::insight::read_command(&args),
-        "grep" => crate::insight::grep_command(&args),
-        "inspect_image" | "inspect_video" => crate::image::inspect_media_command(&args),
-        "edit" => crate::receipt::heal_command(&args),
-        "move" => crate::movement::command(&args),
-        "optimize" => crate::optimize::optimize_command(&args),
-        "summarize" => crate::summary::summary_command(&args),
-        "undo" => crate::undo::undo_command(&args),
-        "verify" => crate::receipt::receipt_command(&args),
-        "gate" => crate::gate::gate_command(&args),
-        "demo" => crate::demo::demo_command(&args),
-        other => Err(format!("operation `{other}` is not in-process yet")),
-    };
-    // Write/gate previews are JSON inside MCP only to populate structured
-    // content; skip the repeated full-tree/model snapshot pin there because
-    // the MCP layer owns its session metadata and text rendering.
-    let (outcome, stdout, stderr) = if matches!(
-        canonical,
-        "edit" | "optimize" | "gate" | "verify" | "undo" | "move"
-    ) {
-        crate::json_out::without_pin(|| crate::out::capture(run))
-    } else {
-        crate::out::capture(run)
-    };
-    if let Some(path) = cleanup {
-        let _ = std::fs::remove_file(path);
-    }
-    let result = outcome.map_err(|_| "operation panicked".to_string())?;
-    Ok(InProcessResult {
-        code: result,
-        stdout,
-        stderr,
+    execute_native(operation, confined).unwrap_or_else(|| {
+        Err(format!(
+            "operation `{}` is not in-process yet",
+            operation.canonical_name()
+        ))
     })
 }
 

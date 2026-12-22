@@ -6,8 +6,18 @@
 //! `witnessed`, `weak`, `compile`, or `partial`. It never writes.
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+pub(crate) struct GateRequest<'a> {
+    pub root: &'a Path,
+    pub base: Option<&'a str>,
+    pub suite: Option<&'a str>,
+    pub diff: Option<&'a str>,
+    pub plan: Option<&'a str>,
+    pub receipt: Option<&'a str>,
+    pub json: bool,
+}
 
 pub(crate) fn execute_plan_gate(
     root: &std::path::Path,
@@ -143,29 +153,60 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         }
         index += 1;
     }
+    run_operation(GateRequest {
+        root: &root,
+        base: base.as_deref(),
+        suite: suite.as_deref(),
+        diff: diff.as_deref(),
+        plan: plan.as_deref(),
+        receipt: receipt.as_deref(),
+        json,
+    })
+}
+
+pub(crate) fn run_operation(request: GateRequest<'_>) -> Result<ExitCode, String> {
+    let GateRequest {
+        root,
+        base,
+        suite,
+        diff,
+        plan,
+        receipt,
+        json,
+    } = request;
     if let Some(receipt_path) = receipt {
-        let mut args = vec!["--verify".to_string(), receipt_path];
-        if json {
-            args.push("--json".to_string());
-        }
-        return crate::receipt::receipt_command(&args);
+        let path = Path::new(receipt_path);
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        };
+        return crate::receipt::verify_receipt_operation(&resolved, json, false);
     }
     if let Some(plan_path) = plan {
-        let report = execute_plan_gate(&root, &plan_path)?;
+        let report = execute_plan_gate(root, plan_path)?;
         let plan_id = report["plan_id"].as_str().unwrap_or("unknown");
         let files = report["files"].as_u64().unwrap_or(0);
         if json {
-            crate::json_out::print_compact(report, std::path::Path::new(&plan_path))?;
+            let resolved = {
+                let path = Path::new(plan_path);
+                if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    root.join(path)
+                }
+            };
+            crate::json_out::print_compact(report, &resolved)?;
         } else {
             println!("gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)");
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let root = crate::worktree::git_toplevel(&root)?;
+    let root = crate::worktree::git_toplevel(root)?;
     // The working diff is against HEAD; the base lets the gate read a dirty
     // tree without refusing it.
-    let base = base.or_else(|| Some("HEAD".to_string()));
-    let patch = match diff.as_deref() {
+    let base = base.or(Some("HEAD"));
+    let patch = match diff {
         Some("-") => {
             let mut text = String::new();
             std::io::stdin()
@@ -174,7 +215,13 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
             text
         }
         Some(path) => {
-            std::fs::read_to_string(path).map_err(|error| format!("gate: {path}: {error}"))?
+            let path_buf = PathBuf::from(path);
+            let resolved = if path_buf.is_absolute() {
+                path_buf
+            } else {
+                root.join(path_buf)
+            };
+            std::fs::read_to_string(&resolved).map_err(|error| format!("gate: {path}: {error}"))?
         }
         None => working_diff(&root)?,
     };
@@ -200,13 +247,13 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         patch: patch_path.to_str().unwrap_or_default(),
         root: Some(root.to_str().unwrap_or_default()),
         scopes: &[],
-        base: base.as_deref(),
+        base,
         strict: false,
         goal: None,
         intent: None,
         write: false,
         as_json: json,
-        suite: suite.as_deref(),
+        suite,
         suite_timeout_ms: None,
         snapshot_files: &[],
         check: true,

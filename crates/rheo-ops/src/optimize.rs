@@ -56,11 +56,22 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
         index += 1;
     }
     let target = target.unwrap_or_else(|| ".".to_string());
-    let base = match root.as_deref() {
-        Some(raw) if Path::new(raw).is_absolute() => PathBuf::from(raw),
+    let root_path = root.as_deref().map(Path::new);
+    run_operation(root_path, &target, write, lossy, json)
+}
+
+pub(crate) fn run_operation(
+    root: Option<&Path>,
+    target: &str,
+    write: bool,
+    lossy: bool,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let base = match root {
+        Some(raw) if raw.is_absolute() => raw.to_path_buf(),
         Some(raw) => std::env::current_dir()
             .map(|cwd| cwd.join(raw))
-            .unwrap_or_else(|_| PathBuf::from(raw)),
+            .unwrap_or_else(|_| raw.to_path_buf()),
         None => PathBuf::from("."),
     };
     let resolve = |path: &str| {
@@ -78,7 +89,7 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
             (format!("optimize {name} in {file}"), false)
         }
         _ => {
-            let path = resolve(&target);
+            let path = resolve(target);
             if !path.exists() {
                 return Err(format!(
                     "optimize: `{target}` does not name a file or directory"
@@ -96,9 +107,9 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
         return Err("optimize: `--lossy` applies to a prose file, not code".to_string());
     }
     let mut ask = vec![prompt];
-    if let Some(root) = root {
+    if root.is_some() {
         ask.push("--root".to_string());
-        ask.push(root);
+        ask.push(base.display().to_string());
     }
     if json {
         ask.push("--json".to_string());
