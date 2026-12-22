@@ -5967,12 +5967,8 @@ fn ask_compare(options: &Options) -> Result<u8, String> {
     if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
         return Err(problem);
     }
-    std::io::stdout()
-        .write_all(&output.stdout)
-        .map_err(|error| format!("stdout: {error}"))?;
-    std::io::stderr()
-        .write_all(&output.stderr)
-        .map_err(|error| format!("stderr: {error}"))?;
+    crate::out::stdout_bytes(&output.stdout)?;
+    crate::out::stderr_bytes(&output.stderr)?;
     Ok(output.status.code().unwrap_or(1) as u8)
 }
 
@@ -6039,12 +6035,8 @@ fn ask_scope_tag(options: &Options) -> Result<u8, String> {
     if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&output.stderr)) {
         return Err(problem);
     }
-    std::io::stdout()
-        .write_all(&output.stdout)
-        .map_err(|error| format!("stdout: {error}"))?;
-    std::io::stderr()
-        .write_all(&output.stderr)
-        .map_err(|error| format!("stderr: {error}"))?;
+    crate::out::stdout_bytes(&output.stdout)?;
+    crate::out::stderr_bytes(&output.stderr)?;
     Ok(output.status.code().unwrap_or(3) as u8)
 }
 
@@ -7785,12 +7777,8 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         if support_test {
             match support_gate_json(&stdout) {
                 Ok((checked, provenance)) => {
-                    std::io::stdout()
-                        .write_all(&output.stdout)
-                        .map_err(|error| format!("stdout: {error}"))?;
-                    std::io::stderr()
-                        .write_all(&output.stderr)
-                        .map_err(|error| format!("stderr: {error}"))?;
+                    crate::out::stdout_bytes(&output.stdout)?;
+                    crate::out::stderr_bytes(&output.stderr)?;
                     if provenance == 0 {
                         eprintln!("support: ok ({checked} rows)");
                     } else {
@@ -7799,12 +7787,8 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                     return Ok(code as u8);
                 }
                 Err(error) => {
-                    std::io::stdout()
-                        .write_all(&output.stdout)
-                        .map_err(|error| format!("stdout: {error}"))?;
-                    std::io::stderr()
-                        .write_all(&output.stderr)
-                        .map_err(|error| format!("stderr: {error}"))?;
+                    crate::out::stdout_bytes(&output.stdout)?;
+                    crate::out::stderr_bytes(&output.stderr)?;
                     eprintln!("support: failed: {error}");
                     return Ok(1);
                 }
@@ -7849,12 +7833,8 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                 return Ok(1);
             }
         }
-        std::io::stdout()
-            .write_all(&output.stdout)
-            .map_err(|error| format!("stdout: {error}"))?;
-        std::io::stderr()
-            .write_all(&output.stderr)
-            .map_err(|error| format!("stderr: {error}"))?;
+        crate::out::stdout_bytes(&output.stdout)?;
+        crate::out::stderr_bytes(&output.stderr)?;
         return Ok(code as u8);
     }
     if let Some(q) = &question
@@ -7866,12 +7846,8 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
             .map_err(|error| format!("rheo-read: {error}"))?;
         let code = output.status.code().unwrap_or(3);
         if code != 1 {
-            std::io::stdout()
-                .write_all(&output.stdout)
-                .map_err(|e| format!("stdout: {e}"))?;
-            std::io::stderr()
-                .write_all(&output.stderr)
-                .map_err(|e| format!("stderr: {e}"))?;
+            crate::out::stdout_bytes(&output.stdout)?;
+            crate::out::stderr_bytes(&output.stderr)?;
             return Ok(code as u8);
         }
         if let Some(found) = registry.resolve_fallback(&crate::plugin_host::FallbackContext {
@@ -7977,9 +7953,7 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
         println!("source: {}", name.to_string_lossy());
     }
     write_reader_output(&output, json, model_id.as_deref(), Path::new(&document))?;
-    std::io::stderr()
-        .write_all(&output.stderr)
-        .map_err(|error| format!("stderr: {error}"))?;
+    crate::out::stderr_bytes(&output.stderr)?;
     Ok(code as u8)
 }
 
@@ -8005,9 +7979,7 @@ fn write_reader_output(
             return Ok(());
         }
     }
-    std::io::stdout()
-        .write_all(&output.stdout)
-        .map_err(|error| format!("stdout: {error}"))
+    crate::out::stdout_bytes(&output.stdout)
 }
 
 fn support_gate_json(stdout: &str) -> Result<(usize, usize), String> {

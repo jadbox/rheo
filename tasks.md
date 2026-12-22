@@ -178,13 +178,18 @@ Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/b
 Critical remaining debt:
 
 - `[~]` **1. Native typed execution, not CLI emulation.** `help`, `read`, `grep`,
-  `undo`, `gate` (`--plan`), and `generate_code` now execute natively via
-  `execute_native` / `generate::run_operation` without `OPERATION_LOCK`,
-  `set_current_dir`, or `capture_io`. Covered by
-  `native_read_and_grep_run_without_cross_root_cwd_races`. Remaining legacy
-  handlers (`ask`, `review`, `edit`, `move`, `optimize`, `summarize`, `verify`,
-  `gate` diff/receipt, `inspect_image`, `inspect_video`, `demo`) still use the
-  serialized CLI fallback.
+  `summarize`, `undo`, `gate` (`--plan`), and `generate_code` execute natively
+  via `execute_native` / `generate::run_operation`. Removed
+  `OPERATION_LOCK`, `CurrentDirGuard`, `capture_io`, and process-global
+  `set_current_dir`/fd redirection; remaining in-process handlers use a
+  thread-local output seam (`out::capture`) and root-scoped absolute arguments
+  plus a thread-local edit root, so concurrent roots no longer race. Covered
+  by `native_read_and_grep_run_without_cross_root_cwd_races` and
+  `fallback_ask_captures_output_per_root_without_cwd_races`. Remaining: `ask`,
+  `review`, `edit`, `move`, `optimize`, `gate` diff/receipt, `verify`,
+  `inspect_image`, `inspect_video`, and `demo` still reuse their command
+  entrypoints with CLI-shaped arguments (`prepare_in_process`) instead of
+  direct typed functions.
 - `[x]` **2. `rheo-ops` owns the shared modules.** Moved all 60 shared modules
   from `crates/rheo-cli/src/` into `crates/rheo-ops/src/`. Removed the
   `[lib] path = ...` shim, `test = false`, `#![allow(dead_code)]`, and

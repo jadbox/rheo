@@ -2865,6 +2865,12 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
     std::fs::create_dir_all(&dir).expect("trace dir");
     std::fs::write(dir.join("trace-2000-01-01.jsonl"), "{}\n").expect("old trace");
     let root = rheo_host::test_support::temp_crate("rheo-mcp-trace", &[]);
+    std::fs::create_dir_all(root.join("src")).expect("src");
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "/// Adds one.\npub fn add_one(x: i64) -> i64 {\n    x + 1\n}\n",
+    )
+    .expect("source");
     let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["mcp", "serve"])
         .env("RHEO_TRACE_LOG", &dir)
@@ -2874,7 +2880,7 @@ fn trace_log_records_full_mcp_params_and_144_char_output_sample() {
         .spawn()
         .expect("spawn rheo-mcp");
     let mut stdin = child.stdin.take().expect("stdin");
-    let question = "report this workspace with a deliberately long question to force a long output";
+    let question = "read src/lib.rs";
     for request in [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
         json!({

@@ -176,3 +176,55 @@ fn native_read_and_grep_run_without_cross_root_cwd_races() {
     t2.join().expect("thread b");
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+#[test]
+fn fallback_ask_captures_output_per_root_without_cwd_races() {
+    let parent = std::env::temp_dir().join(format!("rheo-ops-ask-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    let root_a = parent.join("a");
+    let root_b = parent.join("b");
+    std::fs::create_dir_all(&root_a).expect("root a");
+    std::fs::create_dir_all(&root_b).expect("root b");
+    std::fs::write(root_a.join("note.md"), "alpha unique marker\n").expect("a");
+    std::fs::write(root_b.join("note.md"), "beta unique marker\n").expect("b");
+
+    let t1 = std::thread::spawn({
+        let root_a = root_a.clone();
+        move || {
+            let mut sessions = ToolSessions::default();
+            for _ in 0..4 {
+                let result = call_tool_confined(
+                    &json!({"name": "ask", "arguments": {"question": "read note.md"}}),
+                    &root_a,
+                    &mut sessions,
+                )
+                .expect("ask a");
+                let text = result["content"][0]["text"].as_str().unwrap_or_default();
+                assert_eq!(result["isError"], false, "{result}");
+                assert!(text.contains("alpha unique marker"), "{text}");
+                assert!(!text.contains("beta unique marker"), "{text}");
+            }
+        }
+    });
+    let t2 = std::thread::spawn({
+        let root_b = root_b.clone();
+        move || {
+            let mut sessions = ToolSessions::default();
+            for _ in 0..4 {
+                let result = call_tool_confined(
+                    &json!({"name": "ask", "arguments": {"question": "read note.md"}}),
+                    &root_b,
+                    &mut sessions,
+                )
+                .expect("ask b");
+                let text = result["content"][0]["text"].as_str().unwrap_or_default();
+                assert_eq!(result["isError"], false, "{result}");
+                assert!(text.contains("beta unique marker"), "{text}");
+                assert!(!text.contains("alpha unique marker"), "{text}");
+            }
+        }
+    });
+    t1.join().expect("thread a");
+    t2.join().expect("thread b");
+    let _ = std::fs::remove_dir_all(&parent);
+}

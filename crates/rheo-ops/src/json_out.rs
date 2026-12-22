@@ -26,7 +26,8 @@ pub(crate) fn pin(value: &mut Value, target: &Path) {
     if SKIP_PIN.with(Cell::get) {
         return;
     }
-    rheo_host::session::pin_snapshot(value, target);
+    let resolved = crate::content_gate::resolve_source_path(&target.to_string_lossy());
+    rheo_host::session::pin_snapshot(value, &resolved);
 }
 
 fn attach_write_report(value: &mut Value) {
@@ -92,27 +93,28 @@ fn attach_write_report(value: &mut Value) {
     object.insert("report".to_string(), report);
 }
 
-/// Print a JSON value pinned to `target`.
-pub(crate) fn print(mut value: Value, target: &Path) -> Result<(), String> {
+/// Render a JSON value pinned to `target`.
+pub(crate) fn render(mut value: Value, target: &Path, compact: bool) -> Result<String, String> {
     pin(&mut value, target);
     attach_write_report(&mut value);
     rheo_host::guidance::attach(&mut value, None);
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-    );
+    if compact {
+        serde_json::to_string(&value).map_err(|error| error.to_string())
+    } else {
+        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
+    }
+}
+
+/// Print a JSON value pinned to `target`.
+pub(crate) fn print(value: Value, target: &Path) -> Result<(), String> {
+    println!("{}", render(value, target, false)?);
     Ok(())
 }
 
 /// Print a compact JSON value pinned to `target` (for answers that keep the
 /// one-line `Json::render` / `Value::to_string` shape).
-pub(crate) fn print_compact(mut value: Value, target: &Path) -> Result<(), String> {
-    pin(&mut value, target);
-    rheo_host::guidance::attach(&mut value, None);
-    println!(
-        "{}",
-        serde_json::to_string(&value).map_err(|error| error.to_string())?
-    );
+pub(crate) fn print_compact(value: Value, target: &Path) -> Result<(), String> {
+    println!("{}", render(value, target, true)?);
     Ok(())
 }
 

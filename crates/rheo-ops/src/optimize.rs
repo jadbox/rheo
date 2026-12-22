@@ -12,7 +12,7 @@
 //! readable but not rewritten in place. A directory keeps the code/prose
 //! dispatch it has.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
@@ -56,20 +56,35 @@ pub(crate) fn optimize_command(args: &[String]) -> Result<ExitCode, String> {
         index += 1;
     }
     let target = target.unwrap_or_else(|| ".".to_string());
+    let base = match root.as_deref() {
+        Some(raw) if Path::new(raw).is_absolute() => PathBuf::from(raw),
+        Some(raw) => std::env::current_dir()
+            .map(|cwd| cwd.join(raw))
+            .unwrap_or_else(|_| PathBuf::from(raw)),
+        None => PathBuf::from("."),
+    };
+    let resolve = |path: &str| {
+        let path = Path::new(path);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            base.join(path)
+        }
+    };
     // A function target names its file: `FILE:FN` becomes `FN in FILE`, the
     // prompt the rewrite engine reads; the file is the unit it rewrites.
     let (prompt, prose) = match target.rsplit_once(':') {
-        Some((file, name)) if !file.is_empty() && !name.is_empty() && Path::new(file).exists() => {
+        Some((file, name)) if !file.is_empty() && !name.is_empty() && resolve(file).exists() => {
             (format!("optimize {name} in {file}"), false)
         }
         _ => {
-            let path = Path::new(&target);
+            let path = resolve(&target);
             if !path.exists() {
                 return Err(format!(
                     "optimize: `{target}` does not name a file or directory"
                 ));
             }
-            let prose = rheo_code::code_reader::is_prose_path(path);
+            let prose = rheo_code::code_reader::is_prose_path(&path);
             if prose {
                 (format!("condense {target}"), true)
             } else {

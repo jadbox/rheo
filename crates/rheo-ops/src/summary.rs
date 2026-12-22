@@ -56,7 +56,31 @@ pub(crate) fn maybe_summary(args: &[String]) -> Result<Option<ExitCode>, String>
 }
 
 pub(crate) fn summary_path(path: &Path, json: bool) -> Result<ExitCode, String> {
-    if path.is_dir() {
+    let display = path.display().to_string();
+    let resolved = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|error| format!("summary: cwd: {error}"))?
+            .join(path)
+    };
+    let (code, stdout, stderr) = run_summary(&display, &resolved, json)?;
+    print!("{stdout}");
+    eprint!("{stderr}");
+    Ok(code)
+}
+
+/// Execute a summary against an already resolved path, keeping the display
+/// path separate so workspace-root calls print relative citations.
+pub(crate) fn run_summary(
+    display: &str,
+    resolved: &Path,
+    json: bool,
+) -> Result<(ExitCode, String, String), String> {
+    if !resolved.exists() {
+        return Err(format!("{display} is not a file or a directory"));
+    }
+    if resolved.is_dir() {
         // A project overview is the existing audit inventory, not a second
         // directory condenser.
         if json {
@@ -65,21 +89,31 @@ pub(crate) fn summary_path(path: &Path, json: bool) -> Result<ExitCode, String> 
                     .to_string(),
             );
         }
-        return crate::code_prompts::audit_path(&path.to_string_lossy(), false);
+        let resolved = resolved.display().to_string();
+        let (outcome, stdout, stderr) =
+            crate::out::capture(|| crate::code_prompts::audit_path(&resolved, false));
+        return match outcome {
+            Ok(Ok(code)) => Ok((code, stdout, stderr)),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err("summary panicked".to_string()),
+        };
     }
-    if crate::ask::is_document_file(path) {
-        return prose_summary(path, json);
+    if crate::ask::is_document_file(resolved) {
+        return prose_summary(display, resolved, json);
     }
-    if rheo_code::code_reader::is_code_path(path) {
-        return code_summary(path, json);
+    if rheo_code::code_reader::is_code_path(resolved) {
+        return code_summary(display, resolved, json);
     }
     Err(format!(
-        "{} is not a document or code file to summarize",
-        path.display()
+        "{display} is not a document or code file to summarize"
     ))
 }
 
-fn prose_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
+fn prose_summary(
+    display: &str,
+    path: &Path,
+    json: bool,
+) -> Result<(ExitCode, String, String), String> {
     let rest = vec!["--lossy".to_string()];
     let (code, json_out, _text_out) = crate::ask::condense_prose(&path.to_string_lossy(), &rest)?;
     let parsed: Value =
@@ -102,41 +136,48 @@ fn prose_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     let text = rheo_simplify::intent::strip_page_markers(text);
-    if json {
-        crate::json_out::print(
+    let stdout = if json {
+        let mut rendered = crate::json_out::render(
             serde_json::json!({
                 "status": "lossy",
                 "target_kind": "prose_document",
-                "file": path.display().to_string(),
+                "file": display,
                 "lossy": true,
                 "reduction_percent": reduction,
                 "text": text,
             }),
             path,
+            false,
         )?;
+        rendered.push('\n');
+        rendered
     } else {
-        println!("--- condensed prose (labelled lossy, not sound; {reduction:.1}% shorter) ---");
-        println!("{}", text.trim());
-    }
-    Ok(ExitCode::from(code))
+        format!(
+            "--- condensed prose (labelled lossy, not sound; {reduction:.1}% shorter) ---\n{}\n",
+            text.trim()
+        )
+    };
+    Ok((ExitCode::from(code), stdout, String::new()))
 }
 
-fn code_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
+fn code_summary(
+    display: &str,
+    path: &Path,
+    json: bool,
+) -> Result<(ExitCode, String, String), String> {
     let adapter = rheo_code::code_reader::adapter_for(path)
-        .ok_or_else(|| format!("{} has no code adapter", path.display()))?;
+        .ok_or_else(|| format!("{display} has no code adapter"))?;
     let language = adapter
         .language
         .filter(|_| adapter.has(rheo_code::code_reader::Verb::Read))
         .ok_or_else(|| {
             format!(
-                "{}: no `read` pass for {}; {}",
-                path.display(),
+                "{display}: no `read` pass for {}; {}",
                 adapter.name,
                 adapter.capabilities()
             )
         })?;
-    let source =
-        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let source = std::fs::read_to_string(path).map_err(|error| format!("{display}: {error}"))?;
     let report = rheo_code::code_reader::audit(language, &source);
     let explained = report
         .iter()
@@ -153,12 +194,12 @@ fn code_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
     if report.len() > 12 {
         lines.push(format!("… {} more", report.len() - 12));
     }
-    if json {
-        crate::json_out::print(
+    let stdout = if json {
+        let mut rendered = crate::json_out::render(
             serde_json::json!({
                 "status": "ok",
                 "target_kind": "code_file",
-                "file": path.display().to_string(),
+                "file": display,
                 "language": format!("{language:?}"),
                 "functions": report.len(),
                 "explained": explained,
@@ -166,20 +207,22 @@ fn code_summary(path: &Path, json: bool) -> Result<ExitCode, String> {
                 "summary": lines.join("\n"),
             }),
             path,
+            false,
         )?;
+        rendered.push('\n');
+        rendered
     } else {
-        println!(
-            "code summary: {} ({} functions, {} explained, {} refused)",
-            path.display(),
+        let mut output = format!(
+            "code summary: {display} ({} functions, {explained} explained, {} refused)\n",
             report.len(),
-            explained,
             report.len() - explained
         );
         for line in lines {
-            println!("  {line}");
+            output.push_str(&format!("  {line}\n"));
         }
-    }
-    Ok(ExitCode::SUCCESS)
+        output
+    };
+    Ok((ExitCode::SUCCESS, stdout, String::new()))
 }
 
 /// A top-level `summarize`/`overview` is the same question route, so the

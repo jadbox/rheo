@@ -445,7 +445,8 @@ pub(crate) fn commit_file(
             .map_err(|refusal| format!("{}: {}", refusal.code, refusal.detail))?;
     let backup = applied.backup.clone();
     let restore = format!("rheo undo --root {}", root.display());
-    let written = fs::read_to_string(file).map_err(|error| format!("heal: {file}: {error}"))?;
+    let written = fs::read_to_string(root.join(relative))
+        .map_err(|error| format!("heal: {file}: {error}"))?;
     fields
         .entry("before".to_string())
         .or_insert_with(|| json!(crate::content_gate::digest(before.unwrap_or(""))));

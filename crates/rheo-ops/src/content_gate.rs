@@ -13,10 +13,50 @@
 //! the user's tree is copied only after green and red-before, with a backup
 //! and a digest receipt.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+thread_local! {
+    static EDIT_ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+struct EditRootGuard(Option<PathBuf>);
+
+impl Drop for EditRootGuard {
+    fn drop(&mut self) {
+        EDIT_ROOT.with(|slot| *slot.borrow_mut() = self.0.take());
+    }
+}
+
+fn with_edit_root<T>(root: Option<PathBuf>, action: impl FnOnce() -> T) -> T {
+    let Some(root) = root else {
+        return action();
+    };
+    let previous = EDIT_ROOT.with(|slot| slot.borrow_mut().replace(root));
+    let _guard = EditRootGuard(previous);
+    action()
+}
+
+/// Resolve a source path relative to the active edit root when one is set.
+pub(crate) fn source_path(file: &str) -> PathBuf {
+    let path = Path::new(file);
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    EDIT_ROOT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|root| root.join(path))
+            .unwrap_or_else(|| path.to_path_buf())
+    })
+}
+
+pub(crate) fn resolve_source_path(file: &str) -> PathBuf {
+    source_path(file)
+}
 
 use serde_json::json;
 
@@ -109,6 +149,7 @@ pub(crate) struct ContentHeal<'a> {
     pub write: bool,
     pub as_json: bool,
     pub red_required: bool,
+    pub root: Option<&'a str>,
 }
 
 pub(crate) struct DiffWrite<'a> {
@@ -407,7 +448,7 @@ fn structured_content(
         as_json,
         red_required: _,
     } = options;
-    let before = fs::read_to_string(file).ok();
+    let before = fs::read_to_string(source_path(file)).ok();
     let shape = match crate::receipt::structured_shape(format, before.as_deref(), content) {
         Ok(shape) => shape,
         Err(reason) => {
@@ -477,7 +518,8 @@ fn structured_content(
     let (root, relative) = match movement_gate_locations(file) {
         Some(locations) => locations?,
         None => {
-            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let resolved_file = source_path(file);
+            let parent = resolved_file.parent().unwrap_or(Path::new("."));
             let fallback = existing_dir(parent);
             let root = match git_toplevel(&fallback) {
                 Ok(root) => root,
@@ -493,7 +535,7 @@ fn structured_content(
     let mut suite_warning = None;
     let mut worktree_witness = None;
     if let Some(command) = suite.command.as_deref() {
-        let file_exists = Path::new(file).exists();
+        let file_exists = source_path(file).exists();
         let effective_snapshot_files =
             effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
         let verdict = run_document_oracle(
@@ -625,19 +667,32 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
         write,
         as_json,
         red_required,
+        root,
     } = request;
-    let suite = OraclePolicy::new(suite, suite_timeout_ms);
-    let options = GateOptions {
-        goal,
-        intent,
-        suite: &suite,
-        snapshot_files,
-        write,
-        as_json,
-        red_required,
-    };
-    let kind = EditKind::classify(file)?;
-    kind.heal(file, content, options)
+    let root = root.map(|raw| {
+        let path = PathBuf::from(raw);
+        if path.is_absolute() {
+            path
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(&path))
+                .unwrap_or(path)
+        }
+    });
+    with_edit_root(root, || {
+        let suite = OraclePolicy::new(suite, suite_timeout_ms);
+        let options = GateOptions {
+            goal,
+            intent,
+            suite: &suite,
+            snapshot_files,
+            write,
+            as_json,
+            red_required,
+        };
+        let kind = EditKind::classify(file)?;
+        kind.heal(file, content, options)
+    })
 }
 
 // ---------------------------------------------------------------- script
@@ -645,7 +700,7 @@ pub(crate) fn content_heal(request: ContentHeal<'_>) -> Result<ExitCode, String>
 /// Shell scripts have a syntax check but no function contract or suite; the
 /// syntax check is the whole gate.
 fn shell_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<ExitCode, String> {
-    let before = match fs::read_to_string(file) {
+    let before = match fs::read_to_string(source_path(file)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("heal: {file}: {error}")),
@@ -752,13 +807,14 @@ fn syntax_only_content(
     let (root, relative) = match movement_gate_locations(file) {
         Some(locations) => locations?,
         None => {
-            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let resolved_file = source_path(file);
+            let parent = resolved_file.parent().unwrap_or(Path::new("."));
             let root = git_toplevel(&existing_dir(parent))?;
             let relative = relative_path(&root, file)?;
             (root, relative)
         }
     };
-    let existed = Path::new(file).exists();
+    let existed = source_path(file).exists();
     if existed && !tracked_at_head(&root, &relative)? {
         return Err(format!(
             "heal: {file} is not tracked in HEAD; commit it first so the write gate has a clean before-image (for bootstrap scaffolding, use your native editor and run the suite)"
@@ -839,7 +895,7 @@ fn script_content(
         as_json,
         red_required,
     } = options;
-    let before = match fs::read_to_string(file) {
+    let before = match fs::read_to_string(source_path(file)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("heal: {file}: {error}")),
@@ -852,7 +908,7 @@ fn script_content(
     if let Err(reason) = adapter.syntax_check(content) {
         return refused(file, goal, &format!("{kind} syntax: {reason}"), as_json);
     }
-    if !Path::new(file).exists() || before.is_empty() {
+    if !source_path(file).exists() || before.is_empty() {
         return syntax_only_content(
             file,
             content,
@@ -997,13 +1053,14 @@ fn script_content(
             .iter()
             .map(crate::edit_gate::ChangedUnit::to_json)
             .collect();
-    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let resolved_file = source_path(file);
+    let parent = resolved_file.parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
-    let file_exists = Path::new(file).exists();
+    let file_exists = source_path(file).exists();
     let effective_snapshot_files =
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
-    let test = suite.command_for(&root, Path::new(file))?;
+    let test = suite.command_for(&root, &source_path(file))?;
     let mut diffs = String::new();
     for name in &changed {
         let before_source =
@@ -1600,7 +1657,7 @@ fn prose_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<
         as_json,
         red_required: _,
     } = options;
-    let before = match fs::read_to_string(file) {
+    let before = match fs::read_to_string(source_path(file)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("heal: {file}: {error}")),
@@ -1968,7 +2025,8 @@ fn prose_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<
     let (root, relative) = match movement_gate_locations(file) {
         Some(locations) => locations?,
         None => {
-            let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+            let resolved_file = source_path(file);
+            let parent = resolved_file.parent().unwrap_or(Path::new("."));
             let root = git_toplevel(&existing_dir(parent))?;
             let relative = relative_path(&root, file)?;
             (root, relative)
@@ -1978,7 +2036,7 @@ fn prose_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<
     let mut suite_warning = None;
     let mut worktree_witness = None;
     let mut tree_state = None;
-    let file_exists = Path::new(file).exists();
+    let file_exists = source_path(file).exists();
     let effective_snapshot_files =
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
     if let Some(command) = suite.command.as_deref() {
@@ -2058,7 +2116,7 @@ fn prose_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<
         }
         return Ok(ExitCode::from(1));
     }
-    let existed = Path::new(file).exists();
+    let existed = source_path(file).exists();
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
@@ -2160,7 +2218,7 @@ fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<E
         as_json,
         red_required,
     } = options;
-    let before = match fs::read_to_string(file) {
+    let before = match fs::read_to_string(source_path(file)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("heal: {file}: {error}")),
@@ -2328,12 +2386,13 @@ fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<E
     .iter()
     .map(crate::edit_gate::ChangedUnit::to_json)
     .collect();
-    let root = git_toplevel(Path::new(file).parent().unwrap_or(Path::new(".")))?;
+    let resolved_file = source_path(file);
+    let root = git_toplevel(resolved_file.parent().unwrap_or(Path::new(".")))?;
     let relative = relative_path(&root, file)?;
-    let file_exists = Path::new(file).exists();
+    let file_exists = source_path(file).exists();
     let effective_snapshot_files =
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
-    let base_test = suite.command_for(&root, Path::new(file))?;
+    let base_test = suite.command_for(&root, &source_path(file))?;
     let test = if suite.test_source() == "derived" && !changed.is_empty() {
         let mut commands = rust_targeted_test_commands(&root, file, content, &changed, &base_test);
         for name in rheo_code::code_reader::changed_tests(
@@ -2575,7 +2634,7 @@ fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<E
         );
     }
     let suite_warning = suite.warning(suite_cancelled);
-    let existed_file = Path::new(file).exists();
+    let existed_file = source_path(file).exists();
     let write = crate::edit_gate::commit_file(
         &root,
         &relative,
@@ -2764,13 +2823,14 @@ fn suite_only_content(
         as_json,
         red_required: _,
     } = options;
-    let parent = Path::new(file).parent().unwrap_or(Path::new("."));
+    let resolved_file = source_path(file);
+    let parent = resolved_file.parent().unwrap_or(Path::new("."));
     let root = git_toplevel(&existing_dir(parent))?;
     let relative = relative_path(&root, file)?;
-    let file_exists = Path::new(file).exists();
+    let file_exists = source_path(file).exists();
     let effective_snapshot_files =
         effective_snapshot_files(&root, Some(&relative), file_exists, snapshot_files)?;
-    let test = suite.command_for(&root, Path::new(file))?;
+    let test = suite.command_for(&root, &source_path(file))?;
     let kind = rheo_code::code_reader::adapter_for(Path::new(file))
         .and_then(|adapter| adapter.language)
         .map(|language| language.name().to_ascii_lowercase())
@@ -2893,7 +2953,7 @@ fn suite_only_content(
     }
     let worktree_witness = verdict.into_witness();
     let suite_warning = suite.warning(suite_cancelled);
-    let existed_file = Path::new(file).exists();
+    let existed_file = source_path(file).exists();
     let diff_summary =
         rheo_host::write_report::diff_summary_between(&[file.to_string()], before, content);
     let red = if suite_cancelled {
@@ -3392,8 +3452,9 @@ fn rust_targeted_test_commands(
             push(format!("{base} {test_name}"));
         }
     }
-    let resolved_file = if Path::new(file).is_absolute() || Path::new(file).is_file() {
-        PathBuf::from(file)
+    let source = source_path(file);
+    let resolved_file = if source.is_absolute() || source.is_file() {
+        source
     } else {
         root.join(file)
     };
@@ -3885,12 +3946,13 @@ fn oracle_view(
 
 /// The path relative to the repository root, for an existing or a new file.
 fn relative_path(root: &Path, file: &str) -> Result<PathBuf, String> {
-    let absolute = if Path::new(file).is_absolute() {
-        PathBuf::from(file)
+    let source = source_path(file);
+    let absolute = if source.is_absolute() {
+        source
     } else {
         std::env::current_dir()
             .map_err(|error| format!("heal: cwd: {error}"))?
-            .join(file)
+            .join(source)
     };
     let absolute = crate::operations::lexical_normalize(&absolute);
     let root = crate::operations::lexical_normalize(root);

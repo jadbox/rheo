@@ -4,6 +4,8 @@
 //! in-process kernel. `rheo-cli` is a thin binary dispatcher; `rheo-serve`
 //! binds `/mcp` directly to `rheo_ops::kernel`.
 
+#[macro_use]
+mod out;
 mod common;
 pub mod kernel;
 

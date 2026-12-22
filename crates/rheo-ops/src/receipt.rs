@@ -939,6 +939,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             write,
             as_json,
             red_required,
+            root: root.as_deref(),
         });
     }
     if let Some(content) = content {
@@ -953,6 +954,7 @@ pub(crate) fn heal_command(args: &[String]) -> Result<ExitCode, String> {
             write,
             as_json,
             red_required,
+            root: root.as_deref(),
         });
     }
     if let Some(claim) = claim {

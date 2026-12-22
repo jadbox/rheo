@@ -15,10 +15,6 @@ use std::path::{Component, Path, PathBuf};
 /// cancellation warning. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides the limit.
 pub(crate) const MCP_SUITE_TIMEOUT_MS: u64 = 180_000;
 
-/// In-process operations swap process-global cwd and stdout/stderr fds. Only
-/// one may run at a time in a process; the resident MCP and service share it.
-static OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 pub(crate) fn mcp_suite_timeout_ms() -> u64 {
     std::env::var("RHEO_MCP_SUITE_TIMEOUT_MS")
         .ok()
@@ -235,31 +231,112 @@ impl Operation {
     }
 
     pub(crate) fn prepare_cli(&self) -> Result<(Vec<String>, Option<PathBuf>), String> {
+        let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
+        self.prepare_cli_at(&cwd, false)
+    }
+
+    fn prepare_in_process(&self) -> Result<(Vec<String>, Option<PathBuf>), String> {
+        let base_dir = operation_base_dir(self)?;
+        let mut prepared = self.prepare_cli_at(&base_dir, true)?;
+        let root_abs = match self.root() {
+            Some(raw) if Path::new(raw).is_absolute() => Some(PathBuf::from(raw)),
+            Some(_) => Some(base_dir.clone()),
+            None => None,
+        };
+        let cli = &mut prepared.0;
+        match self {
+            Self::Ask(_) | Self::Review(_) | Self::Optimize(_) | Self::Move(_) => {
+                if let Some(root) = &root_abs {
+                    cli.push("--root".to_string());
+                    cli.push(root.display().to_string());
+                }
+            }
+            Self::Gate(args) => {
+                if let Some(root) = &root_abs {
+                    cli.push("--root".to_string());
+                    cli.push(root.display().to_string());
+                }
+                if let Some(receipt) = &args.receipt {
+                    let path = Path::new(receipt);
+                    if !path.is_absolute()
+                        && let Some(index) = cli.iter().position(|arg| arg == "--receipt")
+                        && let Some(slot) = cli.get_mut(index + 1)
+                    {
+                        *slot = base_dir.join(path).display().to_string();
+                    }
+                }
+            }
+            Self::InspectImage(_) | Self::InspectVideo(_) => {
+                if let Some(root) = &root_abs {
+                    cli.push("--root".to_string());
+                    cli.push(root.display().to_string());
+                }
+            }
+            Self::Verify(args) => {
+                let path = Path::new(&args.path);
+                if !path.is_absolute()
+                    && let Some(index) = cli.iter().position(|arg| arg == "--verify")
+                    && let Some(slot) = cli.get_mut(index + 1)
+                {
+                    *slot = base_dir.join(path).display().to_string();
+                }
+            }
+            _ => {}
+        }
+        Ok(prepared)
+    }
+
+    fn prepare_cli_at(
+        &self,
+        base_dir: &Path,
+        absolute: bool,
+    ) -> Result<(Vec<String>, Option<PathBuf>), String> {
         if let Self::Edit(args) = self {
             if !args.edits.is_empty() {
-                return prepare_multi_edit(args);
+                return prepare_multi_edit_at(args, base_dir);
             }
             let path = args.path.clone().unwrap_or_default();
+            let mut resolved = path.clone();
+            let mut edit_root: Option<PathBuf> = None;
             if !args.is_patch
                 && !path.is_empty()
                 && !(args.root.is_none() && Path::new(&path).is_absolute())
             {
-                let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
-                let root = canonical_workspace_root(&cwd, args.root.as_deref())?;
+                let root = canonical_workspace_root(base_dir, args.root.as_deref())?;
                 let target = resolve_edit_target(&root, &path);
                 ensure_edit_target_in_root(&root, &target, &path)?;
+                resolved = target.display().to_string();
+                edit_root = Some(root);
             }
-            if args.create && !args.is_patch && !path.is_empty() && Path::new(&path).exists() {
-                return Err(format!(
-                    "create refused: {path} already exists; omit create or edit it"
-                ));
+            if args.is_patch && absolute {
+                edit_root = Some(
+                    crate::worktree::git_toplevel(base_dir)
+                        .unwrap_or_else(|_| base_dir.to_path_buf()),
+                );
             }
+            if args.create && !args.is_patch && !path.is_empty() {
+                let exists = if Path::new(&resolved).is_absolute() {
+                    Path::new(&resolved).exists()
+                } else {
+                    base_dir.join(&resolved).exists()
+                };
+                if exists {
+                    return Err(format!(
+                        "create refused: {path} already exists; omit create or edit it"
+                    ));
+                }
+            }
+            let read_path = if Path::new(&resolved).is_absolute() {
+                PathBuf::from(&resolved)
+            } else {
+                base_dir.join(&resolved)
+            };
             let content = if let Some(symbol) = &args.symbol {
                 let path = args
                     .path
                     .as_deref()
                     .ok_or_else(|| "`path` is required for a symbol edit".to_string())?;
-                let source = std::fs::read_to_string(path)
+                let source = std::fs::read_to_string(&read_path)
                     .map_err(|error| format!("edit: {path}: {error}"))?;
                 let whole = (args.old_string.is_none()).then_some(args.content.as_str());
                 apply_symbol_edit(
@@ -277,7 +354,7 @@ impl Operation {
                         let path = args.path.as_deref().ok_or_else(|| {
                             "`path` is required for an old/new replacement".to_string()
                         })?;
-                        let source = std::fs::read_to_string(path)
+                        let source = std::fs::read_to_string(&read_path)
                             .map_err(|error| format!("edit: {path}: {error}"))?;
                         replace_with_diagnostics(&source, path, old, new, args.replace_all)?
                     }
@@ -285,6 +362,7 @@ impl Operation {
                 }
             };
             let proposed = content_file(&content)?;
+            let target_arg = path;
             let mut cli = if args.is_patch {
                 let mut out = vec![
                     "heal".to_string(),
@@ -316,11 +394,15 @@ impl Operation {
                 }
                 out.push("--red-before".to_string());
                 out.push(args.red_before.clone());
+                if absolute && let Some(root) = &edit_root {
+                    out.push("--root".to_string());
+                    out.push(root.display().to_string());
+                }
                 out
             } else {
                 let mut out = vec![
                     "heal".to_string(),
-                    path,
+                    target_arg,
                     "--from".to_string(),
                     proposed.display().to_string(),
                 ];
@@ -343,6 +425,10 @@ impl Operation {
                 }
                 out.push("--red-before".to_string());
                 out.push(args.red_before.clone());
+                if absolute && let Some(root) = &edit_root {
+                    out.push("--root".to_string());
+                    out.push(root.display().to_string());
+                }
                 out
             };
             for snapshot in &args.snapshot_files {
@@ -2172,9 +2258,17 @@ fn apply_symbol_edit(
 /// `change edits:[...]`: materialize one multi-file patch from the current
 /// working files and route it through the same `heal --diff` gate, backup, and
 /// receipt as a hand-written patch.
+#[cfg(test)]
 fn prepare_multi_edit(args: &EditArgs) -> Result<(Vec<String>, Option<PathBuf>), String> {
     let cwd = std::env::current_dir().map_err(|error| format!("edit: cwd: {error}"))?;
-    let base = edit_base_dir(&cwd, args.root.as_deref());
+    prepare_multi_edit_at(args, &cwd)
+}
+
+fn prepare_multi_edit_at(
+    args: &EditArgs,
+    cwd: &Path,
+) -> Result<(Vec<String>, Option<PathBuf>), String> {
+    let base = edit_base_dir(cwd, args.root.as_deref());
     let git_root = crate::worktree::git_toplevel(&base)?
         .canonicalize()
         .map_err(|error| format!("edit: root {}: {error}", base.display()))?;
@@ -2602,90 +2696,19 @@ pub(crate) struct InProcessResult {
     pub stderr: String,
 }
 
-struct CurrentDirGuard {
-    original: PathBuf,
-}
-
-impl Drop for CurrentDirGuard {
-    fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.original);
-    }
-}
-
-fn capture_io<F>(
-    action: F,
-) -> Result<(Result<std::process::ExitCode, String>, String, String), String>
-where
-    F: FnOnce() -> Result<std::process::ExitCode, String>,
-{
-    use std::io::Write;
-    use std::os::unix::io::AsRawFd;
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().flush();
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir();
-    let out_path = dir.join(format!("rheo-mcp-out-{}-{stamp}", std::process::id()));
-    let err_path = dir.join(format!("rheo-mcp-err-{}-{stamp}", std::process::id()));
-    let out_file = std::fs::OpenOptions::new()
-        .create_new(true)
-        .read(true)
-        .write(true)
-        .open(&out_path)
-        .map_err(|error| format!("capture stdout: {error}"))?;
-    let err_file = match std::fs::OpenOptions::new()
-        .create_new(true)
-        .read(true)
-        .write(true)
-        .open(&err_path)
-    {
-        Ok(file) => file,
-        Err(error) => {
-            let _ = std::fs::remove_file(&out_path);
-            return Err(format!("capture stderr: {error}"));
+fn operation_base_dir(operation: &Operation) -> Result<PathBuf, String> {
+    let cwd = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
+    match operation.root() {
+        Some(raw) => {
+            let path = if Path::new(raw).is_absolute() {
+                PathBuf::from(raw)
+            } else {
+                cwd.join(raw)
+            };
+            path.canonicalize()
+                .map_err(|error| format!("root `{raw}`: {error}"))
         }
-    };
-    let out_fd = out_file.as_raw_fd();
-    let err_fd = err_file.as_raw_fd();
-    let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
-    let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
-    if saved_out < 0 || saved_err < 0 {
-        unsafe {
-            if saved_out >= 0 {
-                libc::close(saved_out);
-            }
-            if saved_err >= 0 {
-                libc::close(saved_err);
-            }
-        }
-        let _ = std::fs::remove_file(&out_path);
-        let _ = std::fs::remove_file(&err_path);
-        return Err("capture: dup failed".to_string());
-    }
-    unsafe {
-        libc::dup2(out_fd, libc::STDOUT_FILENO);
-        libc::dup2(err_fd, libc::STDERR_FILENO);
-    }
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(action));
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().flush();
-    unsafe {
-        libc::dup2(saved_out, libc::STDOUT_FILENO);
-        libc::dup2(saved_err, libc::STDERR_FILENO);
-        libc::close(saved_out);
-        libc::close(saved_err);
-    }
-    drop(out_file);
-    drop(err_file);
-    let stdout = std::fs::read_to_string(&out_path).unwrap_or_default();
-    let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
-    let _ = std::fs::remove_file(&out_path);
-    let _ = std::fs::remove_file(&err_path);
-    match outcome {
-        Ok(result) => Ok((result, stdout, stderr)),
-        Err(_) => Err("operation panicked".to_string()),
+        None => Ok(cwd),
     }
 }
 
@@ -2809,6 +2832,38 @@ fn execute_native(
                 }),
             })
         }
+        Operation::Summarize(args) => {
+            let base = match operation_base_dir(operation) {
+                Ok(base) => base,
+                Err(error) => {
+                    return Some(Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }));
+                }
+            };
+            let path = Path::new(&args.path);
+            let resolved = if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                base.join(path)
+            };
+            Some(
+                match crate::summary::run_summary(&args.path, &resolved, false) {
+                    Ok((code, stdout, stderr)) => Ok(InProcessResult {
+                        code: Ok(code),
+                        stdout,
+                        stderr,
+                    }),
+                    Err(error) => Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }),
+                },
+            )
+        }
         Operation::Undo(args) => {
             let root = Path::new(args.root.as_deref().unwrap_or("."));
             Some(
@@ -2871,15 +2926,7 @@ pub(crate) fn execute_in_process_with_mode(
     if let Some(native) = execute_native(operation, confined) {
         return native;
     }
-    let _serial = OPERATION_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let original = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
-    if let Some(root) = operation.root() {
-        std::env::set_current_dir(root).map_err(|error| format!("root `{root}`: {error}"))?;
-    }
-    let _guard = CurrentDirGuard { original };
-    let (cli, cleanup) = operation.prepare_cli()?;
+    let (cli, cleanup) = operation.prepare_in_process()?;
     if matches!(
         operation,
         Operation::InspectImage(_) | Operation::InspectVideo(_)
@@ -2913,17 +2960,18 @@ pub(crate) fn execute_in_process_with_mode(
     // Write/gate previews are JSON inside MCP only to populate structured
     // content; skip the repeated full-tree/model snapshot pin there because
     // the MCP layer owns its session metadata and text rendering.
-    let (result, stdout, stderr) = if matches!(
+    let (outcome, stdout, stderr) = if matches!(
         canonical,
         "edit" | "optimize" | "gate" | "verify" | "undo" | "move"
     ) {
-        crate::json_out::without_pin(|| capture_io(run))?
+        crate::json_out::without_pin(|| crate::out::capture(run))
     } else {
-        capture_io(run)?
+        crate::out::capture(run)
     };
     if let Some(path) = cleanup {
         let _ = std::fs::remove_file(path);
     }
+    let result = outcome.map_err(|_| "operation panicked".to_string())?;
     Ok(InProcessResult {
         code: result,
         stdout,
