@@ -236,6 +236,31 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 .then(|| PathBuf::from("domains/catalog.json"))
                 .filter(|path| path.is_file())
         });
+        // Unified folding path: enfold universal laws and cross-language code
+        // forms from the exact same `inputs` handed to domain training.
+        let is_library = domain_source.as_deref() == Some("library");
+        for input in &inputs {
+            let Ok(ref text) = input.content else {
+                continue;
+            };
+            let origin = if is_library {
+                format!("library:{}", input.key)
+            } else {
+                "session:train".to_string()
+            };
+            let source_kind = if input.kind == "code" {
+                "code"
+            } else {
+                "prose"
+            };
+            let _ = rheo_host::holon_router::enfold_source(
+                &dir,
+                if is_library { "library" } else { "train" },
+                &origin,
+                source_kind,
+                text,
+            );
+        }
         let mut accepted = Vec::new();
         let report = if inputs.is_empty() && skipped_existing > 0 {
             existing_domain_report(&dir, skipped_existing)?
@@ -726,7 +751,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model compact|scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model forms|compact|scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
@@ -1264,6 +1289,18 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
                         );
                     }
                 }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "forms" => {
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&rheo_host::holon_router::forms_report_json(&dir))
+                        .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!("{}", rheo_host::holon_router::render_forms_report(&dir));
             }
             Ok(ExitCode::SUCCESS)
         }

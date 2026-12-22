@@ -1150,6 +1150,7 @@ pub struct UnsolvedTaskDiagnosis {
     pub reason_code: String,
     pub task: String,
     pub missing: Vec<String>,
+    pub matched_plans: Vec<MatchedCodePlan>,
     pub field_summary: String,
 }
 
@@ -1302,11 +1303,14 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
                 .to_string(),
         );
     }
+    let matched_plans = model_dir
+        .map(|dir| match_code_forms(dir, task))
+        .unwrap_or_default();
     let has_concrete_op = lower.contains("replace ")
         || lower.contains("compare ")
         || lower.contains("check ")
         || lower.contains("solve ");
-    let reason_code = if has_concrete_op {
+    let reason_code = if has_concrete_op || !matched_plans.is_empty() {
         "missing_knowledge".to_string()
     } else {
         missing.push(
@@ -1323,6 +1327,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         reason_code,
         task: task.trim().to_string(),
         missing,
+        matched_plans,
         field_summary,
     }
 }
@@ -1589,8 +1594,220 @@ const FORM_LAWS: &[FormLaw] = &[
     },
 ];
 
-/// Extract strictly delexicalized universal forms from prose or Rust code at
-/// `k = 1` (no unit test required, zero raw paths/symbols/quotes).
+struct CodeFormTemplate {
+    shape: &'static str,
+    slots: &'static [&'static str],
+    skeleton: &'static [&'static str],
+    principle: &'static str,
+    law_tags: &'static [&'static str],
+    match_keywords: &'static [&'static str],
+    prose_all: &'static [&'static str],
+    code_all: &'static [&'static str],
+}
+
+/// Cross-language, reuse-worthy code forms (never raw snippets). Each row is
+/// parameterized with typed holes and paired with governing `FORM_LAWS` tags
+/// so templates and universal laws unfold hand-in-hand during synthesis.
+const CODE_FORMS: &[CodeFormTemplate] = &[
+    CodeFormTemplate {
+        shape: "load_parse_validate_default",
+        slots: &["?source", "?schema", "?default", "?err"],
+        skeleton: &[
+            "check ?source exists else return ?default",
+            "read raw bytes from ?source",
+            "parse bytes into ?schema",
+            "validate version/invariants or return ?err",
+        ],
+        principle: "load optional structured state with explicit default-on-absent and schema version validation",
+        law_tags: &["contract", "soundness"],
+        match_keywords: &["load", "loader", "config", "state", "parse", "manifest"],
+        prose_all: &["load", "schema"],
+        code_all: &["exists()", "from_str"],
+    },
+    CodeFormTemplate {
+        shape: "atomic_stage_commit",
+        slots: &["?target", "?payload", "?tmp", "?err"],
+        skeleton: &[
+            "ensure parent directory exists",
+            "serialize ?payload deterministically",
+            "write full bytes to ?tmp",
+            "atomically rename ?tmp -> ?target or return ?err",
+        ],
+        principle: "persist state atomically via temp file + rename so crashes never leave half-written files",
+        law_tags: &["durability", "contract"],
+        match_keywords: &["atomic", "write", "writer", "persist", "save", "store"],
+        prose_all: &["atomic", "write"],
+        code_all: &[".tmp", "rename("],
+    },
+    CodeFormTemplate {
+        shape: "lookup_or_compute_cache",
+        slots: &["?key", "?stamp", "?value", "?compute"],
+        skeleton: &[
+            "derive canonical (?key, ?stamp)",
+            "return cached ?value on exact stamp hit",
+            "run ?compute on miss",
+            "store (?key, ?stamp, ?value) under bounded cap",
+        ],
+        principle: "cache expensive derivations keyed by content stamp; never treat a stale cache as truth",
+        law_tags: &["bounds", "idempotence"],
+        match_keywords: &["cache", "memo", "index", "snapshot", "stamp"],
+        prose_all: &["cache", "stamp"],
+        code_all: &["mtime", "cache"],
+    },
+    CodeFormTemplate {
+        shape: "validate_transform_emit",
+        slots: &["?input", "?output", "?err"],
+        skeleton: &[
+            "normalize ?input",
+            "guard preconditions; return ?err early on invalid input",
+            "apply pure deterministic transform",
+            "emit typed ?output with provenance",
+        ],
+        principle: "structure pipelines as normalize -> guard -> pure transform -> typed output",
+        law_tags: &["precision", "simplicity", "contract"],
+        match_keywords: &[
+            "transform",
+            "convert",
+            "pipeline",
+            "normalize",
+            "compile",
+            "parser",
+        ],
+        prose_all: &["normalize", "transform"],
+        code_all: &["trim()", "Result<"],
+    },
+    CodeFormTemplate {
+        shape: "bounded_retry_loop",
+        slots: &["?attempt", "?max_attempts", "?oracle", "?err"],
+        skeleton: &[
+            "initialize ?attempt = 0",
+            "while ?attempt < ?max_attempts: propose candidate",
+            "evaluate ?oracle; return candidate on pass",
+            "increment ?attempt; return ?err when exhausted",
+        ],
+        principle: "bound iterative repair/retry loops explicitly and refuse with the last witness when exhausted",
+        law_tags: &["bounds", "testing", "contract"],
+        match_keywords: &["retry", "loop", "heal", "repair", "bounded", "iterate"],
+        prose_all: &["bound", "loop"],
+        code_all: &["while ", "Err("],
+    },
+    CodeFormTemplate {
+        shape: "dispatch_table_router",
+        slots: &["?raw_input", "?intent", "?handler", "?err"],
+        skeleton: &[
+            "normalize ?raw_input into canonical key",
+            "classify into closed ?intent enum",
+            "dispatch to owning ?handler",
+            "return named refusal ?err for unmatched input",
+        ],
+        principle: "route commands/requests through one canonical classifier rather than ad-hoc fallback waterfalls",
+        law_tags: &["simplicity", "modularity", "soundness"],
+        match_keywords: &[
+            "route", "router", "dispatch", "command", "cli", "handler", "endpoint",
+        ],
+        prose_all: &["route", "canonical"],
+        code_all: &["match ", "None"],
+    },
+    CodeFormTemplate {
+        shape: "batch_fail_fast_digest",
+        slots: &["?items", "?step", "?digest"],
+        skeleton: &[
+            "filter to pending ?items",
+            "for each item run ?step and record status",
+            "stop on first failure with diagnostic/recovery hint",
+            "emit compact 1-line-per-item ?digest",
+        ],
+        principle: "execute multi-step queues fail-fast and return a compact digest naming the exact stopping point",
+        law_tags: &["bounds", "contract"],
+        match_keywords: &["batch", "queue", "runner", "tasks", "digest", "workflow"],
+        prose_all: &["batch", "fail"],
+        code_all: &["for ", "break;"],
+    },
+    CodeFormTemplate {
+        shape: "partition_diff_report",
+        slots: &["?left", "?right", "?agree", "?conflict", "?gaps"],
+        skeleton: &[
+            "extract canonical keyed items from ?left and ?right",
+            "pair identical keys as ?agree or polarity-inverted ?conflict",
+            "collect unmatched items into ?gaps (left_only / right_only)",
+            "return both sides' spans for every conflict",
+        ],
+        principle: "compare two sources by partitioning into agreements, two-span conflicts, and one-sided gaps",
+        law_tags: &["provenance", "soundness"],
+        match_keywords: &[
+            "compare",
+            "diff",
+            "merge",
+            "reconcile",
+            "conflict",
+            "contradiction",
+        ],
+        prose_all: &["contradiction", "span"],
+        code_all: &["left_only", "right_only"],
+    },
+    CodeFormTemplate {
+        shape: "delexicalize_and_stage",
+        slots: &["?raw", "?holes", "?origin", "?pool"],
+        skeleton: &[
+            "replace concrete literals/paths in ?raw with typed ?holes",
+            "attach privacy-safe ?origin (public key or blind hash)",
+            "enfold into ?pool as Latent at k=1",
+            "activate only on corroboration; quiet on counterexample",
+        ],
+        principle: "protect privacy at ingestion by delexicalizing into typed holes before storing in shared state",
+        law_tags: &["privacy", "learning", "epistemic"],
+        match_keywords: &[
+            "privacy",
+            "anonymize",
+            "redact",
+            "blind",
+            "stage",
+            "template",
+            "learn",
+        ],
+        prose_all: &["privacy", "shape"],
+        code_all: &["blind_party", "staging"],
+    },
+    CodeFormTemplate {
+        shape: "preview_gate_commit",
+        slots: &["?plan", "?write_flag", "?oracle", "?receipt"],
+        skeleton: &[
+            "compute deterministic ?plan / diff read-only",
+            "if !?write_flag return preview ?plan without mutating",
+            "verify ?oracle precondition against current snapshot",
+            "commit atomically and emit ?receipt",
+        ],
+        principle: "separate planning from mutation: always preview first and commit only under an explicit flag and green gate",
+        law_tags: &["safety", "durability", "contract"],
+        match_keywords: &[
+            "preview",
+            "commit",
+            "apply",
+            "patch",
+            "edit",
+            "transaction",
+            "gate",
+        ],
+        prose_all: &["preview", "gate"],
+        code_all: &["!write", "preview"],
+    },
+];
+
+/// A learned cross-language code form paired with the active universal laws
+/// that govern implementing it for a task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchedCodePlan {
+    pub shape: String,
+    pub activity: String,
+    pub slots: Vec<String>,
+    pub skeleton: Vec<String>,
+    pub principle: String,
+    pub source_refs: Vec<String>,
+    pub governing_laws: Vec<String>,
+}
+
+/// Extract strictly delexicalized universal forms AND cross-language code forms
+/// from prose or code at `k = 1` (no unit test required, zero raw paths/quotes).
 pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCandidate> {
     let lower = text.to_ascii_lowercase();
     let mut forms = Vec::new();
@@ -1614,17 +1831,42 @@ pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCan
             });
         }
     }
+    for cf in CODE_FORMS {
+        let matched = if source_kind == "prose" {
+            cf.prose_all.iter().all(|cue| lower.contains(cue))
+        } else if source_kind == "code" {
+            cf.code_all.iter().all(|cue| text.contains(cue))
+        } else {
+            false
+        };
+        if matched {
+            let mut tags: BTreeSet<String> = cf.law_tags.iter().map(|t| (*t).to_string()).collect();
+            tags.insert(cf.shape.to_string());
+            tags.insert("code_form".to_string());
+            forms.push(BlindedCandidate {
+                kind: "code_form".to_string(),
+                pattern: json!({
+                    "shape": cf.shape,
+                    "slots": cf.slots,
+                    "skeleton": cf.skeleton,
+                    "principle": cf.principle,
+                    "source_kind": source_kind,
+                }),
+                tags,
+            });
+        }
+    }
     forms
 }
 
-/// Enfold universal forms extracted from `text` directly into the shared
-/// staging field (Bohm & Hiley §5.2, §15.12). First encounter enters as
-/// `Latent` (`k = 1`, no unit test needed); a matching shape/tag from the
-/// opposite channel (`prose` <-> `code`) activates BOTH records via
-/// `DocCodeMatch` unless a counterexample has quieted them.
-pub fn enfold_from_content(
+/// One unified folding entry point shared by `read`, `ask "train ./"`, and
+/// `rheo train library`. Records privacy-safe provenance (`library:<name>` or
+/// `session:<blind_id>`) and activates `Latent -> Active` symmetrically across
+/// `prose` <-> `code` (`DocCodeMatch`).
+pub fn enfold_source(
     model_dir: &Path,
     party: &str,
+    origin: &str,
     source_kind: &str,
     text: &str,
 ) -> Result<Vec<(String, privacy::FormActivity)>, String> {
@@ -1665,11 +1907,214 @@ pub fn enfold_from_content(
             dirty = false;
         }
         let channel = opposite_channel_match.then_some(privacy::CorroborationChannel::DocCodeMatch);
-        let activity = privacy::enfold_form(model_dir, party, &candidate, channel)?;
+        let activity =
+            privacy::enfold_form_with_origin(model_dir, party, &candidate, channel, origin)?;
         pool = privacy::load_staging(model_dir)?;
         outcomes.push((shape, activity));
     }
     Ok(outcomes)
+}
+
+/// Compatibility wrapper delegating directly to the unified `enfold_source`.
+pub fn enfold_from_content(
+    model_dir: &Path,
+    party: &str,
+    source_kind: &str,
+    text: &str,
+) -> Result<Vec<(String, privacy::FormActivity)>, String> {
+    enfold_source(
+        model_dir,
+        party,
+        &format!("session:{party}"),
+        source_kind,
+        text,
+    )
+}
+
+/// Match an imperative code task against learned cross-language `code_form`
+/// templates AND pair each match with the active universal `FORM_LAWS` whose
+/// tags overlap, so templates and laws work hand-in-hand during synthesis.
+pub fn match_code_forms(model_dir: &Path, task: &str) -> Vec<MatchedCodePlan> {
+    let lower = task.to_ascii_lowercase();
+    let Ok(pool) = privacy::load_staging(model_dir) else {
+        return Vec::new();
+    };
+    let mut active_laws: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut seen_shapes: BTreeSet<String> = BTreeSet::new();
+    let mut plans: Vec<MatchedCodePlan> = Vec::new();
+
+    for mut rec in pool.records.clone() {
+        rec.recompute_activity();
+        if rec.candidate.kind != "code_form"
+            && rec.activity == privacy::FormActivity::Active
+            && let (Some(shape), Some(principle)) = (
+                rec.candidate.pattern.get("shape").and_then(Value::as_str),
+                rec.candidate
+                    .pattern
+                    .get("principle")
+                    .and_then(Value::as_str),
+            )
+        {
+            for tag in &rec.candidate.tags {
+                if tag != shape {
+                    active_laws.insert((tag.clone(), format!("{shape}: {principle}")));
+                }
+            }
+        }
+    }
+
+    for mut rec in pool.records {
+        rec.recompute_activity();
+        if rec.candidate.kind != "code_form" || rec.activity == privacy::FormActivity::Quiescent {
+            continue;
+        }
+        let Some(shape) = rec.candidate.pattern.get("shape").and_then(Value::as_str) else {
+            continue;
+        };
+        if seen_shapes.contains(shape) {
+            continue;
+        }
+        let Some(spec) = CODE_FORMS.iter().find(|cf| cf.shape == shape) else {
+            continue;
+        };
+        if !spec.match_keywords.iter().any(|kw| lower.contains(kw)) {
+            continue;
+        }
+        seen_shapes.insert(shape.to_string());
+        let mut governing_laws: Vec<String> = active_laws
+            .iter()
+            .filter(|(tag, _)| spec.law_tags.contains(&tag.as_str()))
+            .map(|(_, line)| line.clone())
+            .collect();
+        governing_laws.sort();
+        governing_laws.dedup();
+        plans.push(MatchedCodePlan {
+            shape: shape.to_string(),
+            activity: format!("{:?}", rec.activity).to_ascii_lowercase(),
+            slots: spec.slots.iter().map(|s| (*s).to_string()).collect(),
+            skeleton: spec.skeleton.iter().map(|s| (*s).to_string()).collect(),
+            principle: spec.principle.to_string(),
+            source_refs: rec.source_refs.into_iter().collect(),
+            governing_laws,
+        });
+    }
+    plans
+}
+
+/// Compact human-readable and JSON report for `rheo model forms`, grouped by
+/// universal laws vs cross-language `code_form` templates, with provenance.
+pub fn forms_report_json(model_dir: &Path) -> Value {
+    let Ok(pool) = privacy::load_staging(model_dir) else {
+        return json!({"status": "ok", "latent": 0, "active": 0, "quiescent": 0, "forms": [], "templates": []});
+    };
+    let (mut latent, mut active, mut quiescent) = (0usize, 0usize, 0usize);
+    let mut forms = Vec::new();
+    let mut templates = Vec::new();
+    for mut rec in pool.records {
+        rec.recompute_activity();
+        let activity = match rec.activity {
+            privacy::FormActivity::Latent => {
+                latent += 1;
+                "latent"
+            }
+            privacy::FormActivity::Active => {
+                active += 1;
+                "active"
+            }
+            privacy::FormActivity::Quiescent => {
+                quiescent += 1;
+                "quiescent"
+            }
+        };
+        let shape = rec
+            .candidate
+            .pattern
+            .get("shape")
+            .and_then(Value::as_str)
+            .unwrap_or(&rec.candidate.kind);
+        let entry = json!({
+            "activity": activity,
+            "kind": rec.candidate.kind,
+            "shape": shape,
+            "principle": rec.candidate.pattern.get("principle"),
+            "slots": rec.candidate.pattern.get("slots"),
+            "skeleton": rec.candidate.pattern.get("skeleton"),
+            "channels": rec.channels,
+            "from": rec.source_refs,
+            "counterexamples": rec.counterexamples,
+        });
+        if rec.candidate.kind == "code_form" {
+            templates.push(entry);
+        } else {
+            forms.push(entry);
+        }
+    }
+    json!({
+        "status": "ok",
+        "latent": latent,
+        "active": active,
+        "quiescent": quiescent,
+        "forms": forms,
+        "templates": templates,
+    })
+}
+
+pub fn render_forms_report(model_dir: &Path) -> String {
+    let report = forms_report_json(model_dir);
+    let latent = report["latent"].as_u64().unwrap_or(0);
+    let active = report["active"].as_u64().unwrap_or(0);
+    let quiescent = report["quiescent"].as_u64().unwrap_or(0);
+    let mut lines = vec![format!(
+        "model forms: {latent} latent, {active} active, {quiescent} quiescent"
+    )];
+    let mut push_group = |title: &str, items: Option<&Vec<Value>>| {
+        let Some(items) = items else {
+            return;
+        };
+        if items.is_empty() {
+            return;
+        }
+        lines.push(format!("\n{title}:"));
+        let mut seen = BTreeSet::new();
+        for item in items {
+            let act = item["activity"].as_str().unwrap_or("latent");
+            let kind = item["kind"].as_str().unwrap_or("form");
+            let shape = item["shape"].as_str().unwrap_or("?");
+            let key = format!("{act}|{kind}|{shape}");
+            if !seen.insert(key) {
+                continue;
+            }
+            let from: Vec<&str> = item["from"]
+                .as_array()
+                .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let origin = if from.is_empty() {
+                "origin: legacy".to_string()
+            } else {
+                format!("from: {}", from.join(", "))
+            };
+            let principle = item["principle"].as_str().unwrap_or("");
+            lines.push(format!(
+                "  [{act}] {kind}: {shape} — {principle} ({origin})"
+            ));
+            if let Some(skel) = item["skeleton"].as_array() {
+                let steps: Vec<&str> = skel.iter().filter_map(Value::as_str).collect();
+                lines.push(format!("    steps: {}", steps.join(" -> ")));
+            }
+            if let Some(cex) = item["counterexamples"].as_array()
+                && !cex.is_empty()
+            {
+                let cs: Vec<&str> = cex.iter().filter_map(Value::as_str).collect();
+                lines.push(format!("    counterexamples: {}", cs.join(", ")));
+            }
+        }
+    };
+    push_group(
+        "Cross-language code forms (templates)",
+        report["templates"].as_array(),
+    );
+    push_group("Universal laws", report["forms"].as_array());
+    lines.join("\n")
 }
 
 /// Render a compact summary of the shared enfolded field (`latent`, `active`,
@@ -3014,6 +3459,66 @@ mod tests {
         assert!(
             summary.contains("active") && summary.contains("1 quiescent"),
             "{summary}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v18_cross_language_code_forms_unfold_with_laws_and_provenance() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v18-code-forms-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+
+        // 1. Public library doc starts Latent with readable `library:*` provenance.
+        let prose = "Always write state atomically via temp rename and validate schema on load. Keep Observed separate from Inferred. A named refusal prevents silent failure.";
+        enfold_source(&models, "library", "library:handbook.md", "prose", prose).unwrap();
+        let report_1 = render_forms_report(&models);
+        assert!(report_1.contains("library:handbook.md"), "{report_1}");
+        assert!(report_1.contains("atomic_stage_commit"), "{report_1}");
+        assert!(report_1.contains("[latent]"), "{report_1}");
+
+        // 2. Private session code activates matching forms via DocCodeMatch and blinds origin.
+        let code = "fn save(p: &Path) -> Result<(), String> { let tmp = p.with_extension(\"tmp\"); fs::rename(tmp, p).map_err(|e| format!(\"{e}\"))?; if p.exists() { let _ = serde_json::from_str::<String>(\"\"); } return Err(\"nope\".into()); }";
+        enfold_source(&models, "secret_alice", "src/secret.rs", "code", code).unwrap();
+        let report_2 = render_forms_report(&models);
+        assert!(report_2.contains("[active]"), "{report_2}");
+        assert!(
+            !report_2.contains("secret_alice"),
+            "raw party leaked: {report_2}"
+        );
+        assert!(
+            !report_2.contains("src/secret.rs"),
+            "raw path leaked: {report_2}"
+        );
+        assert!(report_2.contains("session:"), "{report_2}");
+
+        // 3. Task planning unfolds learned code_form + governing active laws hand-in-hand.
+        let diag = diagnose_unsolved_task("build an atomic config loader", Some(&models));
+        assert_eq!(diag.reason_code, "missing_knowledge", "{diag:?}");
+        assert!(
+            diag.matched_plans
+                .iter()
+                .any(|p| p.shape == "atomic_stage_commit" && p.activity == "active"),
+            "{diag:?}"
+        );
+        assert!(
+            diag.matched_plans
+                .iter()
+                .any(|p| p.shape == "load_parse_validate_default"),
+            "{diag:?}"
+        );
+        assert!(
+            diag.matched_plans
+                .iter()
+                .any(|p| !p.governing_laws.is_empty()),
+            "expected governing active laws paired with code form: {diag:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

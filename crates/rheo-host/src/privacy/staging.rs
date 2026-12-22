@@ -57,6 +57,10 @@ pub struct StagingRecord {
     pub channels: BTreeSet<CorroborationChannel>,
     #[serde(default)]
     pub counterexamples: Vec<String>,
+    /// Privacy-safe origins where this form was learned (`library:<name>` for
+    /// public corpus entries, `session:<blind_id>` for private usage).
+    #[serde(default)]
+    pub source_refs: BTreeSet<String>,
 }
 
 impl StagingRecord {
@@ -249,6 +253,7 @@ pub fn stage_candidate(
                 activity: FormActivity::Active,
                 channels: BTreeSet::from([CorroborationChannel::SecondParty]),
                 counterexamples: Vec::new(),
+                source_refs: BTreeSet::new(),
             };
             rec.recompute_activity();
             pool.records.push(rec);
@@ -264,9 +269,24 @@ pub fn stage_candidate(
         activity: FormActivity::Latent,
         channels: BTreeSet::new(),
         counterexamples: Vec::new(),
+        source_refs: BTreeSet::new(),
     });
     save_staging(dir, &pool)?;
     Ok(StageOutcome::Staged)
+}
+
+/// Normalize a source origin label for the shared field: public `library:*`
+/// and `public:*` identifiers stay readable; everything else becomes a blind
+/// `session:<short_hmac>` ref so private paths never enter shared files.
+pub fn safe_origin_label(origin: &str) -> String {
+    let trimmed = origin.trim();
+    if super::scope::is_public_source(trimmed) {
+        return trimmed.to_string();
+    }
+    if let Some(rest) = trimmed.strip_prefix("session:") {
+        return format!("session:{}", blind_party(rest));
+    }
+    format!("session:{}", blind_party(trimmed))
 }
 
 /// Enfold a delexicalized form immediately at `k = 1` as `Latent` (no unit
@@ -278,10 +298,21 @@ pub fn enfold_form(
     candidate: &BlindedCandidate,
     channel: Option<CorroborationChannel>,
 ) -> Result<FormActivity, String> {
+    enfold_form_with_origin(dir, party, candidate, channel, &format!("session:{party}"))
+}
+
+pub fn enfold_form_with_origin(
+    dir: &Path,
+    party: &str,
+    candidate: &BlindedCandidate,
+    channel: Option<CorroborationChannel>,
+    origin: &str,
+) -> Result<FormActivity, String> {
     if candidate.kind.trim().is_empty() {
         return Err("staging: candidate kind is required".to_string());
     }
     let party_ref = blind_party(party);
+    let safe_origin = safe_origin_label(origin);
     let mut pool = load_staging(dir)?;
     if let Some(existing) = pool
         .records
@@ -289,6 +320,7 @@ pub fn enfold_form(
         .find(|record| record.candidate == *candidate)
     {
         existing.parties.insert(party_ref);
+        existing.source_refs.insert(safe_origin);
         if let Some(ch) = channel {
             existing.channels.insert(ch);
         }
@@ -307,6 +339,7 @@ pub fn enfold_form(
         activity: FormActivity::Latent,
         channels,
         counterexamples: Vec::new(),
+        source_refs: BTreeSet::from([safe_origin]),
     };
     record.recompute_activity();
     let activity = record.activity;
