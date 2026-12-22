@@ -11,7 +11,7 @@
 use rheo_host::conversation::{ConversationState, FollowupResolution, TurnObservation, TurnScope};
 use rheo_host::view::WorkspaceView;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -50,6 +50,92 @@ struct SessionCache {
     conversations: BTreeMap<String, ConversationState>,
     recent_acts: BTreeMap<String, Vec<String>>,
     pending_failures: BTreeMap<String, rheo_host::holon_router::FailureSignature>,
+    folded_digests: BTreeSet<String>,
+}
+
+fn apply_verified_edit_feedback(
+    sessions: &mut SessionCache,
+    root: &Path,
+    party: &str,
+    operation: &crate::operations::Operation,
+    structured: &Value,
+) {
+    let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root)) else {
+        return;
+    };
+    let mut paths: Vec<String> = Vec::new();
+    if let crate::operations::Operation::Edit(args) = operation {
+        if let Some(path) = &args.path {
+            paths.push(path.clone());
+        }
+        for edit in &args.edits {
+            paths.push(edit.path.clone());
+        }
+    }
+    if let Some(obj) = structured.get("changed").and_then(Value::as_array) {
+        for item in obj {
+            if let Some(p) = item.get("path").and_then(Value::as_str) {
+                paths.push(p.to_string());
+            }
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    for rel in paths {
+        if !rel.ends_with(".rs") && !rel.ends_with(".md") {
+            continue;
+        }
+        let full = if Path::new(&rel).is_absolute() {
+            PathBuf::from(&rel)
+        } else {
+            root.join(&rel)
+        };
+        let Ok(raw) = std::fs::read_to_string(&full) else {
+            continue;
+        };
+        let kind = if rel.ends_with(".rs") {
+            "code"
+        } else {
+            "prose"
+        };
+        let digest = format!(
+            "{}|{:x}",
+            full.display(),
+            rheo_reason::canonical::fnv1a64(raw.as_bytes())
+        );
+        if !sessions.folded_digests.insert(digest) {
+            continue;
+        }
+        let pool = rheo_host::privacy::load_staging(&model_dir).unwrap_or_default();
+        let _ = rheo_host::holon_router::fold(
+            &model_dir,
+            party,
+            &format!("session:{party}"),
+            rheo_host::holon_router::Fold::Source {
+                kind: kind.to_string(),
+                origin: format!("session:{party}"),
+                text: raw.clone(),
+            },
+        );
+        for rec in pool.records {
+            if rec.candidate.kind == "code_form" {
+                let tag_hit = rec
+                    .candidate
+                    .pattern
+                    .get("source_kind")
+                    .is_none_or(|v| v.as_str() == Some(kind));
+                if tag_hit {
+                    let _ = rheo_host::privacy::enfold_form(
+                        &model_dir,
+                        party,
+                        &rec.candidate,
+                        Some(rheo_host::privacy::CorroborationChannel::OracleGreen),
+                    );
+                }
+            }
+        }
+        let _ = rheo_host::holon_ledger::sync_field_to_ledger(&model_dir);
+    }
 }
 
 fn operation_recovery_hint(operation: &crate::operations::Operation) -> (String, String) {
@@ -125,20 +211,46 @@ fn record_mcp_chain(
         let _ =
             rheo_host::holon_router::record_causal_rule(root, model_dir.as_deref(), party, &rule);
     }
-    if !is_error
-        && canonical == "read"
-        && let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root))
-        && let Some(path) = structured.get("path").and_then(Value::as_str)
-    {
-        let source_kind = if path.ends_with(".rs") {
-            Some("code")
-        } else if path.ends_with(".md") || path.ends_with(".txt") {
-            Some("prose")
-        } else {
-            None
-        };
-        if let Some(kind) = source_kind {
-            let _ = rheo_host::holon_router::enfold_from_content(&model_dir, party, kind, content);
+    if !is_error && (canonical == "read" || canonical == "edit") {
+        if canonical == "edit" {
+            apply_verified_edit_feedback(sessions, root, party, operation, structured);
+        } else if let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root))
+            && let Some(path) = structured.get("path").and_then(Value::as_str)
+        {
+            let full = if Path::new(path).is_absolute() {
+                PathBuf::from(path)
+            } else {
+                root.join(path)
+            };
+            let source_kind = if path.ends_with(".rs") {
+                Some("code")
+            } else if path.ends_with(".md") || path.ends_with(".txt") {
+                Some("prose")
+            } else {
+                None
+            };
+            if let Some(kind) = source_kind
+                && let Ok(raw) = std::fs::read_to_string(&full)
+            {
+                let digest = format!(
+                    "{}|{:x}",
+                    full.display(),
+                    rheo_reason::canonical::fnv1a64(raw.as_bytes())
+                );
+                if sessions.folded_digests.insert(digest) {
+                    let _ = rheo_host::holon_router::fold(
+                        &model_dir,
+                        party,
+                        &format!("session:{party}"),
+                        rheo_host::holon_router::Fold::Source {
+                            kind: kind.to_string(),
+                            origin: format!("session:{party}"),
+                            text: raw,
+                        },
+                    );
+                    let _ = rheo_host::holon_ledger::sync_field_to_ledger(&model_dir);
+                }
+            }
         }
     }
     let history = sessions.recent_acts.entry(key).or_default();

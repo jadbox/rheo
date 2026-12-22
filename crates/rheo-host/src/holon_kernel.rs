@@ -140,7 +140,7 @@ pub fn synthesize_preview_patch(
         if access == holon_router::ParamAccess::Mutable {
             mutable_skipped.push(name.as_str());
         } else {
-            key_parts.push(format!("{name}.to_string()"));
+            key_parts.push(name.to_string());
         }
     }
     let key_expr = if key_parts.is_empty() {
@@ -151,6 +151,14 @@ pub fn synthesize_preview_patch(
     let has_receiver = sig.receiver.is_some();
     let sym = sig.symbol.as_str();
     let cache_prefix = if has_receiver { "self." } else { "" };
+    let key_note = if mutable_skipped.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "// WARNING: mutable param(s) excluded from cache key: {}\n",
+            mutable_skipped.join(", ")
+        )
+    };
     let cache_decl = if has_receiver {
         format!(
             "// Add field on owner struct: {sym}_cache: std::sync::Mutex<std::collections::BTreeMap<String, {cache_value_ty_raw}>>",
@@ -179,14 +187,9 @@ pub fn synthesize_preview_patch(
             sym_upper = sig.symbol.to_ascii_uppercase()
         )
     };
-    let mutable_comment = if mutable_skipped.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "// WARNING: mutable param(s) excluded from cache key: {}\n",
-            mutable_skipped.join(", ")
-        )
-    };
+    let mutable_comment = format!(
+        "{key_note}// Key derivation uses `Debug` (`format!(\"{{:?}}\", ...)`); parameters must implement Debug (and ideally Clone).\n"
+    );
     let call_args = sig
         .params
         .iter()
@@ -817,47 +820,6 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
                 .and_then(|sig| synthesize_preview_patch(sig, spec))
         });
         let probe = abductive_probe(&diag);
-        // Application feeds back into learning (Bohm & Hiley holomovement):
-        // a synthesized contract-preserving preview with derived tests is an
-        // `OracleGreen` witness for the matched code_form(s).
-        if let (Some(spec), Some(model_dir)) = (diag.inferred_spec.as_ref(), input.model_dir)
-            && spec.observed_signature.is_some()
-            && !spec.tests.is_empty()
-        {
-            let pool = crate::privacy::load_staging(model_dir).unwrap_or_default();
-            for plan in &diag.matched_plans {
-                let Some(rec) = pool
-                    .records
-                    .iter()
-                    .find(|r| r.candidate.kind == "code_form")
-                    .into_iter()
-                    .chain(pool.records.iter())
-                    .find(|r| {
-                        r.candidate.kind == "code_form"
-                            && r.candidate.pattern.get("shape").and_then(|v| v.as_str())
-                                == Some(plan.shape.as_str())
-                    })
-                else {
-                    continue;
-                };
-                let _ = crate::holon_router::fold(
-                    model_dir,
-                    input.party,
-                    &format!("session:{}", input.party),
-                    crate::holon_router::Fold::Source {
-                        kind: plan.shape.clone(),
-                        origin: format!("oracle:{}", spec.target),
-                        text: String::new(),
-                    },
-                );
-                let _ = crate::privacy::enfold_form(
-                    model_dir,
-                    input.party,
-                    &rec.candidate,
-                    Some(crate::privacy::CorroborationChannel::OracleGreen),
-                );
-            }
-        }
         let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
         if let Some(ref p) = preview {
             lines.push(format!("preview ({} via {}):", p.target, p.form));
@@ -1075,8 +1037,8 @@ pub fn load_config(path: &Path) -> Result<Config, String> {
                 .contains("pub fn load_config_or_default(path: &Path) -> Result<Config, String>"),
             "{loader_code}"
         );
-        // OracleGreen feedback: after previewing with derived tests, the
-        // matched `lookup_or_compute_cache` code_form is Active via OracleGreen.
+        // V21.1: preview is strictly read-only — it must NOT grant `OracleGreen`.
+        // `OracleGreen` is earned only by a verified `change` write.
         let pool = crate::privacy::load_staging(&models).unwrap();
         let cache_rec = pool
             .records
@@ -1087,13 +1049,21 @@ pub fn load_config(path: &Path) -> Result<Config, String> {
                         == Some("lookup_or_compute_cache")
             })
             .expect("cache code_form");
-        assert_eq!(cache_rec.activity, crate::privacy::FormActivity::Active);
         assert!(
-            cache_rec
+            !cache_rec
                 .channels
                 .contains(&crate::privacy::CorroborationChannel::OracleGreen),
-            "{:?}",
+            "preview must not grant OracleGreen: {:?}",
             cache_rec.channels
+        );
+        // V21.1: cache key uses Debug formatting, never `.to_string()` on params.
+        assert!(
+            !preview_code.contains("sql.to_string()"),
+            "preview must not call .to_string() on slice params: {preview_code}"
+        );
+        assert!(
+            preview_code.contains("format!(\"{:?}\", (sql, params))"),
+            "expected Debug key formatting: {preview_code}"
         );
         // Unified Fold/Unfold round-trip: enfold two unseen functions, unfold plans.
         let induced = holon_router::fold(

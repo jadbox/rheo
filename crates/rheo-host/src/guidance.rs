@@ -212,8 +212,33 @@ pub fn build(value: &Value, question: Option<&str>) -> Guidance {
     // 5. Abductive probes or gaps.
     if follow_ups.len() < MAX_FOLLOW_UPS {
         let probes = value
-            .get("abductive_probes")
+            .get("abductive_probe")
+            .or_else(|| value.get("abductive_probes"))
             .or_else(|| value.get("probes"));
+        if let Some(probe) = probes {
+            if let Some(question) = probe
+                .get("probe_question")
+                .and_then(Value::as_str)
+                .filter(|q| !q.is_empty())
+            {
+                push_unique(
+                    &mut follow_ups,
+                    &mut follow_seen,
+                    clean_detail(question),
+                    MAX_FOLLOW_UPS,
+                );
+            } else {
+                let probe_text = probe.to_string();
+                if probe_text.contains("missing") || probe_text.contains("probe") {
+                    push_unique(
+                        &mut follow_ups,
+                        &mut follow_seen,
+                        "Which missing premise would discharge the abductive probe?".to_string(),
+                        MAX_FOLLOW_UPS,
+                    );
+                }
+            }
+        }
         let gap = value
             .get("reason_code")
             .and_then(Value::as_str)
@@ -224,24 +249,15 @@ pub fn build(value: &Value, question: Option<&str>) -> Guidance {
                     .and_then(Value::as_str)
                     .filter(|status| matches!(*status, "unknown" | "refused" | "error"))
             });
-        if let Some(gap) = gap {
+        if follow_ups.len() < MAX_FOLLOW_UPS
+            && let Some(gap) = gap
+        {
             push_unique(
                 &mut follow_ups,
                 &mut follow_seen,
                 format!("Which source or attested claim resolves `{gap}`?"),
                 MAX_FOLLOW_UPS,
             );
-        }
-        if let Some(probes) = probes {
-            let probe_text = probes.to_string();
-            if probe_text.contains("missing") || probe_text.contains("probe") {
-                push_unique(
-                    &mut follow_ups,
-                    &mut follow_seen,
-                    "Which missing premise would discharge the abductive probe?".to_string(),
-                    MAX_FOLLOW_UPS,
-                );
-            }
         }
     }
 
