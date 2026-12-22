@@ -41,6 +41,60 @@ pub struct SynthesizedPreview {
     pub notes: Vec<String>,
 }
 
+/// One minimal abductive boundary probe: when a task cannot be solved from
+/// existing knowledge, name the single missing premise and what a positive
+/// answer would unlock (Bohm & Hiley §6 abduction: never assert above
+/// `Hypothetical`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbductiveProbe {
+    pub missing_premise: String,
+    pub probe_question: String,
+    pub unlocks: String,
+}
+
+/// Derive one minimal abductive probe from an unsolved task diagnosis,
+/// prioritizing the first missing concrete requirement or an unmatched form.
+pub fn abductive_probe(diag: &holon_router::UnsolvedTaskDiagnosis) -> AbductiveProbe {
+    if let Some(first) = diag.missing.first() {
+        let (probe_question, unlocks) = if first.contains("file or module") {
+            (
+                "Which file or module should this live in (e.g. `src/lib.rs`)?".to_string(),
+                "binding the observed target signature and selecting matching code forms"
+                    .to_string(),
+            )
+        } else if first.contains("inputs and return type") {
+            (
+                "What inputs and return type does this need? (e.g. `Inputs: path: &Path`, `Outputs: Result<T, E>`)"
+                    .to_string(),
+                "grounding the signature transducer and generating a contract-preserving wrapper"
+                    .to_string(),
+            )
+        } else if first.contains("how to verify") {
+            (
+                "How should success be verified? (e.g. `Acceptance: missing file returns default; write is atomic`)"
+                    .to_string(),
+                "deriving concrete self-verification tests before any write".to_string(),
+            )
+        } else {
+            (
+                format!("Provide a document or example illustrating: {first}"),
+                "promoting a latent form to active so future tasks solve without probing"
+                    .to_string(),
+            )
+        };
+        return AbductiveProbe {
+            missing_premise: first.clone(),
+            probe_question,
+            unlocks,
+        };
+    }
+    AbductiveProbe {
+        missing_premise: "an active pattern matching this task domain".to_string(),
+        probe_question: format!("Provide a short example or spec for: {}", diag.task),
+        unlocks: "enfoldment of a reusable template for future synthesis".to_string(),
+    }
+}
+
 /// Synthesize a contract-preserving preview wrapper + unit tests for
 /// `lookup_or_compute_cache` or `bounded_retry_loop` from an observed
 /// signature. Never mutates files on disk.
@@ -333,6 +387,50 @@ pub fn synthesize_preview_patch(
             notes: spec.assumptions.clone(),
         });
     }
+    if spec
+        .matched_forms
+        .iter()
+        .any(|f| f == "preview_gate_commit")
+    {
+        let sym = sig.symbol.as_str();
+        let await_kw = if sig.is_async { ".await" } else { "" };
+        let preview_code = [
+            format!("{vis}{async_kw}fn {sym}_guarded({recv}{params}, write: bool) -> {ret} {{"),
+            "    if !write {".to_string(),
+            format!(
+                "        // Preview mode: compute plan read-only without calling mutating `{sym}`."
+            ),
+            "        return Ok(Default::default());".to_string(),
+            "    }".to_string(),
+            format!("    self.{sym}({call_args}){await_kw}"),
+            "}".to_string(),
+        ]
+        .join("\n");
+        let tests_code = [
+            "#[cfg(test)]".to_string(),
+            "mod gate_tests {".to_string(),
+            "    #[test]".to_string(),
+            "    fn preview_does_not_mutate() {".to_string(),
+            format!(
+                "        // Call `{sym}_guarded` with write=false; assert underlying `{sym}` not called."
+            ),
+            "    }".to_string(),
+            "    #[test]".to_string(),
+            "    fn commit_aborts_on_red_oracle() {".to_string(),
+            "        // Call with write=true on failing oracle; assert zero mutation and receipt absent."
+                .to_string(),
+            "    }".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
+        return Some(SynthesizedPreview {
+            target: sig.file.clone(),
+            form: "preview_gate_commit".to_string(),
+            preview_code,
+            tests_code,
+            notes: spec.assumptions.clone(),
+        });
+    }
     None
 }
 
@@ -574,6 +672,7 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
                 .as_ref()
                 .and_then(|sig| synthesize_preview_patch(sig, spec))
         });
+        let probe = abductive_probe(&diag);
         let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
         if let Some(ref p) = preview {
             lines.push(format!("preview ({} via {}):", p.target, p.form));
@@ -592,6 +691,10 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
                 lines.push(format!("  - missing: {item}"));
             }
         }
+        lines.push(format!(
+            "probe: {} (unlocks: {})",
+            probe.probe_question, probe.unlocks
+        ));
         lines.push(format!("next: {}", diag.suggested_next));
         lines.push(diag.field_summary.clone());
         return Some(TurnOutcome {
@@ -607,6 +710,7 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
                 "matched_plans": diag.matched_plans,
                 "inferred_spec": diag.inferred_spec,
                 "synthesized_preview": preview,
+                "abductive_probe": probe,
                 "field": diag.field_summary,
                 "next": [diag.suggested_next],
             }),
@@ -733,6 +837,13 @@ impl Db {
         assert!(
             preview_code.contains("if let Ok(ref value) = result"),
             "{preview_code}"
+        );
+        let probe = &cache.payload["abductive_probe"];
+        assert!(
+            probe["probe_question"]
+                .as_str()
+                .is_some_and(|s| s.contains("inputs and return type")),
+            "{probe}"
         );
         let tests_code = cache.payload["synthesized_preview"]["tests_code"]
             .as_str()

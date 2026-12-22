@@ -3379,9 +3379,51 @@ pub fn render_forms_report(model_dir: &Path) -> String {
 /// `quiescent` counts plus active universal principles).
 pub fn render_field_summary(model_dir: &Path) -> String {
     let _ = crate::holon_ledger::replay_if_missing(model_dir);
-    let Ok(pool) = privacy::load_staging(model_dir) else {
+    let Ok(mut pool) = privacy::load_staging(model_dir) else {
         return String::new();
     };
+    // Enfold any external runtime seed laws (`models/seed-forms.json`) as Latent.
+    if let Ok(catalog) = crate::holon_induction::load_seed_catalog(Some(model_dir)) {
+        let mut dirty = false;
+        for law in catalog.laws {
+            let candidate = BlindedCandidate {
+                kind: law.kind,
+                pattern: json!({
+                    "shape": law.shape,
+                    "principle": law.principle,
+                    "source_kind": "seed",
+                }),
+                tags: BTreeSet::from([law.tag, law.shape]),
+            };
+            if let Some(existing) = pool
+                .records
+                .iter_mut()
+                .find(|rec| rec.candidate == candidate)
+            {
+                if existing
+                    .source_refs
+                    .insert("library:seed-forms.json".to_string())
+                {
+                    dirty = true;
+                }
+            } else {
+                let mut rec = privacy::StagingRecord {
+                    candidate,
+                    parties: BTreeSet::from([privacy::blind_party("seed")]),
+                    activity: privacy::FormActivity::Latent,
+                    channels: BTreeSet::new(),
+                    counterexamples: Vec::new(),
+                    source_refs: BTreeSet::from(["library:seed-forms.json".to_string()]),
+                };
+                rec.recompute_activity();
+                pool.records.push(rec);
+                dirty = true;
+            }
+        }
+        if dirty {
+            let _ = privacy::save_staging(model_dir, &pool);
+        }
+    }
     let (mut latent, mut active, mut quiescent, mut induced) = (0usize, 0usize, 0usize, 0usize);
     let mut active_principles = BTreeSet::new();
     for mut rec in pool.records {
