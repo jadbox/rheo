@@ -63,12 +63,22 @@ pub fn abductive_probe(diag: &holon_router::UnsolvedTaskDiagnosis) -> AbductiveP
                     .to_string(),
             )
         } else if first.contains("inputs and return type") {
-            (
-                "What inputs and return type does this need? (e.g. `Inputs: path: &Path`, `Outputs: Result<T, E>`)"
-                    .to_string(),
-                "grounding the signature transducer and generating a contract-preserving wrapper"
-                    .to_string(),
-            )
+            let (q, u) = if diag.inferred_spec.is_some() {
+                (
+                    "Optional: override the inferred default parameters/return type (e.g. `Inputs: path: &Path`, `Outputs: Result<T, E>`)"
+                        .to_string(),
+                    "tightening the already-observed signature before committing changes"
+                        .to_string(),
+                )
+            } else {
+                (
+                    "What inputs and return type does this need? (e.g. `Inputs: path: &Path`, `Outputs: Result<T, E>`)"
+                        .to_string(),
+                    "grounding the signature transducer and generating a contract-preserving wrapper"
+                        .to_string(),
+                )
+            };
+            (q, u)
         } else if first.contains("how to verify") {
             (
                 "How should success be verified? (e.g. `Acceptance: missing file returns default; write is atomic`)"
@@ -394,6 +404,11 @@ pub fn synthesize_preview_patch(
     {
         let sym = sig.symbol.as_str();
         let await_kw = if sig.is_async { ".await" } else { "" };
+        let call = if sig.receiver.is_some() {
+            format!("self.{sym}({call_args}){await_kw}")
+        } else {
+            format!("{sym}({call_args}){await_kw}")
+        };
         let preview_code = [
             format!("{vis}{async_kw}fn {sym}_guarded({recv}{params}, write: bool) -> {ret} {{"),
             "    if !write {".to_string(),
@@ -402,7 +417,7 @@ pub fn synthesize_preview_patch(
             ),
             "        return Ok(Default::default());".to_string(),
             "    }".to_string(),
-            format!("    self.{sym}({call_args}){await_kw}"),
+            format!("    {call}"),
             "}".to_string(),
         ]
         .join("\n");
@@ -883,7 +898,7 @@ impl Db {
         assert!(
             probe["probe_question"]
                 .as_str()
-                .is_some_and(|s| s.contains("inputs and return type")),
+                .is_some_and(|s| s.contains("observed signature") || s.contains("override")),
             "{probe}"
         );
         // Shorthand single-function file: `"load config loader.rs"` must bind
