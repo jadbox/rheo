@@ -1146,6 +1146,19 @@ pub struct LearnDirReport {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InferredTaskSpec {
+    pub feature: String,
+    pub target: String,
+    pub inputs: String,
+    pub outputs: String,
+    pub acceptance: String,
+    pub tests: Vec<String>,
+    pub matched_forms: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub generate_code_prompt: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnsolvedTaskDiagnosis {
     pub reason_code: String,
     pub summary: String,
@@ -1153,6 +1166,7 @@ pub struct UnsolvedTaskDiagnosis {
     pub task: String,
     pub missing: Vec<String>,
     pub matched_plans: Vec<MatchedCodePlan>,
+    pub inferred_spec: Option<InferredTaskSpec>,
     pub field_summary: String,
 }
 
@@ -1308,6 +1322,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
     let matched_plans = model_dir
         .map(|dir| match_code_forms(dir, task))
         .unwrap_or_default();
+    let inferred_spec = infer_task_spec_from_plans(task, &matched_plans);
     let has_concrete_op = lower.contains("replace ")
         || lower.contains("compare ")
         || lower.contains("check ")
@@ -1318,25 +1333,24 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         missing.push("a learned pattern or example covering this task phrasing".to_string());
         "uninterpretable_task".to_string()
     };
-    let count = missing.len();
-    let summary = if !matched_plans.is_empty() {
-        let names: Vec<&str> = matched_plans.iter().map(|p| p.shape.as_str()).collect();
-        format!(
-            "need {count} detail(s) before generating code (matched pattern(s): {})",
-            names.join(", ")
-        )
-    } else {
-        format!("no matching pattern yet; need {count} detail(s) to proceed")
-    };
     let clean_task = task.trim();
-    let suggested_next = if !matched_plans.is_empty() {
-        format!(
-            "call `generate_code` with a structured spec:\n  generate_code {{\"prompt\": \"Feature: {clean_task}\\nTarget: src/<file>.rs\\nInputs: <args and types>\\nOutputs: <return type>\\nAcceptance: <verifiable check>\"}}"
-        )
+    let (summary, suggested_next) = if let Some(ref spec) = inferred_spec {
+        let names = spec.matched_forms.join(", ");
+        let summary = format!(
+            "inferred a complete self-verified draft from learned pattern(s) [{names}] (confirm inferred defaults before writing)"
+        );
+        let suggested_next = format!(
+            "call `generate_code` directly with the inferred spec (no placeholders):\n  generate_code {{\"prompt\": {:?}}}",
+            spec.generate_code_prompt
+        );
+        (summary, suggested_next)
     } else {
-        format!(
+        let count = missing.len();
+        let summary = format!("no matching pattern yet; need {count} detail(s) to proceed");
+        let suggested_next = format!(
             "teach Rheo from examples first (`ask \"train <dir>\"`), or call `generate_code` with:\n  generate_code {{\"prompt\": \"Feature: {clean_task}\\nTarget: src/<file>.rs\\nInputs: <args and types>\\nOutputs: <return type>\\nAcceptance: <verifiable check>\"}}"
-        )
+        );
+        (summary, suggested_next)
     };
     let field_summary = model_dir
         .and_then(|dir| privacy::field_counts(dir).ok())
@@ -1349,6 +1363,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         task: clean_task.to_string(),
         missing,
         matched_plans,
+        inferred_spec,
         field_summary,
     }
 }
@@ -1624,11 +1639,16 @@ struct CodeFormTemplate {
     match_keywords: &'static [&'static str],
     prose_all: &'static [&'static str],
     code_all: &'static [&'static str],
+    default_inputs: &'static str,
+    default_outputs: &'static str,
+    default_acceptance: &'static str,
+    default_tests: &'static [&'static str],
 }
 
 /// Cross-language, reuse-worthy code forms (never raw snippets). Each row is
-/// parameterized with typed holes and paired with governing `FORM_LAWS` tags
-/// so templates and universal laws unfold hand-in-hand during synthesis.
+/// parameterized with typed holes, paired with governing `FORM_LAWS` tags, AND
+/// carries its own default contract and self-verification checks so callers do
+/// not have to hand-author boilerplate specs for familiar patterns.
 const CODE_FORMS: &[CodeFormTemplate] = &[
     CodeFormTemplate {
         shape: "load_parse_validate_default",
@@ -1644,6 +1664,14 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         match_keywords: &["load", "loader", "config", "state", "parse", "manifest"],
         prose_all: &["load", "schema"],
         code_all: &["exists()", "from_str"],
+        default_inputs: "path: &Path",
+        default_outputs: "Result<Value, String>",
+        default_acceptance: "missing file returns default; valid file parses; malformed input returns Err",
+        default_tests: &[
+            "missing_source_returns_default",
+            "valid_source_round_trips",
+            "malformed_source_returns_err",
+        ],
     },
     CodeFormTemplate {
         shape: "atomic_stage_commit",
@@ -1659,6 +1687,14 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         match_keywords: &["atomic", "write", "writer", "persist", "save", "store"],
         prose_all: &["atomic", "write"],
         code_all: &[".tmp", "rename("],
+        default_inputs: "path: &Path, payload: &str",
+        default_outputs: "Result<(), String>",
+        default_acceptance: "write creates target with exact bytes; no leftover .tmp file; invalid target returns Err",
+        default_tests: &[
+            "atomic_write_persists_exact_bytes",
+            "atomic_write_leaves_no_tmp_file",
+            "atomic_write_overwrites_cleanly",
+        ],
     },
     CodeFormTemplate {
         shape: "lookup_or_compute_cache",
@@ -1674,6 +1710,14 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         match_keywords: &["cache", "memo", "index", "snapshot", "stamp"],
         prose_all: &["cache", "stamp"],
         code_all: &["mtime", "cache"],
+        default_inputs: "key: &str, stamp: u64",
+        default_outputs: "Value",
+        default_acceptance: "same (key, stamp) hits cache without recomputing; changed stamp invalidates",
+        default_tests: &[
+            "cache_hits_on_matching_stamp",
+            "cache_invalidates_on_changed_stamp",
+            "cache_respects_size_cap",
+        ],
     },
     CodeFormTemplate {
         shape: "validate_transform_emit",
@@ -1696,6 +1740,14 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         prose_all: &["normalize", "transform"],
         code_all: &["trim()", "Result<"],
+        default_inputs: "input: &str",
+        default_outputs: "Result<String, String>",
+        default_acceptance: "empty/invalid input returns Err; valid input transforms deterministically",
+        default_tests: &[
+            "rejects_invalid_input",
+            "transform_is_deterministic",
+            "normalizes_whitespace_and_case",
+        ],
     },
     CodeFormTemplate {
         shape: "bounded_retry_loop",
@@ -1711,6 +1763,10 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         match_keywords: &["retry", "loop", "heal", "repair", "bounded", "iterate"],
         prose_all: &["bound", "loop"],
         code_all: &["while ", "Err("],
+        default_inputs: "max_attempts: usize",
+        default_outputs: "Result<String, String>",
+        default_acceptance: "stops on first success; returns Err after exactly max_attempts failures",
+        default_tests: &["stops_on_first_success", "fails_after_max_attempts"],
     },
     CodeFormTemplate {
         shape: "dispatch_table_router",
@@ -1728,6 +1784,10 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         prose_all: &["route", "canonical"],
         code_all: &["match ", "None"],
+        default_inputs: "raw: &str",
+        default_outputs: "Option<Intent>",
+        default_acceptance: "known commands route deterministically; unknown input returns None",
+        default_tests: &["routes_known_command", "returns_none_for_unknown_input"],
     },
     CodeFormTemplate {
         shape: "batch_fail_fast_digest",
@@ -1743,6 +1803,14 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         match_keywords: &["batch", "queue", "runner", "tasks", "digest", "workflow"],
         prose_all: &["batch", "fail"],
         code_all: &["for ", "break;"],
+        default_inputs: "items: &[Item]",
+        default_outputs: "BatchReport",
+        default_acceptance: "stops on first failure leaving later items untouched and emits compact digest",
+        default_tests: &[
+            "runs_all_items_when_green",
+            "stops_at_first_failure",
+            "emits_compact_digest",
+        ],
     },
     CodeFormTemplate {
         shape: "partition_diff_report",
@@ -1765,6 +1833,13 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         prose_all: &["contradiction", "span"],
         code_all: &["left_only", "right_only"],
+        default_inputs: "left: &str, right: &str",
+        default_outputs: "DiffReport",
+        default_acceptance: "separates identical matches, opposite-polarity conflicts with both spans, and one-sided gaps",
+        default_tests: &[
+            "detects_agreements_conflicts_and_gaps",
+            "cites_both_spans_for_conflicts",
+        ],
     },
     CodeFormTemplate {
         shape: "delexicalize_and_stage",
@@ -1788,6 +1863,13 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         prose_all: &["privacy", "shape"],
         code_all: &["blind_party", "staging"],
+        default_inputs: "raw: &str, origin: &str",
+        default_outputs: "Result<FormActivity, String>",
+        default_acceptance: "no raw identifier or private path enters shared output; starts Latent at k=1",
+        default_tests: &[
+            "strips_private_literals",
+            "starts_latent_and_activates_on_corroboration",
+        ],
     },
     CodeFormTemplate {
         shape: "preview_gate_commit",
@@ -1811,8 +1893,135 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         prose_all: &["preview", "gate"],
         code_all: &["!write", "preview"],
+        default_inputs: "plan: &Plan, write: bool",
+        default_outputs: "Result<Receipt, String>",
+        default_acceptance: "write=false performs zero mutations; write=true commits only when oracle passes",
+        default_tests: &["preview_does_not_mutate", "commit_aborts_on_red_oracle"],
     },
 ];
+
+fn infer_module_name(task: &str) -> String {
+    const STOP: &[&str] = &[
+        "build",
+        "implement",
+        "create",
+        "add",
+        "write",
+        "refactor",
+        "optimize",
+        "generate",
+        "design",
+        "a",
+        "an",
+        "the",
+        "for",
+        "with",
+        "that",
+        "and",
+        "or",
+        "in",
+        "to",
+        "of",
+        "atomic",
+        "bounded",
+        "simple",
+        "new",
+        "fast",
+        "safe",
+        "clean",
+        "fail-fast",
+    ];
+    let words: Vec<String> = task
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty() && !STOP.contains(w))
+        .take(2)
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        "feature".to_string()
+    } else {
+        words.join("_")
+    }
+}
+
+/// Infer a complete, zero-placeholder, self-verifying `generate_code` spec
+/// from a plain prose request and its matched learned `code_form`s. Every
+/// inferred default is surfaced transparently in `assumptions`.
+pub fn infer_task_spec_from_plans(
+    task: &str,
+    plans: &[MatchedCodePlan],
+) -> Option<InferredTaskSpec> {
+    if plans.is_empty() {
+        return None;
+    }
+    let clean = task.trim();
+    let module = infer_module_name(clean);
+    let target = format!("src/{module}.rs");
+    let mut inputs = Vec::new();
+    let mut outputs = Vec::new();
+    let mut acceptance = Vec::new();
+    let mut tests = Vec::new();
+    let mut matched_forms = Vec::new();
+    for plan in plans {
+        let Some(spec) = CODE_FORMS.iter().find(|cf| cf.shape == plan.shape) else {
+            continue;
+        };
+        matched_forms.push(plan.shape.clone());
+        for part in spec.default_inputs.split(',').map(str::trim) {
+            if !part.is_empty() && !inputs.iter().any(|existing: &String| existing == part) {
+                inputs.push(part.to_string());
+            }
+        }
+        if !outputs
+            .iter()
+            .any(|existing: &String| existing == spec.default_outputs)
+        {
+            outputs.push(spec.default_outputs.to_string());
+        }
+        if !acceptance
+            .iter()
+            .any(|existing: &String| existing == spec.default_acceptance)
+        {
+            acceptance.push(spec.default_acceptance.to_string());
+        }
+        for test in spec.default_tests {
+            if !tests.iter().any(|existing: &String| existing == test) {
+                tests.push((*test).to_string());
+            }
+        }
+    }
+    if matched_forms.is_empty() {
+        return None;
+    }
+    let inputs_str = inputs.join(", ");
+    let outputs_str = outputs
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "Result<(), String>".to_string());
+    let acceptance_str = acceptance.join("; ");
+    let assumptions = vec![
+        format!("Target inferred from task noun: `{target}` (Inferred)"),
+        format!(
+            "Contract & self-verification checks inferred from learned form(s) [{}] (Inferred)",
+            matched_forms.join(", ")
+        ),
+    ];
+    let generate_code_prompt = format!(
+        "Feature: {clean}\nTarget: {target}\nInputs: {inputs_str}\nOutputs: {outputs_str}\nAcceptance: {acceptance_str}"
+    );
+    Some(InferredTaskSpec {
+        feature: clean.to_string(),
+        target,
+        inputs: inputs_str,
+        outputs: outputs_str,
+        acceptance: acceptance_str,
+        tests,
+        matched_forms,
+        assumptions,
+        generate_code_prompt,
+    })
+}
 
 /// A learned cross-language code form paired with the active universal laws
 /// that govern implementing it for a task.
@@ -3523,14 +3732,32 @@ mod tests {
         // 3. Task planning unfolds learned code_form + governing active laws hand-in-hand.
         let diag = diagnose_unsolved_task("build an atomic config loader", Some(&models));
         assert_eq!(diag.reason_code, "missing_knowledge", "{diag:?}");
+        let spec = diag
+            .inferred_spec
+            .as_ref()
+            .expect("should infer complete self-verified spec");
+        assert_eq!(spec.target, "src/config_loader.rs");
         assert!(
-            diag.summary.contains("need 3 detail(s)")
-                && diag.summary.contains("load_parse_validate_default")
+            spec.tests
+                .contains(&"missing_source_returns_default".to_string())
+        );
+        assert!(
+            spec.tests
+                .contains(&"atomic_write_leaves_no_tmp_file".to_string())
+        );
+        assert!(
+            !spec.generate_code_prompt.contains("<args")
+                && !spec.generate_code_prompt.contains("<file>")
+                && !spec.generate_code_prompt.contains("<return")
+                && !spec.generate_code_prompt.contains("<verifiable")
                 && diag.suggested_next.contains("generate_code"),
             "{}\n{}",
-            diag.summary,
+            spec.generate_code_prompt,
             diag.suggested_next
         );
+        let unknown = diagnose_unsolved_task("build a quantum toaster", Some(&models));
+        assert_eq!(unknown.reason_code, "uninterpretable_task");
+        assert!(unknown.inferred_spec.is_none());
         assert!(
             diag.matched_plans
                 .iter()

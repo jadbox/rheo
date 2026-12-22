@@ -1768,8 +1768,15 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                     model_dir.as_deref(),
                 );
                 let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
-                for item in &diag.missing {
-                    lines.push(format!("  - missing: {item}"));
+                if let Some(ref spec) = diag.inferred_spec {
+                    lines.push(format!("  target: {} (inferred)", spec.target));
+                    lines.push(format!("  inputs: {} (inferred)", spec.inputs));
+                    lines.push(format!("  outputs: {} (inferred)", spec.outputs));
+                    lines.push(format!("  self-verify tests: {}", spec.tests.join(", ")));
+                } else {
+                    for item in &diag.missing {
+                        lines.push(format!("  - missing: {item}"));
+                    }
                 }
                 for plan in &diag.matched_plans {
                     lines.push(format!(
@@ -1792,6 +1799,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                         "task": diag.task,
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,
+                        "inferred_spec": diag.inferred_spec,
                         "field": diag.field_summary,
                         "next": [diag.suggested_next],
                     },

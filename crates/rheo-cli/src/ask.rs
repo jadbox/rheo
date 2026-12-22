@@ -1401,6 +1401,7 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                         "task": diag.task,
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,
+                        "inferred_spec": diag.inferred_spec,
                         "field": diag.field_summary,
                         "next": [diag.suggested_next],
                     }),
@@ -1408,8 +1409,15 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                 )?;
             } else {
                 println!("refused ({}): {}", diag.reason_code, diag.summary);
-                for item in &diag.missing {
-                    println!("  - missing: {item}");
+                if let Some(ref spec) = diag.inferred_spec {
+                    println!("  target: {} (inferred)", spec.target);
+                    println!("  inputs: {} (inferred)", spec.inputs);
+                    println!("  outputs: {} (inferred)", spec.outputs);
+                    println!("  self-verify tests: {}", spec.tests.join(", "));
+                } else {
+                    for item in &diag.missing {
+                        println!("  - missing: {item}");
+                    }
                 }
                 for plan in &diag.matched_plans {
                     println!(
