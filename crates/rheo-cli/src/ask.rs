@@ -1310,6 +1310,22 @@ fn maybe_construct(args: &[String]) -> Result<Option<ExitCode>, String> {
 pub(crate) fn read_only_refusal(question: &str) -> Option<&'static str> {
     let trimmed = question.trim();
     let lower = trimmed.to_ascii_lowercase();
+    // Generating documentation prose for existing code (`write a short doc for
+    // src/lib.rs documenting add and query`) is a writing-surface request, not
+    // a file mutation.
+    if (lower.starts_with("write ")
+        || lower.starts_with("generate ")
+        || lower.starts_with("draft "))
+        && (lower.contains(" doc")
+            || lower.contains("documentation")
+            || lower.contains("readme")
+            || lower.contains("documenting "))
+        && !lower.contains("overwrite")
+        && !lower.contains("save to")
+        && !lower.contains("write to ")
+    {
+        return None;
+    }
     if lower.starts_with("build ") && lower.contains(" into ") {
         return Some("`build` writes files; use `move` or `generate_code`");
     }

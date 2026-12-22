@@ -265,7 +265,6 @@ pub fn synthesize_preview_patch(
             ),
         };
         let _ = &cache_value_ty;
-        let has_receiver = sig.receiver.is_some();
         let preview_code = [
             "const MAX_CACHE_ENTRIES: usize = 256;".to_string(),
             String::new(),
