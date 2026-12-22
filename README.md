@@ -304,16 +304,13 @@ never silently green.
   disposable).
 - **Models:** `./models/` unless `RHEO_MODEL_DIR` is set; `learning-ledger.rheom`
   is the authoritative history, model files are verified projections.
-- **Workspace state:** `.rheo/plans/` receipts, `.rheo/undo/` session backups,
-  `.rheo/reports/` test reports, `.rheo/heal/` receipts; all local and safe to
-  inspect before deleting. `rheo undo --root DIR` restores the latest session
-  plan only when post-plan hashes still match. `rheo gc [--root DIR] [--keep N]
-  [--max-age-days N] [--dry-run] [--json]` removes stale staging worktrees,
-  dead temp files, and old undo/proposal/heal/plan state while keeping the
-  latest `keep` backups per session and the parent-plan chain retained plan
-  receipts reference. MCP startup runs a full GC and each write auto-prunes
-  undo/proposal/heal backups; plan receipts stay small and are pruned at
-  startup/manual GC.
+- **Workspace state:** `.rheo/{plans,undo,reports,heal}/` hold receipts, session
+  backups, test reports, and heal receipts. `rheo undo --root DIR` restores the
+  latest session plan when post-plan hashes still match. `rheo gc [--root DIR]
+  [--keep N] [--max-age-days N] [--dry-run] [--json]` prunes stale staging
+  worktrees, temp files, and old undo/proposal/heal/plan state while preserving
+  the latest `keep` backups per session and referenced parent-plan chains. MCP
+  startup runs GC; each write auto-prunes undo/proposal/heal backups.
 - **Service state/cache:** `$XDG_STATE_HOME/rheo` or `~/.local/state/rheo`;
   `rheo serve clear` resets documents/reader cache as named.
 - **Trace logs:** `~/.cache/rheo/trace/` (one JSONL event per request plus raw
@@ -569,24 +566,16 @@ through LSP before templates or refusal.
 
 ### Media assessment (advisory)
 
-Images and short videos can be assessed by a local vision model. For a still
-image, the default path runs the `DESCRIPTION` and `REVIEW` passes (two calls);
-`RHEO_VISION_COMBINE=1` opts into one combined call. For video and still review, a deterministic temporal scan runs
-before the model: it decodes native frames, scores persistent unstable regions
-and localized transition spikes, and passes the telemetry to the review
-prompt. Description prompts ask for a sketchable scene paragraph plus
-objects/vibe; review prompts require a direct answer, visible evidence,
-critical checks for patterned surfaces and geometry, and the requested
-`VERDICT:` label (or `Unknown` for source fidelity without a reference). Two
-global inspection slots bound llama.cpp calls across processes. OpenAI
-`/v1/chat/completions` accepts images attached to `messages[].content` as
-`image_url`/`input_image` base64 data URLs, `image` source blocks, or
-`file`/`input_file` image parts; the service saves them under `uploads/`,
-inherits them for follow-ups, and routes them to the same advisory combined
-review. Remote image URLs are refused rather than fetched. One frame per
-request is accepted by the chat attachment path; a tiled composite refuses
-unless an explicit panel grid (at most 4 panels) is selected through CLI/MCP.
-This is advisory observation, never attested reasoning.
+Images and short videos are assessed by a local vision model under two passes
+(`DESCRIPTION` + `REVIEW`; `RHEO_VISION_COMBINE=1` combines them). For video
+and still review, a deterministic temporal scan decodes frames, scores
+persistent unstable regions and localized transition spikes, and passes
+telemetry to the review prompt. The service accepts attached image data URLs,
+`image` blocks, and `file`/`input_file` image parts in chat messages, saves
+them under `uploads/`, inherits them for follow-ups, and routes them through
+the same advisory review; remote URLs are refused. One frame per chat request
+is accepted; tile grids require an explicit panel choice through CLI/MCP.
+Evidence is advisory observation, never attested reasoning.
 
 ## Two hemispheres, one agent
 
@@ -1187,113 +1176,85 @@ After a rebuild, `scripts/restart-mcp.sh [--build]` reconnects the workspace,
 
 ### Trace logs
 
-MCP, CLI, and the OpenAI-compatible service write one JSONL event per request
-to `~/.cache/rheo/trace/trace-YYYY-MM-DD.jsonl` (UTC day). Each row records
-`surface` (`mcp`, `cli`, `openai`, `serve-mcp`), `method`, full `params`, a
-144-character `output_sample`, `output_chars`, `raw_answer_file` (plain-text
-sidecar with the full output), `error`, and `ms`. Logging is enabled by
-default; `RHEO_TRACE_LOG=0` disables it, or set `RHEO_TRACE_LOG` to a directory
-to override the location. When the first event of a new UTC day is written,
-earlier `trace-*.jsonl` files and `raw/` sidecars are deleted. `rheo logs tail
-[PATTERN] [-f]` reads or follows today's log; `PATTERN` is a substring match
-over the JSONL line.
+MCP, CLI, and the service write one JSONL event per request to
+`~/.cache/rheo/trace/trace-YYYY-MM-DD.jsonl` (UTC day): `surface`, `method`,
+params, output sample/chars, raw-answer sidecar, error, and latency. Logging is
+on by default; `RHEO_TRACE_LOG=0` disables it or a directory overrides the
+location. A new UTC day prunes earlier traces and sidecars. `rheo logs tail
+[PATTERN] [-f]` reads or follows today's log by substring.
 
 ### Image and video assessment (advisory)
 
-`rheo ask "assess shot.png"` runs the detailed description and review passes
-per still image by default and returns one advisory response with both: a
-description (vivid 130-190-word sketchable scene paragraph, objects/regions
-with labelled pixel boxes, visual-language/vibe) and a review (direct answer,
-oddities, focus check, and the requested verdict). `RHEO_VISION_COMBINE=1`
-opts into one combined call (half the calls, less detail in A/B). Boxes are
-checked against the frame; legacy normalized/y-first boxes are converted to
-labelled pixels before reporting. JPG/JPEG/PNG; a video is `.mp4`/`.webm` up to
-**4 seconds**. The server decodes the clip at **6 fps** with 1024 image tokens
-and a 32k context; the one-shot fallback samples up to four frames. A longer
-clip refuses.
+`rheo ask "assess shot.png"` returns one **advisory** response: a description
+(sketchable 130–190-word scene paragraph, labelled pixel boxes, visual-language
+cues) and a review (direct answer, oddities, focus check, requested verdict).
+The default two-pass path runs `DESCRIPTION` then `REVIEW`;
+`RHEO_VISION_COMBINE=1` opts into one combined call. Boxes are frame-checked,
+and legacy normalized/y-first boxes are converted to labelled pixels. Supports
+JPG/JPEG/PNG and `.mp4`/`.webm` clips up to **4 seconds**; video decodes at
+**6 fps** (1024 image tokens, 32k context; one-shot fallback samples up to four
+frames), and longer clips refuse.
 
-Before the model runs on a video or review image, a deterministic temporal scan
-decodes every native frame at 160x90 RGB and checks a 4x4 grid for persistent
-unstable regions and localized transition spikes; it also flags abrupt scene
-changes with `ffprobe`-derived timestamps (`Abrupt scene change at X.XXs` /
-JSON `temporal_scan.scene_changes`) using global frame delta, per-cell changed
-fraction, local baseline, and neighbour prominence. The telemetry is included
-in the prompt and output. The description prompt asks for a sketchable scene
-paragraph (viewpoint/framing, focal point, depth layers, left/centre/right
-anchors, light, materials, palette) and keeps pixel boxes out of that prose.
-The review prompt answers the reviewer first, marks source fidelity `Unknown`
-when no reference image is supplied, uses the question's verdict labels when
-given, and treats patterned-surface popping, reshuffling, holes, seams, and
-clipping as defects, not style. The visual-language/vibe reading is hedged and
-anchored to visible cues (palette, lighting, materials, era cues). Two global
-llama.cpp inspection slots bound concurrent CLI/MCP/service calls; a queued
-call waits in FIFO order.
+Before a video or review image reaches the model, a deterministic temporal scan
+decodes frames at 160x90 RGB, checks a 4x4 grid for persistent unstable regions
+and localized spikes, and flags abrupt scene changes with `ffprobe` timestamps
+(`temporal_scan.scene_changes`). Telemetry is included in the prompt and
+output. Review prompts require visible evidence, treat patterned-surface
+popping/reshuffling/holes/seams/clipping as defects rather than style, use the
+question's verdict labels, and mark source fidelity `Unknown` without a
+reference. Vibe readings stay hedged to visible cues. Two global llama.cpp slots
+bound concurrent CLI/MCP/service calls in FIFO order.
 
-A question with an image is the focus (`assess <path> for clipping`). Pass one
-image path, 2-3 independent image paths (`paths` in MCP, optional `roles`), or
-one explicit single-strip grid (`--panels 2`/`2x1`, `1x2`, `3`/`3x1`, or
-`1x3`, with optional `--roles` up to three names and MCP `panels`/`roles`).
-**At most 3 images/panels are accepted per call, in a single horizontal or
-vertical strip only (never mixed grids like `2x2`)**; 4+ or mixed grids refuse. Multiple images are each assessed with
-their own call(s) (`mode: per_image`), and tiles are cropped and assessed one
-panel at a time (`mode: per_panel`); each returns a labelled description, and
-the caller compares the descriptions as text, never a model comparison.
-Comparison and "side by side" prompts are allowed and follow the same workflow:
-each image/panel is described independently with no cross-image comparison.
-`--panels 1` is the single-frame default; `--region x1,y1,x2,y2` scopes one
-box. A fast grid check auto-detects a tiled composite and names the exact
-`panels:"COLSxROWS"` option instead of silently dropping frames. MCP exposes
-`inspect_image` (stills, multi-image `paths`, tile grids) and `inspect_video`
-(one short clip) separately; `inspect_media` remains a compatibility alias.
+Pass one image, 2–3 independent images (`paths` in MCP, optional `roles`), or
+one explicit single-strip grid (`--panels 1`, `2x1`, `1x2`, `3x1`, or `1x3` with
+up to three `--roles`; `--panels 1` is the single-frame default). **At most 3
+images/panels are accepted per call, in one horizontal or vertical strip only;
+4+ or mixed grids like `2x2` refuse.** Multi-image calls run independently
+(`mode: per_image`); tiles are cropped and assessed one at a time
+(`mode: per_panel`), and the caller compares returned descriptions as text.
+`--region x1,y1,x2,y2` scopes one box; a grid check auto-detects a composite and
+names the exact `panels:"COLSxROWS"` option. MCP exposes `inspect_image` and
+`inspect_video`; `inspect_media` is a compatibility alias.
 
 **Requires** `llama-server` (llama.cpp), the Gemma-4-12B model + projector, and
-optionally the MTP draft head; the one-shot fallback needs `llama-mtmd-cli`.
-Set `RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, and `RHEO_VISION_DRAFT` to the
-installed assets (or `~/.config/rheo-llm/vision.env`); `RHEO_VISION_BIN` and
-`RHEO_VISION_SERVER_BIN` override binaries, `RHEO_VISION_DRAFT=off` disables
-the draft head, `RHEO_VISION_URL` uses an external server, `RHEO_VISION_PORT`
-sets the shared port (8936), and `RHEO_VISION_SERVER=0` selects the one-shot
-CLI. A missing piece names the override; it never falls back to prose.
+optionally the MTP draft head; one-shot fallback uses `llama-mtmd-cli`. Set
+`RHEO_VISION_MODEL`, `RHEO_VISION_MMPROJ`, `RHEO_VISION_DRAFT` (or
+`~/.config/rheo-llm/vision.env`); binaries use `RHEO_VISION_BIN` /
+`RHEO_VISION_SERVER_BIN`, `RHEO_VISION_PORT` sets the shared port (8936),
+`RHEO_VISION_URL` uses an external server, and `RHEO_VISION_SERVER=0` selects
+the one-shot CLI. Missing assets name the override and never fall back to prose.
 
-Measured A/B on 9 stills (4 clean game-engine captures, 4 injected-defect
-variants, 1 vector capture; shared llama.cpp server): default two-pass produced
-7,645 words vs 6,106 combined, found all 4 injected defects (combined missed
-the torn-band defect), returned `FOCUS CHECK` in 9/9 (combined 6/9), and was
-faster in 8/9 pairs (combined is opt-in with `RHEO_VISION_COMBINE=1`).
-A 4-panel sheet runs independent passes per tile; speculative decoding lifts
-generation from 62 to 121 tokens/s. Direct video at
-6 fps/1024 tokens: a 3 s clip 9.8 s, a 4 s clip 13.3 s; a 5 s clip refuses in
-0.05 s. Review evidence: temporal scan caught floor popping/
-reshuffling in a 2.00s clip that the generic prompt called clean; critical
-prompts caught 4/4 injected still glitches and 4/4 glitched 3s clips; clean
-controls stayed clean; scene inventories matched 43/43 visible elements.
+Measured: two-pass beat combined on 9 stills (7,645 vs 6,106 words; 4/4
+injected defects vs missing the torn-band; `FOCUS CHECK` 9/9 vs 6/9; faster in
+8/9 pairs). Speculative decoding lifted generation 62→121 tokens/s; 3 s video
+took 9.8 s, 4 s took 13.3 s, 5 s refused in 0.05 s. Temporal scan caught floor
+popping/reshuffling in a 2.00 s clip the generic prompt called clean; critical
+prompts caught 4/4 still and 4/4 3 s clip glitches, clean controls stayed clean,
+and scene inventories matched 43/43 visible elements.
 
 ### The service (optional)
 
-An attached document is a session source; a later discourse question reuses it,
-and a resent attachment is re-extracted. With no `user`/`session_id`, the
-service derives a stable fingerprint from the first user message; the session
-file stores documents only.
+The service is a local OpenAI-compatible chat endpoint sharing the turn
+pipeline with CLI and MCP. Attached documents become session sources and are
+reused on later discourse questions; a resent attachment is re-extracted. With
+no `user`/`session_id`, a stable fingerprint of the first user message keys the
+session, which stores documents only.
 
-The service answers narrow observed host facts (OS/kernel/arch, cwd, hostname,
-user, home, shell, CPU, memory, local date/time), routes prose to the bounded
-reader, uses the verified snapshot digest (cached by model-file metadata), and
-keeps the normal turn pipeline shared with CLI/MCP. The surface-parity gate
-runs plain, JSON, soft-assertion, writing, and attachment turns across all
-three surfaces. Image attachments route to advisory vision. With `--reader NAME`
-attached prose uses that reader; without a reader, attachments are returned as
-resources and the global-library text scope answers prose questions. An
-unknown answer returns the original `unknown:` reason plus a request to provide
-a document covering the topic; JSON direct answers carry the same `next` step.
+It answers narrow observed host facts (OS/kernel/arch, cwd, hostname, user,
+home, shell, CPU, memory, local date/time), routes prose through the bounded
+reader (`--reader NAME`; without a reader, attachments stay resource reports and
+prose questions use the global-library scope), uses the verified model
+snapshot, and returns the original `unknown:` reason plus a request for a
+covering document when no passage exists. JSON mode
+(`response_format: {"type":"json_object"}`) returns `{status, kind, answer,
+cites}` and includes `next` on unknown. Image attachments route to advisory
+vision.
 
 The service is **loopback-only**. The auto namespace prevents accidental
-cross-chat mixing, but it is not authentication: a malicious client can set
-the fields or derive the fingerprint. Add authentication and server-issued
-sessions before exposing the port. Reader children are bounded by
-`RHEO_READER_TIMEOUT_SECS` (default 30s), killed and reaped on timeout.
-
-JSON mode (`response_format: {"type":"json_object"}`) returns
-`{status, kind, answer, cites}` and carries `next` when the answer is unknown.
+cross-chat mixing but is not authentication: clients can forge fields or derive
+the fingerprint. Add authentication and server-issued sessions before exposing
+the port. Reader children are bounded by `RHEO_READER_TIMEOUT_SECS` (default
+30s), killed and reaped on timeout.
 
 ```bash
 rheo serve start --bind 127.0.0.1:8787 --root . --reader book
