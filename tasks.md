@@ -35,7 +35,7 @@
 
 ## Phase 1 — Structural Unification & Resident Core (V14.1)
 
-- `[ ]` **V14.1a — Split `crates/rheo-host/src/privacy.rs` into focused submodules.**
+- `[x]` **V14.1a — Split `crates/rheo-host/src/privacy.rs` into focused submodules.**
   Break the 2,060-line monolith into `crates/rheo-host/src/privacy/{mod.rs, crypto.rs, scope.rs, episode.rs, staging.rs, utility.rs, scrub.rs}` keeping the exact public facade re-exported from `rheo_host::privacy`. Falsifier: `cargo test -p rheo-host --lib privacy` passes with zero broken callers and clippy clean.
 
 - `[x]` **V14.1b — Resident stamp-keyed `CompiledModelSnapshot` cache.**
