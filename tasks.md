@@ -1,99 +1,106 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-21.** The previous completed V14 list is archived at
-> [`docs/archive/tasks-2026-12-21-v14.md`](./docs/archive/tasks-2026-12-21-v14.md).
-> Older archives: [`docs/archive/tasks-2026-12-21-v13.md`](./docs/archive/tasks-2026-12-21-v13.md),
-> [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md),
-> [`docs/archive/tasks-2026-12-19-v3.md`](./docs/archive/tasks-2026-12-19-v3.md).
+> **Fresh list, 2026-12-21.** The previous completed V15 list is archived at
+> [`docs/archive/tasks-2026-12-21-v15.md`](./docs/archive/tasks-2026-12-21-v15.md).
+> Older archives: [`docs/archive/tasks-2026-12-21-v14.md`](./docs/archive/tasks-2026-12-21-v14.md),
+> [`docs/archive/tasks-2026-12-21-v13.md`](./docs/archive/tasks-2026-12-21-v13.md),
+> [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md).
 >
-> **V14 summary.** V14 split `privacy.rs` into 8 focused submodules (`6eb6d382`),
-> added a resident stamp-keyed `CompiledModelSnapshot` cache and ledger
-> projection compaction (`learning-ledger.rheom` **30.2 MB → 8.97 MB**), created
-> `holon_router.rs` (`NormalizedPrompt`, `select_surface`, `check_mechanism_fit`,
-> `OperatorChain`), populated real `active_forms` and structured `demand_sig` on
-> MCP/serve episodes, removed boilerplate from `guidance.rs`, and folded live
-> `form_utility` decay into `outcome::record_outcome` (`7751a5f3`). Live
-> `rheo-serve` on `"What does a kidney do in 3 paragraphs?"` dropped **36.7s →
-> 14.1s** and abstained cleanly with `unknown: missing_mechanism`.
+> **V15 summary.** V15 landed pre-routing before `write_document()` across
+> `rheo-serve` and CLI, surface-parity `"inclinate"` checks (`what does X do`,
+> `how does X work`, `what is X`), live MCP `OperatorChain` capture/recall,
+> background `promote_bounded` every 16 serve episodes, dropped bare noun
+> `"process"` from `MECHANISM_VERBS`, added suspension second-pass retry,
+> explicit tacit `assumptions` in `guidance.rs`, real `question` wiring on MCP
+> guidance, disposable `lattice-cache.json` (**8.56s → 4.86s** cold verify),
+> `project_interference`, and `feedback.md` fixes (`7f7e3d2b`, `d90e78b1`,
+> `75e7ffd6`, `1599a2a9`).
 >
-> **V15 premise — Tight integration, surface parity, and Data-like suspension.**
-> Audit of HEAD (`6eb6d382`) found several V14 primitives still only half-wired:
-> - `select_surface` runs only on the error branch of `writing_answer`, not before `write_document()`.
-> - `check_mechanism_fit` runs only on `rheo-serve` text mode, not JSON mode or CLI `ask`.
-> - `OperatorChain` has zero production callers; `promote_bounded` is still manual.
-> - `guidance::attach` receives `question: None` on MCP/CLI paths.
-> - Cold `rheo model verify` still takes ~8s recomputing `order_lattice()` / `higher_orders`.
+> **V16 premise — One undivided self-reflective core, 1-shot causal rules, and task execution.**
+> Three design commitments:
+> - **(A) One undivided core.** All V16 capabilities live inside the single
+>   shared core (`rheo-host::holon_router` + `privacy` membrane +
+>   `form_model`/`learning-ledger.rheom`), never parallel stores or sync hooks.
+>   Every surface (MCP, OpenAI `rheo-serve`, CLI) calls the same functions.
+> - **(B) Clear, inviting MCP tool naming.** Expose minimal high-signal tools so
+>   LLMs hand off closed-loop work and distillation naturally:
+>   - `run_task` (CLI `rheo task`, `rheo-serve` task dispatch): executes one
+>     `tasks.md` outline deterministically with proof gates + 1-step CEGIS
+>     self-heal + automatic distillation; returns a compact receipt or the exact
+>     gap for the LLM.
+>   - `distill` (CLI `rheo distill`, `rheo-serve` `/v1/chat/completions` +
+>     automatic inside `change`/`run_task`): records a verified fix or
+>     reasoning pattern as a 1-shot parametric `CausalRule` (session-scoped
+>     immediately; `k ≥ 2` LGG promotion to `Shared`).
+> - **(C) LLM writes `tasks.md`, Rheo executes it.** An LLM drafts structured
+>   `- [ ] **ID — Title.** <action> Falsifier: <check>` items; Rheo executes
+>   deterministic steps, checks falsifiers, updates `[x]` only on green (or
+>   `[~]` with exact remaining gap), saving LLM round-trips and token costs.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
-## Phase 1 — Pre-Routing & Surface-Parity `"inclinate"` Gate
+## Tasks
 
-- `[x]` **V15.1 — Pre-route before `write_document()` across `rheo-serve` and CLI.**
-  Run `NormalizedPrompt` + `select_surface` *before* entering `writing_answer`
-  when a prompt is a trailing-shape question (`What does X do in 3 paragraphs?`)
-  with no explicit write cue (`write`/`generate`/`draft`). Only enter
-  `write_document()` when `select_surface` picks `Surface::Writing` (explicit
-  writing cue, or active domain match in the cheap cached domain lookup).
-  Falsifier: unit/integration tests verify `"What does a kidney do in 3 paragraphs?"`
-  never enters `write_document()` on `rheo-serve` or CLI when no matching domain
-  exists, while `"what is Clifford math in 3 paragraphs"` and explicit
-  `"write ..."` requests still route to `Writing`.
+- `[ ]` **V16.1 — Frozen Turn-1 → Turn-2 benchmark inside `rheo-host`.**
+  Add a deterministic, self-contained benchmark module (`benchmark` tests inside
+  `crates/rheo-host/src/holon_router.rs` or a focused `cargo test` target) with
+  disjoint renamed fixtures covering: (a) code failure→fix 1-shot recall,
+  (b) complex multi-source doc Q&A (agreement, contradiction, unanswerable trap),
+  and (c) grounded doc generation (0 unspanned claims, 0 code contradictions).
+  Falsifier: `cargo test -p rheo-host --lib v16_benchmark` passes in `< 1s` and
+  fails if 1-shot recall, contradiction detection, or unspanned-claim refusal
+  is disabled.
 
-- `[x]` **V15.2 — Surface-parity `"inclinate"` gate (text, JSON, and CLI).**
-  Run `check_mechanism_fit` inside `rheo-serve` JSON mode as well as text mode,
-  and inside the CLI `ask` library answer path (`crates/rheo-cli/src/ask.rs` /
-  `json_out.rs`). Extend the gate cleanly to cover `what does X do`,
-  `how does X work`, and `what is X` (requiring a definitional/mechanism clause,
-  not incidental mentions). Falsifier: CLI text/JSON and `rheo-serve` text/JSON
-  all return `unknown: missing_mechanism` on *Dune*/*Sacred Mushroom* kidney
-  mentions and pass on a real mechanism/definition clause.
+- `[ ]` **V16.2 — Parametric `CausalRule` (replace coarse tool-verb chains).**
+  Extend `crates/rheo-host/src/holon_router.rs` with `FailureSignature`,
+  `CausalRule` (`precondition`, `action_template`, `postcondition`, typed
+  holes), `compile_causal_rule`, and `match_causal_rule`. Generalize disjoint
+  renamed failure→fix episodes via slot abstraction so a single verified fix
+  fires on turn 2 for a *different* file/symbol/subject within the party's
+  session, and promote only the LGG core to `Shared` at `k ≥ 2`.
+  Falsifier: learning `E0425` + `overlay(dirty_a.rs)` on repo A matches and
+  proposes `overlay(dirty_b.rs)` on renamed repo B in 1 shot; session B does not
+  see it before `k = 2`; zero sentinel leakage.
 
-## Phase 2 — Live `OperatorChain` Capture/Recall & Background Promotion
+- `[ ]` **V16.3 — Wire live `project_interference` + multi-source comparison.**
+  Use `holon_router::project_interference` on multi-source doc/code queries in
+  `rheo-host` (shared by `rheo-serve`, MCP, and CLI) to emit structured
+  `constructive`, `destructive` (two-span contradiction receipt), and
+  `left_only`/`right_only` gaps. Falsifier: paired two-source fixture emits exact
+  constructive, destructive, and gap rows with source citations on text and JSON.
 
-- `[x]` **V15.3 — Wire 1-shot `OperatorChain` capture and recall in MCP.**
-  Track the last 2–4 blinded tool acts per MCP session, call
-  `record_operator_chain` on every verified recovery (`refused → verified`),
-  and consult `recall_session_chains` on repeated refusals to emit the prior
-  winning operator sequence as `next:` before generic advice. Falsifier: MCP
-  test executes a `refused → verified` pair and confirms the next refusal in
-  that session recalls the exact chain while another session does not.
+- `[ ]` **V16.4 — 1-step CEGIS self-heal planner in the undivided core.**
+  Add `plan_self_heal(failure, recalled_rules) -> Option<SelfHealProposal>` in
+  `crates/rheo-host/src/holon_router.rs` handling structured failures
+  (`missing_snapshot_files`, `ambiguous_match`, `missing_mechanism`,
+  `missing_definition`). Wire into `rheo-cli` (`mcp.rs` / `run_task`) so a
+  refusal returns one concrete executable recovery proposal (and records it as
+  a `CausalRule` once verified). Falsifier: seeded `missing_snapshot_files` and
+  `missing_mechanism` failures each produce the exact executable self-heal step.
 
-- `[x]` **V15.4 — Opportunistic background `promote_bounded` in `rheo-serve`.**
-  Run `privacy::promote_bounded(model_dir, 100)` off the request path when new
-  episodes accumulate (bounded, idempotent, never blocks responses). Falsifier:
-  integration test appends `k ≥ 2` corroborated blinded episodes and verifies
-  promotion runs without blocking chat latency.
+- `[ ]` **V16.5 — Re-read-gated doc generation (`outline -> ground -> audit -> revise`).**
+  Add `generate_grounded_doc(spec, spans)` in
+  `crates/rheo-host/src/holon_router.rs` (shared by CLI, MCP, and `rheo-serve`):
+  pick a block skeleton (`definition`, `mechanism`, `constraints`, `examples`),
+  fill slots strictly from attested spans, audit for unspanned claims and
+  contradictions via `project_interference`, drop/mark `Unknown` any unsupported
+  slot in one revision pass, and return the cited doc + explicit unfilled slots.
+  Falsifier: fixture with one unspanned claim and one code-contradicting claim
+  drops/flags both on revision and returns `0` unspanned claims and `0` silent
+  contradictions.
 
-## Phase 3 — Suspension Train-of-Thought & Tacit Assumptions
-
-- `[x]` **V15.5 — Suspension → bounded second-pass search (§15.12).**
-  When `check_mechanism_fit` suspends an initial retrieval, run one bounded
-  second pass (e.g., definition/function query against the next candidate
-  source or session `OperatorChain` recall) within a strict ms budget before
-  emitting `Unknown`. Falsifier: two-book fixture where book 1 only mentions
-  `X` incidentally and book 2 explains what `X` does resolves to book 2;
-  neither explaining emits `Unknown`.
-
-- `[x]` **V15.6 — Explicit tacit assumptions + pass `question` to MCP/CLI `guidance::attach`.**
-  Surface `assumptions` / `constraints` strictly from `FormScope`, `obligations`,
-  `falsifiers`, and missing predicates, and pass the real canonical question
-  into `guidance::attach` on MCP and CLI paths. Falsifier: MCP `ask` and CLI
-  `ask --json` emit question-anchored follow-ups with zero boilerplate or
-  trailing-shape leakage.
-
-## Phase 4 — Fast Cold Verify & Two-Slit Interference
-
-- `[x]` **V15.7 — Disposable `lattice-cache.json` sidecar.**
-  Cache derived `order_lattice()` / `higher_orders` digests keyed by
-  `catalog_digest` (registered as a disposable derived cache in
-  `docs/architecture-stores.md`) so cold `load_snapshot` skips recomputing the
-  lattice when unchanged. Falsifier: cold `rheo model verify --model-dir models`
-  drops significantly while invalidating immediately when `catalog_digest`
-  changes.
-
-- `[x]` **V15.8 — Two-slit cross-source interference projection.**
-  For multi-source queries (prose + code, or 2+ books), emit constructive
-  agreements, destructive two-span contradictions, and one-sided gaps.
-  Falsifier: paired fixture proves agreed claims, contradicting spans, and
-  one-sided gaps project with exact source citations.
+- `[ ]` **V16.6 — Task-outline executor (`run_task`) + `distill` across MCP, OpenAI service, and CLI.**
+  Parse structured `- [ ] **ID — Title.** ... Falsifier: ...` task items from
+  `tasks.md` or inline prompt text inside `crates/rheo-host/src/holon_router.rs`.
+  Expose:
+  - CLI: `rheo task <tasks.md|id> [--root DIR] [--write] [--json]` and `rheo distill ...`
+  - MCP: `run_task` (preview by default; `write:true` executes safe steps, runs
+    falsifier, updates `[x]` only on green, returns compact receipt or exact gap)
+    and `distill` (records a verified 1-shot parametric `CausalRule`)
+  - OpenAI service (`rheo-serve`): routes task-outline prompts and `distill`
+    requests through the exact same core functions.
+  Falsifier: unit + MCP integration tests parse a sample `tasks.md`, execute a
+  safe task with a green falsifier, verify `[x]` flips only on pass and stays
+  `[ ]`/`[~]` on fail, and verify `distill` + turn-2 recall works across MCP
+  and CLI with zero sentinel leakage.
