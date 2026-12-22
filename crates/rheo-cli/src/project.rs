@@ -2950,7 +2950,7 @@ mod tests {
             Some(PathBuf::from("./"))
         );
         assert_eq!(super::directory_in("condense ."), Some(PathBuf::from(".")));
-        assert!(super::directory_in("condense ./src").is_some());
+        assert!(super::directory_in("condense ./..").is_some());
         assert_eq!(super::directory_in("condense the document"), None);
     }
 

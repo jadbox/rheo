@@ -1,9 +1,9 @@
 //! `rheo mcp serve` — Rheo as a local MCP server.
 //!
 //! The server is a thin stdio transport over the shipped `rheo` CLI. It
-//! advertises one compact surface: `help`, `read`, `grep`, `ask`, `review`,
-//! `change` (alias `write`), `optimize`, `generate_code`, `gate`, `undo`, `inspect_image`,
-//! and `inspect_video`.
+//! advertises one compact surface: `help`, `read`, `grep`, `ask`, `agent_task`,
+//! `review`, `change` (alias `write`), `optimize`, `generate_code`, `gate`,
+//! `undo`, `inspect_image`, and `inspect_video`.
 //! The names are prefix-neutral because MCP clients already prefix them with
 //! the server name. Compatibility names (`edit`, `summarize`, `move`, `verify`,
 //! and `rheo-help`) remain callable but are not listed.

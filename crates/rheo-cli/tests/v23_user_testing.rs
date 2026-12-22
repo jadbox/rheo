@@ -386,6 +386,16 @@ fn v24_service_mcp_executes_shared_operations_in_process() {
         assert!(names.contains(&expected), "missing {expected}: {names:?}");
     }
     assert_eq!(names.iter().filter(|name| **name == "rheo_read").count(), 1);
+    let read_tool = list["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "rheo_read")
+        .expect("rheo_read tool");
+    assert!(
+        read_tool["inputSchema"]["properties"].get("root").is_none(),
+        "service must not advertise an overridable root: {read_tool}"
+    );
 
     let read = call(
         "rheo_read",
@@ -429,5 +439,35 @@ fn v24_service_mcp_executes_shared_operations_in_process() {
             .contains("bounded"),
         "a preview must not write"
     );
+    let outside = std::env::temp_dir().join(format!("rheo-v24-outside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).expect("outside root");
+    std::fs::write(outside.join("secret.txt"), "OUTSIDE_SECRET\n").expect("secret");
+    let outside_root = outside.to_str().expect("outside utf8");
+    let forged_read = mcp(
+        "tools/call",
+        json!({"name":"rheo_read","arguments":{"root":outside_root,"path":"secret.txt"}}),
+    );
+    assert_eq!(forged_read["isError"], true, "{forged_read}");
+    assert!(
+        !forged_read.to_string().contains("OUTSIDE_SECRET"),
+        "{forged_read}"
+    );
+    let forged_change = mcp(
+        "tools/call",
+        json!({"name":"rheo_change","arguments":{
+            "root": outside_root,
+            "path": "secret.txt",
+            "content": "REPLACED\n",
+            "write": true
+        }}),
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
+        "OUTSIDE_SECRET\n",
+        "{forged_change}"
+    );
+    let _ = std::fs::remove_file(dir.join("secret.txt"));
+    let _ = std::fs::remove_dir_all(&outside);
     let _ = std::fs::remove_dir_all(&dir);
 }

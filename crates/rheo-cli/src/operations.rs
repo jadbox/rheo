@@ -15,6 +15,10 @@ use std::path::{Component, Path, PathBuf};
 /// cancellation warning. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides the limit.
 pub(crate) const MCP_SUITE_TIMEOUT_MS: u64 = 180_000;
 
+/// In-process operations swap process-global cwd and stdout/stderr fds. Only
+/// one may run at a time in a process; the resident MCP and service share it.
+static OPERATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub(crate) fn mcp_suite_timeout_ms() -> u64 {
     std::env::var("RHEO_MCP_SUITE_TIMEOUT_MS")
         .ok()
@@ -2631,17 +2635,31 @@ where
         .write(true)
         .open(&out_path)
         .map_err(|error| format!("capture stdout: {error}"))?;
-    let err_file = std::fs::OpenOptions::new()
+    let err_file = match std::fs::OpenOptions::new()
         .create_new(true)
         .read(true)
         .write(true)
         .open(&err_path)
-        .map_err(|error| format!("capture stderr: {error}"))?;
+    {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = std::fs::remove_file(&out_path);
+            return Err(format!("capture stderr: {error}"));
+        }
+    };
     let out_fd = out_file.as_raw_fd();
     let err_fd = err_file.as_raw_fd();
     let saved_out = unsafe { libc::dup(libc::STDOUT_FILENO) };
     let saved_err = unsafe { libc::dup(libc::STDERR_FILENO) };
     if saved_out < 0 || saved_err < 0 {
+        unsafe {
+            if saved_out >= 0 {
+                libc::close(saved_out);
+            }
+            if saved_err >= 0 {
+                libc::close(saved_err);
+            }
+        }
         let _ = std::fs::remove_file(&out_path);
         let _ = std::fs::remove_file(&err_path);
         return Err("capture: dup failed".to_string());
@@ -2684,6 +2702,9 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
             stderr: String::new(),
         });
     }
+    let _serial = OPERATION_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let original = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
     if let Some(root) = operation.root() {
         std::env::set_current_dir(root).map_err(|error| format!("root `{root}`: {error}"))?;

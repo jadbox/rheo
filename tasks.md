@@ -151,4 +151,14 @@
   `read_and_grep_return_content_with_structural_insight` checks stdout+stderr;
   the `ask check` error is printed to stderr by the CLI top-level.
 
+- `[x]` **V24.6 — Shared kernel review hardening.**
+  Service `/mcp` forces `root` to the configured workspace (ignoring client
+  overrides) and strips `root` from projected schemas; in-process operations
+  serialize on a process lock around global cwd/fd capture; kernel facade
+  tests run as `rheo-ops` integration tests; capture temp files clean up on
+  setup failure; the stale cwd-dependent directory-token test now passes from
+  any package cwd. Evidence: `v24_service_mcp_executes_shared_operations_in_process`,
+  `rheo-ops --test kernel`, `rheo-ops --lib`, and
+  `mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools`.
+
 Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/brainstorming/2026-12-22-foundation-polish.md).

@@ -1097,10 +1097,10 @@ auto-distill into session-private 1-shot rules (`k >= 2` blinded for shared
 promotion) and attach `self_heal` on repeat refusals; inspect with
 `rheo session rules [--party P]` or erase with `rheo session forget <party>`.
 
-The registry advertises a compact 13-tool surface, ordered **`help`**,
-**`read`**, **`grep`**, **`ask`**, **`review`**, **`change`**, **`write`** (alias for
-**`change`**), **`optimize`**, **`generate_code`**, **`gate`**, **`undo`**,
-**`inspect_image`**, **`inspect_video`**. Tool names
+The registry advertises a compact 14-tool surface, ordered **`help`**,
+**`read`**, **`grep`**, **`ask`**, **`agent_task`**, **`review`**, **`change`**,
+**`write`** (alias for **`change`**), **`optimize`**, **`generate_code`**,
+**`gate`**, **`undo`**, **`inspect_image`**, **`inspect_video`**. Tool names
 are prefix-neutral: raw MCP lists `read`/`change`/`write`, and OpenCode's direct tool
 exposure prefixes them once as `rheo_read`/`rheo_change`/`rheo_write` (no `rheo_rheo-*`). `help` takes no arguments and
 returns the build git hash plus a compact operating guide (`full: true` for
@@ -1198,7 +1198,8 @@ aliases resolve to the same operations; `RHEO_BIN` remains the explicit
 diagnostic override. The service `/mcp` endpoint projects the same registry
 as `rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
 `rheo_optimize`, `rheo_gate`, `rheo_undo`, and `rheo-help`, plus legacy native
-tools (`rheo_query`, `rheo_check`, `rheo_connect`, ...). Calls execute
+tools (`rheo_query`, `rheo_check`, `rheo_connect`, ...). Its root is fixed to
+the configured workspace; per-call `root` values are ignored. Calls execute
 in-process through the same typed dispatcher and return `structuredContent`
 beside text. A refusal returns `isError: true` and the named reason.
 

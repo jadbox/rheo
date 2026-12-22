@@ -5752,7 +5752,7 @@ impl Server {
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "rheo", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_contract_check/rheo_query/rheo_build; preview writes with rheo_write, rheo_add_function, or rheo_modify_function (apply=true writes through the gate).",
+                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_contract_check/rheo_query/rheo_build; preview writes with rheo_change (alias rheo_write), rheo_add_function, or rheo_modify_function (apply=true writes through the gate).",
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
@@ -5774,7 +5774,7 @@ impl Server {
     /// `server__tool` row. A resource method is never a tool.
     fn mcp_tool_definitions(&self) -> Value {
         let mut tools = rheo_ops::kernel::service_tool_definitions();
-        if let Some(legacy) = tool_definitions().as_array() {
+        if let Some(legacy) = legacy_tool_definitions().as_array() {
             tools.extend(legacy.iter().cloned());
         }
         if let Ok(registry) = self.mcp.lock() {
@@ -5864,22 +5864,21 @@ impl Server {
                 | TOOL_LIST
         );
         if !legacy_only {
+            let base = tool_base(name);
             let shared_name = if rheo_ops::kernel::canonical_name(name).is_some() {
                 Some(name.to_string())
+            } else if rheo_ops::kernel::canonical_name(base).is_some() {
+                Some(base.to_string())
             } else {
-                match tool_base(name) {
-                    TOOL_WRITE | TOOL_FILE_READ | TOOL_GREP | TOOL_RHEO_HELP => {
-                        Some(tool_base(name).to_string())
-                    }
-                    _ => None,
-                }
+                None
             };
             if let Some(shared_name) = shared_name {
                 let mut arguments = args.clone();
                 if let Some(object) = arguments.as_object_mut() {
-                    object
-                        .entry("root".to_string())
-                        .or_insert_with(|| json!(self.host.root().display().to_string()));
+                    object.insert(
+                        "root".to_string(),
+                        json!(self.host.root().display().to_string()),
+                    );
                 }
                 let params = json!({"name": shared_name, "arguments": arguments});
                 let mut sessions = self
@@ -6659,7 +6658,9 @@ fn tool_base(name: &str) -> &'static str {
     }
 }
 
-fn tool_definitions() -> Value {
+/// Service-native tools kept for compatibility after shared operations moved
+/// to the registry.
+fn legacy_tool_definitions() -> Value {
     json!([
         {
             "name": TOOL_QUERY,
@@ -10071,7 +10072,7 @@ mod tests {
 
     #[test]
     fn tools_list_has_the_engine_tools() {
-        let definitions = tool_definitions();
+        let definitions = legacy_tool_definitions();
         let names: Vec<_> = definitions
             .as_array()
             .unwrap()
@@ -10130,7 +10131,14 @@ mod tests {
                 .iter()
                 .find(|tool| tool["name"] == served_name)
                 .unwrap_or_else(|| panic!("missing {served_name}: {definitions}"));
-            assert_eq!(served["inputSchema"], spec["inputSchema"], "{served_name}");
+            let mut expected = spec["inputSchema"].clone();
+            if let Some(properties) = expected
+                .get_mut("properties")
+                .and_then(Value::as_object_mut)
+            {
+                properties.remove("root");
+            }
+            assert_eq!(served["inputSchema"], expected, "{served_name}");
             assert_eq!(served["description"], spec["description"], "{served_name}");
         }
         for legacy in [
@@ -10156,8 +10164,10 @@ mod tests {
             "rheo_read",
             "rheo_grep",
             "rheo_ask",
+            "rheo_agent_task",
             "rheo_review",
             "rheo_change",
+            "rheo_write",
             "rheo_optimize",
             "rheo_generate_code",
             "rheo_gate",
