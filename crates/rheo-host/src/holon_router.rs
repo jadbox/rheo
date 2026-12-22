@@ -1553,6 +1553,7 @@ pub fn learn_directory(
     let mut dirty = false;
     let mut files_scanned = 0usize;
     let mut forms_enfolded = 0usize;
+    let mut induced_forms = 0usize;
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
@@ -1562,6 +1563,21 @@ pub fn learn_directory(
         let (outcomes, changed) =
             enfold_into_pool(&mut pool, &party_ref, &safe_origin, kind, &text);
         dirty |= changed;
+        if kind == "code" {
+            let induced = crate::holon_induction::induce_code_forms_from_source(&text);
+            if !induced.is_empty() {
+                let added = crate::holon_induction::enfold_induced_into_pool(
+                    &mut pool,
+                    party,
+                    &format!("session:{party}"),
+                    induced,
+                );
+                if added > 0 {
+                    dirty = true;
+                    induced_forms += added;
+                }
+            }
+        }
         files_scanned += 1;
         forms_enfolded += outcomes.len();
     }
@@ -1578,7 +1594,7 @@ pub fn learn_directory(
         }
     }
     let digest = format!(
-        "learned `{target}`: {files_scanned} file(s), {forms_enfolded} form observation(s) -> field: {latent} latent, {active} active, {quiescent} quiescent"
+        "learned `{target}`: {files_scanned} file(s), {forms_enfolded} form observation(s), {induced_forms} newly induced skeleton(s) -> field: {latent} latent, {active} active, {quiescent} quiescent"
     );
     Ok(LearnDirReport {
         target: target.to_string(),
@@ -3237,12 +3253,14 @@ pub fn match_code_forms(model_dir: &Path, task: &str) -> Vec<MatchedCodePlan> {
 /// Compact human-readable and JSON report for `rheo model forms`, grouped by
 /// universal laws vs cross-language `code_form` templates, with provenance.
 pub fn forms_report_json(model_dir: &Path) -> Value {
+    let _ = crate::holon_ledger::replay_if_missing(model_dir);
     let Ok(pool) = privacy::load_staging(model_dir) else {
-        return json!({"status": "ok", "latent": 0, "active": 0, "quiescent": 0, "forms": [], "templates": []});
+        return json!({"status": "ok", "latent": 0, "active": 0, "quiescent": 0, "forms": [], "templates": [], "induced": []});
     };
     let (mut latent, mut active, mut quiescent) = (0usize, 0usize, 0usize);
     let mut forms = Vec::new();
     let mut templates = Vec::new();
+    let mut induced = Vec::new();
     for mut rec in pool.records {
         rec.recompute_activity();
         let activity = match rec.activity {
@@ -3278,6 +3296,8 @@ pub fn forms_report_json(model_dir: &Path) -> Value {
         });
         if rec.candidate.kind == "code_form" {
             templates.push(entry);
+        } else if rec.candidate.kind == "induced_code_form" {
+            induced.push(entry);
         } else {
             forms.push(entry);
         }
@@ -3289,6 +3309,7 @@ pub fn forms_report_json(model_dir: &Path) -> Value {
         "quiescent": quiescent,
         "forms": forms,
         "templates": templates,
+        "induced": induced,
     })
 }
 
@@ -3345,6 +3366,10 @@ pub fn render_forms_report(model_dir: &Path) -> String {
     push_group(
         "Cross-language code forms (templates)",
         report["templates"].as_array(),
+    );
+    push_group(
+        "Induced code forms (discovered via AST-LGG)",
+        report["induced"].as_array(),
     );
     push_group("Universal laws", report["forms"].as_array());
     lines.join("\n")

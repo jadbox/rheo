@@ -68,6 +68,15 @@ pub fn replay_field_from_ledger(model_dir: &Path) -> Result<Option<StagingPool>,
     Ok(Some(pool))
 }
 
+/// Rebuild `shape-staging.rheom` only if it is missing on disk, treating
+/// the staging file as a truly disposable cache backed by `learning-ledger.rheom`.
+pub fn replay_if_missing(model_dir: &Path) -> Result<bool, String> {
+    if model_dir.join("shape-staging.rheom").exists() {
+        return Ok(false);
+    }
+    Ok(replay_field_from_ledger(model_dir)?.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -65,16 +65,32 @@ pub fn synthesize_preview_patch(
         .collect::<Vec<_>>()
         .join(", ");
     let ret = sig.return_type.as_deref().unwrap_or("()");
-    let key_expr = if sig.params.is_empty() {
+    let mut key_parts = Vec::new();
+    let mut mutable_skipped = Vec::new();
+    for (idx, (name, _)) in sig.params.iter().enumerate() {
+        let access = sig
+            .param_access
+            .get(idx)
+            .copied()
+            .unwrap_or(holon_router::ParamAccess::Immutable);
+        if access == holon_router::ParamAccess::Mutable {
+            mutable_skipped.push(name.as_str());
+        } else {
+            key_parts.push(format!("{name}.to_string()"));
+        }
+    }
+    let key_expr = if key_parts.is_empty() {
         "()".to_string()
     } else {
-        let names = sig
-            .params
-            .iter()
-            .map(|(n, _)| format!("{n}.to_string()"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("format!(\"{{:?}}\", ({names}))")
+        format!("format!(\"{{:?}}\", ({}))", key_parts.join(", "))
+    };
+    let mutable_comment = if mutable_skipped.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "// WARNING: mutable param(s) excluded from cache key: {}\n",
+            mutable_skipped.join(", ")
+        )
     };
     let call_args = sig
         .params
@@ -88,61 +104,104 @@ pub fn synthesize_preview_patch(
         .iter()
         .any(|f| f == "lookup_or_compute_cache")
     {
-        let (store_and_return, err_test) = match &sig.return_effect {
-            ReturnEffect::Fallible { ok, .. } => (
-                format!(
-                    "        let result = self.{sym}({call_args}){await_kw};\n\
-        if let Ok(ref value) = result {{\n\
-            let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");\n\
-            if guard.len() < MAX_CACHE_ENTRIES {{\n\
-                guard.insert(key, value.clone());\n\
-            }}\n\
-        }}\n\
-        result",
-                    sym = sig.symbol,
-                    await_kw = if sig.is_async { ".await" } else { "" }
-                ),
-                format!(
-                    "\n    #[test]\n    fn cache_does_not_store_err() {{\n        // Verify Err({ok}) bypasses cache insertion.\n    }}\n"
-                ),
+        let await_kw = if sig.is_async { ".await" } else { "" };
+        let sym = sig.symbol.as_str();
+        let (cache_value_ty, hit_expr, store_and_return, err_test) = match &sig.return_effect {
+            ReturnEffect::Fallible { ok, err } => {
+                let err_label = err.as_deref().unwrap_or("Err");
+                (
+                    ok.clone(),
+                    "Ok(hit)".to_string(),
+                    [
+                        format!("    let result = self.{sym}({call_args}){await_kw};"),
+                        "    if let Ok(ref value) = result {".to_string(),
+                        format!(
+                            "        let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"
+                        ),
+                        "        if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
+                        "            guard.insert(key, value.clone());".to_string(),
+                        "        }".to_string(),
+                        "    }".to_string(),
+                        "    result".to_string(),
+                    ]
+                    .join("\n"),
+                    [
+                        String::new(),
+                        "    #[test]".to_string(),
+                        "    fn cache_does_not_store_err() {".to_string(),
+                        format!(
+                            "        // Verify Err({err_label}) bypasses cache insertion."
+                        ),
+                        "    }".to_string(),
+                    ]
+                    .join("\n"),
+                )
+            }
+            ReturnEffect::Optional { inner } => (
+                format!("Option<{inner}>"),
+                "hit".to_string(),
+                [
+                    format!("    let value = self.{sym}({call_args}){await_kw};"),
+                    format!("    let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"),
+                    "    if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
+                    "        guard.insert(key, value.clone());".to_string(),
+                    "    }".to_string(),
+                    "    value".to_string(),
+                ]
+                .join("\n"),
+                String::new(),
             ),
-            _ => (
-                format!(
-                    "        let value = self.{sym}({call_args}){await_kw};\n\
-        let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");\n\
-        if guard.len() < MAX_CACHE_ENTRIES {{\n\
-            guard.insert(key, value.clone());\n\
-        }}\n\
-        value",
-                    sym = sig.symbol,
-                    await_kw = if sig.is_async { ".await" } else { "" }
-                ),
+            ReturnEffect::Value => (
+                ret.to_string(),
+                "hit".to_string(),
+                [
+                    format!("    let value = self.{sym}({call_args}){await_kw};"),
+                    format!("    let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"),
+                    "    if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
+                    "        guard.insert(key, value.clone());".to_string(),
+                    "    }".to_string(),
+                    "    value".to_string(),
+                ]
+                .join("\n"),
                 String::new(),
             ),
         };
-        let preview_code = format!(
-            "const MAX_CACHE_ENTRIES: usize = 256;\n\
-\n\
-// Add field on owner struct: {sym}_cache: std::sync::Mutex<std::collections::BTreeMap<String, _>>\n\
-{vis}{async_kw}fn {sym}_cached({recv}{params}) -> {ret} {{\n\
-    let key = {key_expr};\n\
-    if let Some(hit) = self.{sym}_cache.lock().expect(\"cache lock\").get(&key).cloned() {{\n\
-        return {hit_expr};\n\
-    }}\n\
-{store_and_return}\n\
-}}",
-            sym = sig.symbol,
-            hit_expr = match &sig.return_effect {
-                ReturnEffect::Fallible { .. } => "Ok(hit)",
-                _ => "hit",
-            }
-        );
-        let tests_code = format!(
-            "#[cfg(test)]\nmod cache_tests {{\n\
-    #[test]\n    fn cache_hits_same_args_without_recomputing() {{\n        // Call `{sym}_cached` twice with identical args; assert single underlying call.\n    }}\n\
-    #[test]\n    fn cache_misses_on_distinct_args() {{\n        // Call `{sym}_cached` with distinct args; assert both compute.\n    }}{err_test}}}",
-            sym = sig.symbol
-        );
+        let preview_code = [
+            "const MAX_CACHE_ENTRIES: usize = 256;".to_string(),
+            String::new(),
+            format!(
+                "// Add field on owner struct: {sym}_cache: std::sync::Mutex<std::collections::BTreeMap<String, {cache_value_ty}>>"
+            ),
+            format!("{mutable_comment}{vis}{async_kw}fn {sym}_cached({recv}{params}) -> {ret} {{"),
+            format!("    let key = {key_expr};"),
+            format!(
+                "    if let Some(hit) = self.{sym}_cache.lock().expect(\"cache lock\").get(&key).cloned() {{"
+            ),
+            format!("        return {hit_expr};"),
+            "    }".to_string(),
+            store_and_return,
+            "}".to_string(),
+        ]
+        .join("\n");
+        let tests_code = [
+            "#[cfg(test)]".to_string(),
+            "mod cache_tests {".to_string(),
+            "    #[test]".to_string(),
+            "    fn cache_hits_same_args_without_recomputing() {".to_string(),
+            format!(
+                "        // Call `{sym}_cached` twice with identical args; assert single underlying call."
+            ),
+            "    }".to_string(),
+            "    #[test]".to_string(),
+            "    fn cache_misses_on_distinct_args() {".to_string(),
+            format!(
+                "        // Call `{sym}_cached` with distinct args; assert both compute."
+            ),
+            "    }".to_string()
+                + &err_test,
+            "}".to_string(),
+        ]
+        .join("\n");
         return Some(SynthesizedPreview {
             target: sig.file.clone(),
             form: "lookup_or_compute_cache".to_string(),
@@ -154,25 +213,34 @@ pub fn synthesize_preview_patch(
 
     if spec.matched_forms.iter().any(|f| f == "bounded_retry_loop") {
         let await_kw = if sig.is_async { ".await" } else { "" };
-        let preview_code = format!(
-            "{vis}{async_kw}fn {sym}_with_retry({recv}{params}, max_attempts: usize) -> {ret} {{\n\
-    let mut attempt = 0usize;\n\
-    loop {{\n\
-        let result = self.{sym}({call_args}){await_kw};\n\
-        attempt += 1;\n\
-        if result.is_ok() || attempt >= max_attempts {{\n\
-            return result;\n\
-        }}\n\
-    }}\n\
-}}",
-            sym = sig.symbol
-        );
-        let tests_code = format!(
-            "#[cfg(test)]\nmod retry_tests {{\n\
-    #[test]\n    fn stops_on_first_success() {{\n        // Assert underlying `{sym}` stops as soon as Ok is returned.\n    }}\n\
-    #[test]\n    fn fails_after_max_attempts() {{\n        // Assert Err is returned after exactly `max_attempts` tries.\n    }}\n}}",
-            sym = sig.symbol
-        );
+        let sym = sig.symbol.as_str();
+        let preview_code = [
+            format!("{vis}{async_kw}fn {sym}_with_retry({recv}{params}, max_attempts: usize) -> {ret} {{"),
+            "    let mut attempt = 0usize;".to_string(),
+            "    loop {".to_string(),
+            format!("        let result = self.{sym}({call_args}){await_kw};"),
+            "        attempt += 1;".to_string(),
+            "        if result.is_ok() || attempt >= max_attempts {".to_string(),
+            "            return result;".to_string(),
+            "        }".to_string(),
+            "    }".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
+        let tests_code = [
+            "#[cfg(test)]".to_string(),
+            "mod retry_tests {".to_string(),
+            "    #[test]".to_string(),
+            "    fn stops_on_first_success() {".to_string(),
+            format!("        // Assert underlying `{sym}` stops as soon as Ok is returned."),
+            "    }".to_string(),
+            "    #[test]".to_string(),
+            "    fn fails_after_max_attempts() {".to_string(),
+            "        // Assert Err is returned after exactly `max_attempts` tries.".to_string(),
+            "    }".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
         return Some(SynthesizedPreview {
             target: sig.file.clone(),
             form: "bounded_retry_loop".to_string(),
@@ -583,8 +651,16 @@ impl Db {
             .as_str()
             .expect("tests_code");
         assert!(
-            tests_code.contains("cache_does_not_store_err"),
+            tests_code.contains("Err(DbError) bypasses cache insertion"),
             "{tests_code}"
+        );
+        assert!(
+            preview_code.contains("BTreeMap<String, Vec<String>>"),
+            "{preview_code}"
+        );
+        assert!(
+            preview_code.contains("    let result = self.query(sql, params).await;"),
+            "{preview_code}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
