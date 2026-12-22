@@ -854,7 +854,14 @@ fn find_code_examples(prompt: &str, pages: &[Page]) -> Option<Construction> {
             if filtered.is_empty() && behavior.is_empty() {
                 return None;
             }
-            Some(if filtered.is_empty() {
+            // Artifact words often name a kind (`shell script`) carried only by
+            // chapter headings, while the useful match lives in the behavior
+            // clause (`loops over files`). Do not let a heading-only artifact
+            // hit hide a code-attested behavior candidate.
+            let code_attested = filtered
+                .iter()
+                .any(|listing| tokens.iter().any(|token| contains_word(&listing.code_words, token)));
+            Some(if filtered.is_empty() || (!behavior.is_empty() && !code_attested) {
                 corpus.clone()
             } else {
                 filtered
@@ -2105,7 +2112,11 @@ fn scan_with_behavior(
             .sum();
         let loop_bonus = if wants_loop && listing.example.code.iter().any(|line| is_loop_line(line))
         {
-            total
+            if listing.example.code.iter().any(|line| is_for_line(line)) {
+                total * 2
+            } else {
+                total
+            }
         } else {
             0
         };
@@ -2202,6 +2213,11 @@ fn is_loop_line(line: &str) -> bool {
         || line.starts_with("loop ")
         || line.starts_with("for(")
         || line.starts_with("while(")
+}
+
+fn is_for_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("for ") || line.starts_with("for(")
 }
 
 fn singular(word: &str) -> Option<String> {

@@ -112,6 +112,7 @@ fn event_kind(event: &LearningEvent) -> &'static str {
         LearningEvent::Ablation { .. } => "ablation",
         LearningEvent::Retract { .. } => "retract",
         LearningEvent::Projection { .. } => "projection",
+        LearningEvent::Field { .. } => "field",
         LearningEvent::Unresolved { .. } => "unresolved",
         LearningEvent::Query { .. } => "query",
         LearningEvent::Feedback { .. } => "feedback",

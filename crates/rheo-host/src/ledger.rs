@@ -75,6 +75,9 @@ pub enum LearningEvent {
         model_id: String,
         projection: serde_json::Value,
     },
+    Field {
+        event: serde_json::Value,
+    },
     Unresolved {
         query_key: String,
         tokens: Vec<String>,
@@ -546,6 +549,7 @@ impl LearningLedger {
                 LearningEvent::Ablation { .. } => "ablation",
                 LearningEvent::Retract { .. } => "retract",
                 LearningEvent::Projection { .. } => "projection",
+                LearningEvent::Field { .. } => "field",
                 LearningEvent::Unresolved { .. } => "unresolved",
                 LearningEvent::Query { .. } => "query",
                 LearningEvent::Feedback { .. } => "feedback",
@@ -1338,6 +1342,9 @@ fn verify_event(event: &LearningEvent) -> Result<(), String> {
             if model.trim().is_empty() || model_id.trim().is_empty() || !projection.is_object() {
                 return Err("learning ledger: malformed projection event".to_string());
             }
+        }
+        LearningEvent::Field { event } => {
+            crate::holon_ledger::decode_holon_field_event(event)?;
         }
         LearningEvent::Unresolved {
             query_key,

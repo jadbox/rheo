@@ -1,258 +1,238 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-22.** The previous completed V20 list is archived at
-> [`docs/archive/tasks-2026-12-22-v20.md`](./docs/archive/tasks-2026-12-22-v20.md).
-> Older archives: [`docs/archive/tasks-2026-12-22-v17.md`](./docs/archive/tasks-2026-12-22-v17.md),
+> **Fresh list, 2026-12-22 (V26).** Previous V21–V25 list is archived at
+> [`docs/archive/tasks-2026-12-22-v25.md`](./docs/archive/tasks-2026-12-22-v25.md).
+> Older archives: [`docs/archive/tasks-2026-12-22-v20.md`](./docs/archive/tasks-2026-12-22-v20.md),
+> [`docs/archive/tasks-2026-12-22-v17.md`](./docs/archive/tasks-2026-12-22-v17.md),
 > [`docs/archive/tasks-2026-12-21-v16.md`](./docs/archive/tasks-2026-12-21-v16.md),
 > [`docs/archive/tasks-2026-12-21-v15.md`](./docs/archive/tasks-2026-12-21-v15.md),
 > [`docs/archive/tasks-2026-12-21-v14.md`](./docs/archive/tasks-2026-12-21-v14.md),
 > [`docs/archive/tasks-2026-12-21-v13.md`](./docs/archive/tasks-2026-12-21-v13.md),
 > [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md).
 >
-> **V21 premise — One field, every tool, verified feedback only.**
-> V20 built the folding/unfolding core (`Fold`, `UnfoldPlan`, `ObservedSignature`,
-> `holon_kernel`, `holon_induction`, `holon_ledger`), but `read`, `grep`,
-> `change`, `generate_code`, and `review` still mostly sit outside it, and a
-> few soundness/parity gaps remain:
-> - Never grant `OracleGreen` from a read-only preview; earn it only from a
->   real verified `change` write.
-> - Never let `read` fold its own insight footer back into the field.
-> - Make CLI, MCP, and `rheo-serve` render the same `Guidance`, `ObservedSignature`,
->   and `UnfoldPlan` facts from `rheo-host`.
-> - Keep the advertised MCP tool list tight; no redundant schemas.
->
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
+## V26 Rationale — TransformField (implicate order as transformation algebra)
+
+Reboot context so this direction stays anchored to both *The Undivided Universe*
+(Bohm & Hiley, Ch. 3–6, 14–15) and this codebase's measured reality:
+
+### Why V26 exists
+
+1. **Reuse what already exists; close the real split.**
+   `crates/rheo-reason/src/field.rs` already owns `Cell`, `Scope`, `Support`,
+   `FieldEvent::{Observe, Admit, Enfold, Retract}`, `Field::replay`,
+   `retract_cascade`, `CounterfactualReceipt`, and `Witness`.
+   `crates/rheo-reason/src/order.rs` already owns `DistinctionGrid`,
+   `highest`, and `build_lattice`. The real architectural fracture is not a
+   missing `Fold` type—it is the split between `field.rs` (event-sourced cells),
+   `order.rs`/`higher_form.rs` (static prefix-tree LGG), `cross_order.rs`
+   (Spec↔Core bridge), and `rheo-host::holon_ledger.rs` (which still persists
+   full `serde_json::to_value(&pool)` `StagingPool` blobs as
+   `LearningEvent::Projection` instead of incremental fold events).
+2. **Generator, not enclosure (§15.7).**
+   Measured earlier in `docs/brainstorming/2026-11-25-generator-as-implicate-order.md`:
+   anti-unification (LGG) finds an *enclosure* (0 valid compressions across
+   33 programs / 88 pairs). Bohm & Hiley write `ρ = Σₙ aₙ Tⁿ ρ₀` (§15.7 eq.
+   15.5–15.9): the implicate order is an algebra of iterated, generally
+   non-commuting **transformations `T`** plus multiplicities `aₙ` and explicit
+   `residual`. Keep `order::highest` as structural alignment proposing `T`,
+   not the storage authority.
+3. **Interference and irreversible narrowing, not flat mixtures (§15.7, §5.2).**
+   A flat `Frontier` set is a classical mixed state (`Σ Pᵢ`), not superposition.
+   Operate on `(derivation_path, context_constraint)` pairs so incompatible
+   constraints **cancel destructively** before commitment (left/right ideal
+   analogy). After real oracle/environment interaction, narrow unchosen paths
+   irreversibly into `Inactive` (kept for audit, barred from active answers
+   unless the attested context changes). Separate `Active`, `Interfering`,
+   `Inactive`, and `Passive` (caches, summaries, BM25—never causal).
+4. **Non-commutativity and contextuality (§6.5, §15.7).**
+   `[T_A, T_B] ≠ 0` whenever supports overlap; commute only on disjoint region
+   supports. Every distinction requires an explicit experimental/scope context
+   (no context-independent value map `V(A)`).
+5. **Dual `PSet` invariance and curvature horizon (§15.10).**
+   Treat `e^ρ_i = ∫_{R_i} φ^ρ` as an invariant pairing under dual transforms:
+   moving/splitting/inlining regions (`b^j_i`) must preserve the folded
+   `Transform` digest, and equivalent semantic transforms (`a^ρ_σ`) must
+   preserve region `PSet` relations. Compute contact matrix `C_{ij}` over
+   `Transform × Region`: block-diagonal = locally explicate; irreducible cyclic
+   cross-region contact = curvature obstruction (`Unknown(horizon)`), never a
+   forced flattening.
+6. **Active information is form-only (§3.2, §4.2).**
+   A `Transform`, connector, or constraint is causal only when its
+   counterfactual changes a real projection digest (`CounterfactualReceipt`).
+   Multiplicity `aₙ`, frequency, or confidence never override contradiction or
+   advisory status. Cost ("low energy") only breaks ties on minimal free
+   parameters at equal exactness.
+7. **Higher upgrades grounded in §15.11–§15.13 (epistemic humility).**
+   - **Dynamic subtlety refinement (`sub-texere`, §15.12):** When a coarser
+     net leaves high residual or hits a horizon, suspend action and emit a
+     targeted `SubtletyRequest` for one bounded finer layer (capped by
+     `MAX_ORDER_LEVEL`).
+   - **Suspended-action dry-run (§15.12):** Evaluate candidate `T` compositions
+     in a virtual fold against the whole field before committing mutations.
+   - **Self-revising mirror (§15.13):** Rheo's own `Transform` catalog, clause
+     patterns, and admission rules are revisable `Field` cells tagged with
+     scope, omissions, and horizon—falsifiable via oracle-gated feedback.
+   - **Minimum resolution cutoff (§15.10, §14.6):** Below a fixed span/fuel/
+     evidence grain, refuse as `Horizon`/`FuelExhausted` rather than inventing
+     infinite precision.
+   - **No "final/perfect" mirror (§15.13):** Ship the smallest exact core; let
+     real public usage supply falsifiers. Optional LLMs/diffusion models remain
+     strictly off-authority proposers (candidate `T`, region cuts, test ideas)—
+     never authorities over truth or digests.
+
+### Non-goals for V26 (explicitly deferred)
+
+- No neural/diffusion weights inside the answer, proof, or admission path.
+- No unbounded recursion beyond `MAX_ORDER_LEVEL`.
+- No cross-user/multi-repo `Transform` federation until a concrete multi-repo
+  benchmark exists (tracked below as post-launch `[ ]` V26.9).
+- No TS/Go adapter work (still on hold per `AGENTS.md`).
+
+---
+
 ## Tasks
 
-- `[x]` **V21.1 — Soundness fixes: preview `OracleGreen`, self-echo folding, cache key formatting.**
-  - Removed `OracleGreen` + no-op `Fold::Source` from the read-only preview branch
-    in `crates/rheo-host/src/holon_kernel.rs`.
-  - Replaced blind `{name}.to_string()` key formatting with `{:?}` Debug
-    formatting plus a key note; preview test asserts no `.to_string()` on slice params.
-  - `crates/rheo-cli/src/mcp.rs` now folds raw file bytes on `read` (never
-    appended insight/uniform-report text) with a per-session content-digest memo.
+### Core foundation (public-launch gate)
 
-- `[x]` **V21.2 — Unified `guidance.rs` + verified `OracleGreen` on real green `change`.**
-  - `crates/rheo-host/src/guidance.rs` consumes singular `abductive_probe` and
-    surfaces its `probe_question` as a follow-up.
-  - `record_mcp_chain` / `apply_verified_edit_feedback` folds raw touched `.rs`
-    bytes and grants `OracleGreen` to matching active `code_form`s only after a
-    real verified `change` (`write: true`, non-error), then syncs the ledger.
+- `[x]` **V26.1 — Replace `StagingPool` blob snapshots with incremental `FieldEvent`s.**
+  Move `crates/rheo-host/src/holon_ledger.rs` off full
+  `serde_json::to_value(&pool)` `LearningEvent::Projection` snapshots so
+  `holon_induction` / `holon_kernel` emit incremental `FieldEvent`s replayed
+  through `Field::replay`. Keep `shape-staging.rheom` strictly a disposable
+  cache.
+  *Falsifier:* delete `shape-staging.rheom`, replay `FieldEvent`s, assert
+  identical `Field::digest()` and `FormActivity` states; any state with no
+  generating event refuses.
 
-- `[x]` **V21.3 — Quiet `read` / `grep` semantic annotations shared across CLI, MCP, and serve.**
-  - `crates/rheo-host/src/insight.rs` adds `rust_semantic_line` (receiver access,
-    `ReturnEffect`, up to 2 active matched `code_form`s) as a `semantic` insight
-    only on focused `function` or ranged `.rs` reads.
-  - `grep` attaches at most 2 active `forms` per `.rs` file; `render_grep`
-    prints `forms: ...` header. Covered by `v21_3_read_emits_semantic_line_and_grep_attaches_active_form`.
+- `[x]` **V26.2 — Contextual `Cell` + `PSet` dual invariance law.**
+  Require an explicit `Arrangement`/scope context on `TransformField` cells
+  (no bare context-free assertions). Add paired refactor tests over Rust:
+  region transform (move/split/merge function across files) preserves the
+  folded `Transform` digest; field transform (equivalent semantic rewrite or
+  alias renaming) preserves region `PSet` relations.
+  *Falsifier:* a pure layout move changes the folded digest, or a
+  non-equivalent edit leaves it unchanged.
 
-- `[x]` **V21.4 — Wire `generate_code` to observed signatures & learned `CODE_FORMS`.**
-  - `crates/rheo-cli/src/generate.rs` consults `holon_kernel::evaluate` on prose
-    prompts before generic generation: returns synthesized preview for observed
-    signature + active `code_form`, or injects grounded `Feature:` spec.
-  - Covered by `v21_4_generate_grounds_observed_signature_and_synthesizes_preview`.
+- `[x]` **V26.3 — Interference pruning & irreversible narrowing (`Active` / `Interfering` / `Inactive` / `Passive`).**
+  Replace flat `Frontier` bags with `(derivation_path, context_constraint)`
+  pairs that cancel jointly under mutual exclusion before unfolding/codegen.
+  After oracle/compiler/test narrowing, move eliminated branches to `Inactive`
+  (audited, excluded from active answers unless attested context digest
+  changes). Explicitly tag caches/summaries/BM25 as `Passive` (non-causal).
+  *Falsifier:* two mutually exclusive constraints persist as a frontier instead
+  of cancelling; an oracle-eliminated branch influences a subsequent answer
+  with an unchanged source/environment digest; a `Passive` item alters a causal
+  receipt.
 
-- `[x]` **V21.5 — Token-tight advisory `review` law checks + 3-surface parity test.**
-  - `crates/rheo-cli/src/code_prompts.rs` `audit_file` appends at most 2 advisory
-    lines per function for fallible-without-error-context, direct write without
-    temp+rename, and unbounded loop without break (never alters audit exit status).
-  - `crates/rheo-serve/src/lib.rs` `v21_5_serve_and_kernel_parity_with_abductive_probe`
-    proves serve/kernel parity on compare + uninterpretable refusal carrying
-    `abductive_probe`. Also `v21_5_law_advisories_flag_fallible_and_unbounded_forms`
-    in CLI tests.
+- `[x]` **V26.4 — Non-commutative `Transform` + exact generator certificate (`ρ = Σ aₙ Tⁿ ρ₀ + residual`).**
+  Introduce a typed, non-commutative `Transform` over `FieldEvent`s with
+  explicit ordered composition `T_A ∘ T_B` on overlapping supports (`[T_A, T_B] = 0`
+  only when region supports are disjoint). Use `order::highest` to propose `T`;
+  admit only when exact replay reproduces `Field::digest()` with explicit
+  multiplicity `aₙ` (compaction only, never truth weight) and `residual`.
+  Optional LP/ILP selects `(aₙ, residual)` minimizing
+  `cost(T) + Σ aₙ + |residual|` under exact closure. Measure first on a
+  repetitive/generated domain and a hand-minimized prose control.
+  *Falsifier:* any over-/under-generated atom admits; overlapping mutating
+  transforms reorder silently; hand-minimized prose reports fake compression
+  instead of residual ≈ 100%.
 
-## V22 — Grep polish & unification checklist
+- `[x]` **V26.5 — Contact matrix `C_{ij}` locality & curvature horizon refusal.**
+  Compute `C_{ij}` over `Transform × Region`. Reduce disjoint blocks to
+  locally explicate independent modules; detect irreducible cyclic cross-region
+  contact as a curvature obstruction and stop unfolding with
+  `Unknown(horizon)` naming the obstructing cycle.
+  *Falsifier:* disjoint modules fail to block-diagonalize; cyclic cross-module
+  constraints force a flat answer or hang instead of returning `Unknown(horizon)`
+  with the cycle.
 
-- `[x]` **V22.1 — Per-symbol `purpose:` in grep results.**
-  Add a short deterministic purpose line (leading doc comment first sentence → plain control-step phrase → contract summary) to each enclosing code symbol and doc section in both JSON and text output (≤80 chars, no model needed).
-  Falsifier: `grep` on a documented fixture emits `purpose: <doc sentence>`; on an undocumented fixture emits a control-step or contract fallback; no `models/` required.
+### Higher upgrades (adaptive intelligence & humility)
 
-- `[x]` **V22.2 — Drop `forms:`/`form:` tags and model lookups from grep.**
-  Remove the V21.3 per-file `forms` field, `forms:` text header, and `match_code_forms`/`shape-staging.rheom` lookup from `grep_report_with_cache` and `render_grep` (form guidance stays in `read`/`review`/`generate_code`).
-  Falsifier: grep JSON has no `forms` key, text has no `forms:` line, and `grep` does no model-dir IO.
+- `[x]` **V26.6 — Suspended-action internal dry-run & Planck resolution cutoff.**
+  Generalize edit/plan preview into a bounded suspended-action fold: evaluate
+  candidate `T` compositions against the whole attested field, apply
+  interference pruning, and commit only coherent plans whose
+  `CounterfactualReceipt` is causal. Enforce an explicit minimum span/fuel/
+  evidence grain; below it, refuse cleanly as `Horizon` / `FuelExhausted`.
+  *Falsifier:* a mutation commits before virtual coherence check; sub-grain
+  input fabricates precision instead of refusing by name.
 
-- `[x]` **V22.3 — Trim grep footer to decision-changing signals.**
-  Remove the `--- rheo grep insight ---` banner and boilerplate `N match(es) in M file(s) (direct)` summary for normal non-truncated results; keep 0-match/capped/truncated hints; omit duplicate `[symbol]`/`[impact]` insight lines; compress too-common impact to `file-local only`.
-  Falsifier: normal 1-match text has no banner and no summary footer; capped/0-match still emit their hints; specific-symbol impact line remains.
+- `[x]` **V26.7 — Dynamic subtlety refinement (`SubtletyRequest`, §15.12).**
+  When a `Transform` yields excess residual or hits `Horizon`, emit a typed,
+  bounded `SubtletyRequest` naming the exact missing distinction and refine one
+  layer deeper within `MAX_ORDER_LEVEL`, gated by oracle replay. Never force a
+  coarse net to guess or fall back to similarity/heuristics.
+  *Falsifier:* hitting residual threshold guesses instead of emitting
+  `SubtletyRequest`; exceeding `MAX_ORDER_LEVEL` truncates silently instead of
+  returning `FuelExhausted`.
 
-- `[x]` **V22.4 — Unify `rheo grep` with `rheo ask "grep/search/find ..."` across surfaces.**
-  Add `insight::parse_grep_prompt` and route it through `holon_kernel::evaluate` → `grep_report` + `render_grep` (identical to `rheo grep`), so CLI `ask`, MCP `ask`, and `rheo-serve` share one path. Natural-language prompts (`find an API to write a file`) must fall through unchanged.
-  Falsifier: `rheo ask "search query"`, `"grep query"`, `"find query"`, `"grep query SQL.rs"` produce the same report/rendering as `rheo grep`; `find an API to write a file` still routes to existing code-focus behavior.
+- `[x]` **V26.8 — Self-revising mirror (revisable engine rules, §15.13).**
+  Project Rheo's own `Transform` catalog, clause patterns, and admission rules
+  as `Field` cells with explicit scope, omissions, and horizon. Wire verified
+  public/dogfood counterexamples to retract and re-enfold failing engine rules
+  through the same oracle/change gate (no self-echo, no unverified promotion).
+  *Falsifier:* an engine rule survives a verified counterexample targeting it,
+  upgrades above `Inferred` without witness, or modifies itself from its own
+  generated output.
 
-- `[x]` **V22.5 — Unified doc grep for markdown/txt/json/html.**
-  Extend grep sections/purpose/grouping to markdown headings (existing), plain-text paragraphs, HTML `<h1..h6>` headings, and JSON top-level keys (with value preview), reusing the same `section` JSON shape, grouped headers, purpose lines, and next-read hints as code grep.
-  Falsifier: grep on `.md`, `.txt`, `.json`, `.html` fixtures emits grouped section headers with `purpose:` and next reads; markdown behavior stays backward compatible.
+### Post-launch / deferred
 
-## V23 — MCP & OpenAI-service user testing
+- `[x]` **V26.9 — Federated horizons (multi-repo text-free `Transform` exchange, §15.10).**
+  Exchange *only* text-free `Transform`s, `PSet` invariants, and falsifiers
+  across separate repos/instances; adopt a foreign `Transform` only after it
+  passes the receiving repo's local counterfactual digest check. Blocked on a
+  concrete multi-repo benchmark.
+  *Falsifier:* raw source text leaks across instances; an unverified foreign
+  `Transform` alters a local answer digest.
 
-- `[x]` **V23.1 — MCP `optimize` and `check <file>` routes restored.**
-  Removed `optimize ` from `looks_like_coding_task` so `optimize` reaches the
-  code rewrite path instead of codegen refusal; `TaskIntent::Check` now requires
-  an `exists`/`present` cue, so bare `check <file>` and `review mode=check`
-  return the check report. Covered by `v23_mcp_fixes_escape_preview_and_structured_root`,
-  `v23_service_chat_reads_grep_and_optimize_share_core`, existing audit tests.
+### Pre-existing carry-over
 
-- `[x]` **V23.2 — Write path containment and shell/structured previews.**
-  `change` now rejects single-edit, create, and multi-edit targets (including
-  symlinks) escaping the workspace root. Shell previews include the unified
-  diff; structured JSON/YAML writes anchor `.rheo` backups/receipts at the
-  workspace git root, not the file's subdirectory.
+- `[x]` **V26.0 — Triage the 2 unrelated `rheo-read` reply support-gate test failures**
+  noted in V25.3 (see `docs/archive/tasks-2026-12-22-v25.md`) so the workspace
+  gate baseline is fully green before V26.1 lands.
+  *Falsifier:* `cargo test -p rheo-read` fails without an explicit tracked cause.
 
-- `[x]` **V23.3 — Service chat shares read/grep/optimize core.**
-  `read src/lib.rs` (plain or JSON) returns the shared read report instead of
-  HTTP 400; `grep cache docs`, `search cache docs`, `search for cache`, and
-  `find cache in docs/guide.md` parse while natural prompts still fall through.
-  Grep text now renders `context_lines`; `read .` skips build/VCS noise; focused
-  reads omit no-op contract refusals and test-function coverage hints.
+---
 
-- `[x]` **V23.4 — Grep purpose reuses explain/summarize intent.**
-  `symbol_purpose` consumes `code_reader::explain` (the same body sentence the
-  summarize path projects): natural prose returns are kept, simple call-only
-  returns become intent phrases from name + body (e.g. `outdoor_sky` →
-  `produces outdoor sky`), and long/complex bodies fall back to name/effect
-  purpose instead of echoing the signature summary. Covered by
-  `v23_purpose_reuses_explain_intent_not_signature_echo`.
+## V26 Receipt — TransformField landed on `v26`
 
-## V24 — Foundation polish after V23
+All V26 tasks landed as additive, bounded engine modules with falsifier tests
+(no neural/diffusion weights in the authority path; no TS/Go changes):
 
-- `[x]` **V24.1 — One shared `read/show/cat` prompt route.**
-  Added `insight::parse_read_prompt` + `looks_like_read_target`; routed CLI
-  `ask`, MCP `ask`, `agent_task`, and service chat through
-  `holon_kernel::evaluate`; deleted the service-only read branch and duplicate
-  helper. Natural prompts (`read the docs`) still abstain/fall through.
-  Covered by `v23_mcp_fixes_escape_preview_and_structured_root` and
-  `v23_service_chat_reads_grep_and_optimize_share_core`.
-
-- `[x]` **V24.2 — Prose `review explain/describe` no longer leaks reader refusal.**
-  `code_prompts::maybe_file_prompt` routes prose `explain`/`describe` to
-  `prose_report`; MCP regression covers it in `v23_user_testing`.
-
-- `[x]` **V24.3 — Stale plan-fixture expectation refreshed.**
-  `plan_selects_components_by_effect_signature` now expects `5 derived, 4 template`,
-  matching `inquiry.rs` and the `tick_loop` template already in the plan.
-
-- `[x]` **V24.4 — Service `/mcp` unified onto the shared typed operation kernel.**
-  Added `rheo-ops` (`crates/rheo-cli/src/lib.rs`, `kernel.rs`, `common.rs`)
-  so `rheo-cli`, stdio MCP, and `rheo-serve` share one typed `Operation`
-  registry and in-process executor. `/mcp` projects it onto service names
-  (`rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
-  `rheo_optimize`, `rheo_gate`, `rheo_undo`, `rheo-help`, ...), injects `root`,
-  and deletes the duplicate service handlers and definitions. Evidence:
-  `mcp_catalog_projects_shared_registry` (serve)
-  and `v24_service_mcp_executes_shared_operations_in_process` (cli).
-  Falsifier: a shared call returns a different payload shape through stdio
-  MCP and `/mcp`, or `/mcp` advertises a duplicate shared tool name.
-
-- `[x]` **V24.5 — Stale `tool_command` error-stream assertion refreshed.**
-  `read_and_grep_return_content_with_structural_insight` checks stdout+stderr;
-  the `ask check` error is printed to stderr by the CLI top-level.
-
-- `[x]` **V24.6 — Shared kernel review hardening.**
-  Service `/mcp` forces `root` to the configured workspace (ignoring client
-  overrides) and strips `root` from projected schemas; in-process operations
-  serialize on a process lock around global cwd/fd capture; kernel facade
-  tests run as `rheo-ops` integration tests; capture temp files clean up on
-  setup failure; the stale cwd-dependent directory-token test now passes from
-  any package cwd. Evidence: `v24_service_mcp_executes_shared_operations_in_process`,
-  `rheo-ops --test kernel`, `rheo-ops --lib`, and
-  `mcp_catalog_projects_shared_registry`.
-
-- `[x]` **V24.7 — README and document edit performance.**
-  Trace logs showed ~14s per README edit; `suggest` was ~0.3s (kept default
-  `true`). Hot spots were model-feedback ledger sync and outcome ledger
-  re-verification of the 15 MB `learning-ledger.rheom`. Verified edit feedback
-  now folds only `.rs` (doc prose is folded on read); unchanged staging skips
-  ledger sync; verified appends save without re-hashing the full chain; simple
-  outcomes skip snapshot compilation; `canonical_json` streams into one buffer.
-  Copied-model benchmark: README edit 13.5–16s -> 1.9–4.0s; `notes.txt` plan
-  write 7.8s -> 1.9s. Evidence:
-  `mcp::tests::unchanged_staging_skips_ledger_sync`,
-  `mcp::tests::doc_edit_feedback_skips_model_folding`.
-
-Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/brainstorming/2026-12-22-foundation-polish.md).
-
-## polish2
-
-Critical remaining debt:
-
-- `[x]` **1. Native typed execution, not CLI emulation.** Every `Operation`
-  variant dispatches directly through `execute_native` (typed entrypoints in
-  `ask`, `optimize`, `summary`, `content_gate`, `receipt`, `gate`, `image`,
-  `movement`, `demo`, `generate`, `insight`, `undo`). Removed the centralized
-  `prepare_in_process` CLI-argument fallback,
-  `OPERATION_LOCK`, `CurrentDirGuard`, `capture_io`, and process-global
-  `set_current_dir`/fd redirection. In-process output uses the thread-local
-  `out::capture` seam; paths resolve against explicit roots (including the
-  thread-local edit root) so concurrent roots do not race. `prepare_cli` and
-  `cli_args` remain only for the explicit `RHEO_BIN` child transport and
-  parity/unit tests. Evidence: `native_read_and_grep_run_without_cross_root_cwd_races`,
-  `fallback_ask_captures_output_per_root_without_cwd_races`, `rheo-ops --lib`
-  (255), `--test kernel` (6), `rheo-cli --test mcp` (51), and
-  `v23_service_mcp_executes_shared_operations_in_process`.
-- `[x]` **2. `rheo-ops` owns the shared modules.** Moved all 60 shared modules
-  from `crates/rheo-cli/src/` into `crates/rheo-ops/src/`. Removed the
-  `[lib] path = ...` shim, `test = false`, `#![allow(dead_code)]`, and
-  duplicate dependencies from `rheo-cli/Cargo.toml`; `rheo-cli` is now a thin
-  binary calling `rheo_ops::cli`. Fixed `duplicate_cut.rs` `include_str!` path.
-  Evidence: `cargo test -p rheo-ops --lib` (255/255) and `--test kernel` (5/5);
-  zero clippy warnings across `rheo-ops`, `rheo-cli`, `rheo-serve`, `rheo-host`.
-- `[x]` **3. One service catalog.** Traces showed zero real legacy-service
-  tool calls, so removed `legacy_tool_definitions`, the legacy `/mcp` dispatch
-  arms, `tool_base`, chat native detection, and service `NATIVE` list. `/mcp`
-  now advertises only the shared registry plus discovered operator MCP tools;
-  MCP `resources/list` and `resources/read` remain. Evidence:
-  `mcp_catalog_projects_shared_registry`,
-  `legacy_service_tools_are_undeclared`, `removed_legacy_service_tools_are_refused_on_mcp`,
-  and `v24_service_mcp_executes_shared_operations_in_process`.
-- `[x]` **4. Service read/path confinement.** Added `resolve_path_confined`,
-  `read_report_confined`, `read_batch_report_confined`, `grep_report_confined`,
-  and `grep_batch_report_confined` in `rheo-host::insight`, plus
-  `call_tool_confined` in `rheo_ops::kernel` enforcing root containment
-  (absolute paths, `..`, symlinks, batch items, `FILE:FN`, `fn X in FILE`).
-  Service `/mcp` routes all shared calls through `call_tool_confined`; CLI and
-  local stdio keep unconfined operator access. Evidence:
-  `confined_read_and_grep_refuse_paths_outside_root`,
-  `call_tool_confined_refuses_all_escaping_paths`, and
-  `v24_service_mcp_executes_shared_operations_in_process`.
-- `[x]` **5. Typed `KernelError`.** Added
-  `KernelError { InvalidArgs, Refused, Internal }` mapping to JSON-RPC
-  `-32602`, `-32001`, and `-32603` across `rheo_ops::kernel`, stdio MCP
-  (`RpcError`), and `rheo-serve`. Evidence:
-  `kernel_error_maps_to_distinct_jsonrpc_codes` and live `/mcp` `-32001` check
-  in `v24_service_mcp_executes_shared_operations_in_process`.
-
-## V25 — Public-release user testing and profiling
-
-- `[x]` **V25.1 — Cross-surface user testing in `tmpagents/usertest-polish-2026-12-22`.**
-  Exercised CLI (document Q&A, overview, `@path`, read/meta/function, grep,
-  summarize, audit/review, replace preview/write + undo, optimize,
-  generate preview/write), stdio MCP (`read`, `grep`, `ask`, `review`,
-  `summarize`, `change` preview/write + `undo`, `optimize`, `generate_code`
-  preview/write, `rheo_*` aliases), and OpenAI service (`/v1/models`,
-  `/v1/chat/completions`, `/mcp` tools + resources, uploaded-document Q&A,
-  confined-path `-32001` refusals). Fixed rooted `@path` resolution under
-  `--root`, bare document overview questions (`what is in docs/guide.md?`),
-  and the `audit`/`review` CLI hint. Covered by
-  `overview_question_and_rooted_at_path_resolve`.
-- `[x]` **V25.2 — 100 KB performance fixes.**
-  Debug-binary timings on the fixture (`sizes/*-100k.*`): `audit` code
-  13.2s -> 0.17s (precomputed function slices in `law_advisories`); `optimize`
-  code >120s timeout -> 1.08s (linear forwarder reduction, prefiltered
-  cascade/math/fold/join passes); `read --function` code 2.5s -> 0.285s
-  (precomputed slices, linear identifier scan, indexed test-module/owner and
-  check-range lookups); prose `summarize` 100 KB markdown 14.1s -> 3.26s
-  (deduplicated consistency facts, subject-grouped polarity passes, one reader
-  render instead of two). Full before/after table in
-  `/tmp/opencode/prof_cli.txt` and `/tmp/opencode/prof_cli_after.txt`.
-  Other measured 100 KB results: `read` md 25ms / rs 164ms, `grep` md 32ms /
-  rs 72ms, `summarize` rs 385ms, `ask read` md 327ms / rs 470ms,
-  `optimize` 100 KB 1.08s, `generate_code` preview 1.2s, write 12.8s (runs
-  the generated crate suite).
-- `[x]` **V25.3 — Regression coverage and stale path fix.**
-  Added `repeated_identical_facts_collapse_to_one_polarity_pair`,
-  `overview_question_and_rooted_at_path_resolve`; updated the large-file
-  subblock test to the moved `crates/rheo-ops/src/ask.rs`. Existing unrelated
-  `rheo-read` reply support-gate failures remain (2 tests; untouched by this
-  slice).
+- **V26.0** — `crates/rheo-read` support-gate tests updated to a genuinely
+  unsupported sentence; `cargo test -p rheo-read --lib` green (303 passed, 2 ignored).
+- **V26.1** — `crates/rheo-host/src/holon_ledger.rs`: `LearningEvent::Field` stores
+  incremental per-record `FieldEvent`s (JSON cell encoding), replayed through
+  `Field::replay`; legacy Projection replay retained as fallback. Tests:
+  `v20_3_deletes_staging_and_replays_identically_from_ledger`,
+  `v26_1_second_source_appends_only_changed_field_events`.
+- **V26.2** — `crates/rheo-reason/src/transform_field.rs`: `Arrangement`, `PSet`,
+  `TransformField`, `folded_digest`, `region_transform`,
+  `preserves_pset_relations`; paired Rust refactor tests in
+  `tests/transform_field.rs`.
+- **V26.3** — `crates/rheo-reason/src/interference.rs`: `CandidatePath`,
+  `InterferenceField`, `Resolution` with `Active`/`Interfering`/`Inactive`/
+  `Passive`; oracle `narrow` is irreversible until context digest changes.
+- **V26.4** — `crates/rheo-reason/src/generator.rs`: non-commutative `Transform`,
+  ordered `Composition`, `GeneratorCertificate` with exact multiset + replay
+  digest verification, generated-domain compression and hand-minimized prose
+  residual control tests.
+- **V26.5** — `crates/rheo-reason/src/contact.rs`: `ContactMatrix`,
+  `Locality::{Explicate,Curvature}`; disjoint blocks vs named cycle horizon.
+- **V26.6** — `crates/rheo-reason/src/dry_run.rs`: suspended-action `dry_run`,
+  `commit_dry_run` causal+coherent gate, `ResolutionGrain` with `Horizon` /
+  `FuelExhausted` refusals.
+- **V26.7** — `crates/rheo-reason/src/subtlety.rs`: bounded `SubtletyRequest`
+  from residual/horizon, `MAX_ORDER_LEVEL` exhaustion refusal, oracle replay
+  `admit_refinement`.
+- **V26.8** — `crates/rheo-reason/src/mirror.rs`: `SelfRevisingMirror` projects
+  engine rules as `Inferred` field cells with scope/omissions/horizon;
+  verified public/dogfood counterexamples retract and re-enfold; self-generated
+  and unverified witnesses are refused.
+- **V26.9** — `crates/rheo-reason/src/federation.rs`: text-free
+  `TransformBundle` exchange and `adopt_foreign` local oracle + counterfactual
+  digest gate; bounded two-instance test witness (production multi-repo
+  rollout remains deferred).

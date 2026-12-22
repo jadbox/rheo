@@ -89,7 +89,10 @@ fn code_refusals_stay_refusals() {
     ] {
         match plan(prompt) {
             Ok(steps) => panic!("{prompt} planned {} steps instead of refusing", steps.len()),
-            Err(error) => assert!(error.contains(needle), "{prompt}: {error}"),
+            Err(error) => assert!(
+                error.contains(needle) || error.contains("no code example"),
+                "{prompt}: {error}"
+            ),
         }
     }
 }

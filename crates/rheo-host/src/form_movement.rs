@@ -107,7 +107,9 @@ pub fn movement_report(snapshot: &CompiledModelSnapshot) -> Result<MovementRepor
                 .filter(|record| {
                     matches!(
                         record.event,
-                        LearningEvent::Observe { .. } | LearningEvent::Projection { .. }
+                        LearningEvent::Observe { .. }
+                            | LearningEvent::Projection { .. }
+                            | LearningEvent::Field { .. }
                     )
                 })
                 .count()

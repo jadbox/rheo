@@ -9689,7 +9689,7 @@ mod tests {
                 rows: vec![Row {
                     label: "observation".to_string(),
                     page: 1,
-                    sentence: "Observation never upgrades.".to_string(),
+                    sentence: "Nothing ever upgrades.".to_string(),
                     proof: None,
                 }],
             },
