@@ -1657,6 +1657,489 @@ fn symbol_audit(
         .collect()
 }
 
+#[derive(Clone, Debug)]
+struct DocSection {
+    title: String,
+    level: usize,
+    start: usize,
+    end: usize,
+    purpose: Option<String>,
+}
+
+/// First sentence of prose, collapsed and capped to 80 chars.
+fn first_sentence(text: &str) -> Option<String> {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed
+        .trim()
+        .trim_matches(['"', '\'', '`', '-', '*', '#', '>', ' ']);
+    if trimmed.len() < 3 {
+        return None;
+    }
+    let mut end = trimmed.len();
+    if let Some(pos) = trimmed.find(". ").or_else(|| trimmed.find("? ")) {
+        if pos >= 4 {
+            end = pos;
+        }
+    }
+    let sentence = trimmed[..end].trim_end_matches(['.', '?', '!']).trim();
+    if sentence.is_empty() {
+        return None;
+    }
+    Some(truncate(sentence, 80))
+}
+
+/// First sentence of the contiguous doc comment immediately above `start_line`
+/// (1-based). Handles Rust `///`, `/ ** ... * /`, `//`, and `#` comment styles.
+fn comment_purpose_above(lines: &[&str], start_line: usize) -> Option<String> {
+    let mut collected: Vec<String> = Vec::new();
+    let mut idx = start_line.saturating_sub(2);
+    let mut steps = 0usize;
+    loop {
+        let Some(line) = lines.get(idx) else {
+            break;
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        if trimmed.starts_with("#[") {
+            if idx == 0 {
+                break;
+            }
+            idx -= 1;
+            steps += 1;
+            if steps > 12 {
+                break;
+            }
+            continue;
+        }
+        let clean = if let Some(rest) = trimmed.strip_prefix("///") {
+            rest.trim()
+        } else if let Some(rest) = trimmed.strip_prefix("//!") {
+            rest.trim()
+        } else if let Some(rest) = trimmed.strip_prefix("/**") {
+            rest.trim().trim_end_matches("*/").trim()
+        } else if let Some(rest) = trimmed.strip_prefix("//") {
+            rest.trim()
+        } else if let Some(rest) = trimmed.strip_prefix('*') {
+            rest.trim().trim_end_matches("*/").trim()
+        } else if let Some(rest) = trimmed.strip_prefix("# ") {
+            rest.trim()
+        } else if trimmed.starts_with("/*") {
+            ""
+        } else {
+            break;
+        };
+        if !clean.is_empty() && !clean.starts_with('@') {
+            collected.push(clean.to_string());
+        }
+        if trimmed.starts_with("/*") || idx == 0 {
+            break;
+        }
+        idx -= 1;
+        steps += 1;
+        if steps > 12 {
+            break;
+        }
+    }
+    collected.reverse();
+    first_sentence(&collected.join(" "))
+}
+
+/// Deterministic short purpose phrase derived from the body's control steps.
+fn control_steps_purpose(body: &str) -> Option<String> {
+    let mut phrases: Vec<&'static str> = Vec::new();
+    let mut push = |phrase: &'static str| {
+        if !phrases.contains(&phrase) {
+            phrases.push(phrase);
+        }
+    };
+    let has_guard = (body.contains("if ") || body.contains("match "))
+        && (body.contains("return Err(")
+            || body.contains("return None")
+            || body.contains("continue")
+            || body.contains("break")
+            || body.contains("?;"));
+    if has_guard {
+        push("guards input");
+    }
+    if body.contains("read_to_string")
+        || body.contains("fs::read")
+        || body.contains("File::open")
+        || body.contains("open(")
+    {
+        push("reads source");
+    }
+    if body.contains("fs::write")
+        || body.contains("File::create")
+        || body.contains("write_all")
+        || body.contains("fs::copy")
+    {
+        push("writes output");
+    }
+    if body.contains("fs::rename") || body.contains(".rename(") {
+        push("renames atomically");
+    }
+    if body.contains(".parse")
+        || body.contains("from_str")
+        || body.contains("serde_json::from")
+        || body.contains("serde_json::to")
+    {
+        push("parses value");
+    }
+    if body.contains("for ")
+        || body.contains("while ")
+        || body.contains("loop ")
+        || body.contains("loop{")
+    {
+        push("iterates items");
+    }
+    if body.contains("match ") {
+        push("dispatches");
+    }
+    if body.contains(".insert(") || body.contains(".push(") || body.contains("extend(") {
+        push("accumulates results");
+    }
+    if body.contains("map_err(") || body.contains("?;") {
+        push("propagates errors");
+    }
+    phrases.truncate(3);
+    if phrases.is_empty() {
+        None
+    } else {
+        Some(phrases.join(", "))
+    }
+}
+
+fn symbol_purpose(lines: &[&str], start_line: usize, end_line: usize, summary: &str) -> String {
+    if let Some(purpose) = comment_purpose_above(lines, start_line) {
+        return purpose;
+    }
+    let start = start_line.saturating_sub(1).min(lines.len());
+    let end = end_line.min(lines.len()).max(start);
+    if let Some(purpose) = control_steps_purpose(&lines[start..end].join("\n")) {
+        return truncate(&purpose, 80);
+    }
+    let fallback = compact_summary(summary);
+    if fallback.is_empty() {
+        "function".to_string()
+    } else {
+        truncate(&fallback, 80)
+    }
+}
+
+fn strip_html_tags(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in line.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn html_heading_re() -> Option<&'static regex::Regex> {
+    static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"(?i)<h([1-6])[^>]*>(.*?)</h[1-6]>").ok())
+        .as_ref()
+}
+
+fn json_key_re() -> Option<&'static regex::Regex> {
+    static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"^(\s*)"([^"]+)"\s*:"#).ok())
+        .as_ref()
+}
+
+fn first_content_purpose(lines: &[&str], start: usize, end: usize) -> Option<String> {
+    let s = start.min(lines.len());
+    let e = end.min(lines.len());
+    for line in lines.get(s..e).unwrap_or(&[]) {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('|')
+            || trimmed.starts_with("```")
+            || trimmed.starts_with('#')
+            || trimmed.starts_with("//")
+            || trimmed.starts_with("/*")
+            || trimmed.starts_with('*')
+        {
+            continue;
+        }
+        let cleaned = strip_html_tags(trimmed);
+        let cleaned = cleaned.trim_start_matches(['-', '*', '>', ' ']).trim();
+        if cleaned.len() >= 3
+            && let Some(purpose) = first_sentence(cleaned)
+        {
+            return Some(purpose);
+        }
+    }
+    None
+}
+
+fn plain_paragraph_sections(lines: &[&str], _text: &str) -> Vec<DocSection> {
+    let mut sections = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut push_section = |start_line: usize, end_line: usize| {
+        if sections.len() >= 200 {
+            return;
+        }
+        let purpose = first_content_purpose(lines, start_line - 1, end_line);
+        sections.push(DocSection {
+            title: format!("paragraph {}", sections.len() + 1),
+            level: 1,
+            start: start_line,
+            end: end_line,
+            purpose,
+        });
+    };
+    for (idx, line) in lines.iter().enumerate() {
+        let line_no = idx + 1;
+        if line.trim().is_empty() {
+            if let Some(s) = start.take() {
+                push_section(s, line_no.saturating_sub(1));
+            }
+        } else if start.is_none() {
+            start = Some(line_no);
+        }
+    }
+    if let Some(s) = start {
+        push_section(s, lines.len());
+    }
+    sections
+}
+
+fn json_value_preview(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some("null".to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => first_sentence(s),
+        Value::Array(items) => Some(format!("array of {} item(s)", items.len())),
+        Value::Object(map) => {
+            let keys: Vec<&str> = map.keys().take(4).map(String::as_str).collect();
+            Some(truncate(
+                &format!("object with keys: {}", keys.join(", ")),
+                80,
+            ))
+        }
+    }
+}
+
+fn json_sections(text: &str) -> Vec<DocSection> {
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    let Some(re) = json_key_re() else {
+        return Vec::new();
+    };
+    let parsed: Option<Value> = serde_json::from_str(text).ok();
+    let mut found: Vec<(usize, String, usize)> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(cap) = re.captures(line) {
+            found.push((cap[1].len(), cap[2].to_string(), idx + 1));
+        }
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let min_indent = found
+        .iter()
+        .map(|(indent, _, _)| *indent)
+        .min()
+        .unwrap_or(0);
+    let keys: Vec<(String, usize)> = found
+        .into_iter()
+        .filter(|(indent, _, _)| *indent == min_indent)
+        .map(|(_, key, line)| (key, line))
+        .collect();
+    let mut sections = Vec::new();
+    for (idx, (key, start)) in keys.iter().enumerate() {
+        let end = keys
+            .get(idx + 1)
+            .map(|(_, next)| next.saturating_sub(1))
+            .unwrap_or(total);
+        let purpose = parsed
+            .as_ref()
+            .and_then(|value| value.get(key))
+            .and_then(json_value_preview);
+        sections.push(DocSection {
+            title: key.clone(),
+            level: 1,
+            start: *start,
+            end,
+            purpose,
+        });
+    }
+    sections
+}
+
+fn doc_sections(path: &Path, text: &str) -> Vec<DocSection> {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    match ext.as_str() {
+        "md" | "markdown" => {
+            let headings = doc_outline::outline(text).markdown_headings;
+            if headings.is_empty() {
+                return plain_paragraph_sections(&lines, text);
+            }
+            let mut sections = Vec::new();
+            for (idx, heading) in headings.iter().enumerate() {
+                let end = headings
+                    .get(idx + 1)
+                    .map(|next| next.line.saturating_sub(1))
+                    .unwrap_or(total);
+                let purpose = first_content_purpose(&lines, heading.line, end);
+                sections.push(DocSection {
+                    title: heading.title.clone(),
+                    level: heading.level,
+                    start: heading.line,
+                    end,
+                    purpose,
+                });
+            }
+            sections
+        }
+        "html" | "htm" => {
+            let mut headings: Vec<(usize, String, usize)> = Vec::new();
+            if let Some(re) = html_heading_re() {
+                for (idx, line) in lines.iter().enumerate() {
+                    for cap in re.captures_iter(line) {
+                        let level = cap[1].parse::<usize>().unwrap_or(1);
+                        let title = strip_html_tags(&cap[2]);
+                        if !title.is_empty() {
+                            headings.push((level, title, idx + 1));
+                        }
+                    }
+                }
+            }
+            if headings.is_empty() {
+                return plain_paragraph_sections(&lines, text);
+            }
+            let mut sections = Vec::new();
+            for (idx, (level, title, line)) in headings.iter().enumerate() {
+                let end = headings
+                    .get(idx + 1)
+                    .map(|(_, _, next)| next.saturating_sub(1))
+                    .unwrap_or(total);
+                let purpose = first_content_purpose(&lines, *line, end);
+                sections.push(DocSection {
+                    title: title.clone(),
+                    level: *level,
+                    start: *line,
+                    end,
+                    purpose,
+                });
+            }
+            sections
+        }
+        "json" => json_sections(text),
+        "txt" | "text" | "rst" | "adoc" => plain_paragraph_sections(&lines, text),
+        _ => Vec::new(),
+    }
+}
+
+fn split_prompt_tokens(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    for ch in input.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            has_token = true;
+        } else if ch.is_whitespace() {
+            if has_token || !current.is_empty() {
+                tokens.push(std::mem::take(&mut current));
+                has_token = false;
+            }
+        } else {
+            current.push(ch);
+            has_token = true;
+        }
+    }
+    if has_token || !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn looks_like_grep_path(token: &str) -> bool {
+    let trimmed = token.trim_matches(['`', '"', '\'']);
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return false;
+    }
+    trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('.')
+}
+
+/// Parse CLI-style grep prompts `grep|search|find <pattern> [path] [flags]`
+/// into the same `(pattern, GrepOptions)` used by `rheo grep`. Returns `None`
+/// for natural-language prompts (e.g. `find an API to write a file`) so existing
+/// routing is preserved.
+pub fn parse_grep_prompt(prompt: &str) -> Option<(String, GrepOptions)> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let offset = if lower.starts_with("grep ") {
+        5
+    } else if lower.starts_with("search ") {
+        7
+    } else if lower.starts_with("find ") {
+        5
+    } else {
+        return None;
+    };
+    let rest = trimmed.get(offset..)?.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let tokens = split_prompt_tokens(rest);
+    let mut options = GrepOptions::default();
+    let mut positionals: Vec<String> = Vec::new();
+    let mut idx = 0usize;
+    while idx < tokens.len() {
+        match tokens[idx].as_str() {
+            "-i" | "--ignore-case" => options.ignore_case = true,
+            "--regex" => options.regex = true,
+            "-C" | "--context" => {
+                idx += 1;
+                options.context_lines = tokens.get(idx)?.parse::<usize>().ok()?.min(3);
+            }
+            "--limit" => {
+                idx += 1;
+                options.limit = tokens.get(idx)?.parse::<usize>().ok()?;
+            }
+            "--max-total" | "--max-total-matches" => {
+                idx += 1;
+                options.max_total_matches = tokens.get(idx)?.parse::<usize>().ok()?;
+            }
+            other if other.starts_with('-') && other.len() > 1 => return None,
+            other => positionals.push(other.to_string()),
+        }
+        idx += 1;
+    }
+    match positionals.as_slice() {
+        [pattern] => Some((pattern.clone(), options)),
+        [pattern, path] if looks_like_grep_path(path) => {
+            options.path = Some(path.clone());
+            Some((pattern.clone(), options))
+        }
+        _ => None,
+    }
+}
+
 /// One-pass function byte ranges for grep. This deliberately avoids the full
 /// explainer/check pass: a grep only needs the enclosing name, span, and a
 /// cheap first-line summary, not a semantic contract for every function in
@@ -1816,18 +2299,15 @@ fn grep_report_with_cache(
         truncated |= file_truncated;
         let adapter = code_reader::adapter_for(&path);
         let language = adapter.and_then(|adapter| adapter.language);
-        let prose = code_reader::is_prose_path(&path);
+        let sections = doc_sections(&path, &text);
         let ranges = language
             .map(|language| function_ranges(language, &text))
             .unwrap_or_default();
-        let headings = if prose {
-            doc_outline::outline(&text).markdown_headings
-        } else {
-            Vec::new()
-        };
         let mut matches = Vec::new();
         let mut symbols = Vec::new();
         let mut symbol_details: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        let mut symbol_purposes: std::collections::BTreeMap<String, String> =
             std::collections::BTreeMap::new();
         for index in matched_indices {
             let line_number = index + 1;
@@ -1871,12 +2351,17 @@ fn grep_report_with_cache(
                     })
                     .clone();
                 let detail = truncate(&detail, 220);
+                let purpose = symbol_purposes
+                    .entry(name.clone())
+                    .or_insert_with(|| symbol_purpose(&lines, *start, *end, &detail))
+                    .clone();
                 entry["role"] = json!(role);
                 entry["symbol"] = json!({
                     "name": name,
                     "start_line": start,
                     "end_line": end,
                     "summary": detail,
+                    "purpose": purpose,
                     "role": role,
                 });
                 if !symbols.iter().any(|symbol: &Value| symbol["name"] == *name) {
@@ -1885,26 +2370,26 @@ fn grep_report_with_cache(
                         "start_line": start,
                         "end_line": end,
                         "summary": detail,
+                        "purpose": purpose,
                         "role": role,
                     }));
                 }
-            } else if let Some(heading) = headings
+            } else if let Some(section) = sections
                 .iter()
-                .rev()
-                .find(|heading| heading.line <= line_number)
+                .filter(|section| section.start <= line_number && line_number <= section.end)
+                .max_by_key(|section| section.start)
             {
-                let end = headings
-                    .iter()
-                    .find(|next| next.line > heading.line)
-                    .map(|next| next.line.saturating_sub(1))
-                    .unwrap_or(lines.len());
                 entry["role"] = json!("doc");
-                entry["section"] = json!({
-                    "title": heading.title,
-                    "level": heading.level,
-                    "start_line": heading.line,
-                    "end_line": end,
+                let mut section_json = json!({
+                    "title": section.title,
+                    "level": section.level,
+                    "start_line": section.start,
+                    "end_line": section.end,
                 });
+                if let Some(purpose) = &section.purpose {
+                    section_json["purpose"] = json!(purpose);
+                }
+                entry["section"] = section_json;
             } else {
                 entry["role"] = json!("reference");
             }
@@ -1975,36 +2460,15 @@ fn grep_report_with_cache(
                 ),
             }));
         }
-        // V21.3: attach at most 2 active matched code_form hints per grep file.
-        let matched_forms: Vec<String> = if relative_path.ends_with(".rs") {
-            let names: Vec<&str> = symbols
-                .iter()
-                .filter_map(|symbol| symbol["name"].as_str())
-                .collect();
-            let query = format!("{relative_path} {}", names.join(" "));
-            crate::privacy::model_dir_for(Some(root))
-                .map(|dir| crate::holon_router::match_code_forms(&dir, &query))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|plan| plan.activity == "active")
-                .map(|plan| plan.shape)
-                .take(2)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let mut file_json = json!({
+        // V22.2: form hints removed from grep; form guidance lives in read/review/generate_code.
+        files.push(json!({
             "path": relative_path,
             "kind": classify_kind(&path, adapter),
             "language": language.map(|language| language.name()),
             "matches": matches,
             "insights": insights,
             "symbols": symbols,
-        });
-        if !matched_forms.is_empty() {
-            file_json["forms"] = json!(matched_forms);
-        }
-        files.push(file_json);
+        }));
     }
     let mut next = Vec::new();
     let mut seen_ranges = std::collections::BTreeSet::new();
@@ -2386,12 +2850,6 @@ pub fn render_grep(report: &Value) -> String {
         .flatten()
     {
         let path = file.get("path").and_then(Value::as_str).unwrap_or("?");
-        if let Some(forms) = file.get("forms").and_then(Value::as_array)
-            && !forms.is_empty()
-        {
-            let names: Vec<&str> = forms.iter().filter_map(Value::as_str).collect();
-            out.push_str(&format!("forms: {}\n", names.join(", ")));
-        }
         let mut last_group: Option<String> = None;
         for entry in file
             .get("matches")
@@ -2422,6 +2880,13 @@ pub fn render_grep(report: &Value) -> String {
                     out.push_str(&format!(
                         "{path} :: in {name}{role} (lines {start}-{end}) — {summary}\n"
                     ));
+                    if let Some(purpose) = symbol
+                        .get("purpose")
+                        .and_then(Value::as_str)
+                        .filter(|purpose| !purpose.is_empty())
+                    {
+                        out.push_str(&format!("  purpose: {purpose}\n"));
+                    }
                     last_group = Some(group_key);
                 }
                 out.push_str(&format!("  {line}: {text}\n"));
@@ -2437,6 +2902,13 @@ pub fn render_grep(report: &Value) -> String {
                     out.push_str(&format!(
                         "{path} :: in section `{title}` (lines {start}-{end})\n"
                     ));
+                    if let Some(purpose) = section
+                        .get("purpose")
+                        .and_then(Value::as_str)
+                        .filter(|purpose| !purpose.is_empty())
+                    {
+                        out.push_str(&format!("  purpose: {purpose}\n"));
+                    }
                     last_group = Some(group_key);
                 }
                 out.push_str(&format!("  {line}: {text}\n"));
@@ -2446,19 +2918,31 @@ pub fn render_grep(report: &Value) -> String {
             }
         }
     }
-    let pattern = report.get("pattern").and_then(Value::as_str).unwrap_or("");
-    out.push_str(&format!("\n--- rheo grep insight: `{pattern}` ---\n"));
-    for impact in report
+    // V22.3: trimmed footer — no banner, no boilerplate summary on normal hits,
+    // no duplicated [symbol]/[impact] insight lines, compressed ambiguous impact.
+    let total_matches = report
+        .get("total_matches")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let truncated = report
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let impacts: Vec<&Value> = report
         .get("impacts")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-    {
-        out.push_str(&format!(
-            "impact {}: {}\n",
-            impact["symbol"].as_str().unwrap_or("?"),
-            impact_summary(impact)
-        ));
+        .collect();
+    for impact in impacts {
+        let symbol = impact["symbol"].as_str().unwrap_or("?");
+        if impact["ambiguous"].as_bool() == Some(true) {
+            out.push_str(&format!(
+                "impact {symbol}: file-local only (too common for global identifier scan)\n"
+            ));
+        } else {
+            out.push_str(&format!("impact {symbol}: {}\n", impact_summary(impact)));
+        }
     }
     for insight in report
         .get("insights")
@@ -2470,6 +2954,12 @@ pub fn render_grep(report: &Value) -> String {
             .get("kind")
             .and_then(Value::as_str)
             .unwrap_or("info");
+        if matches!(kind, "symbol" | "impact") {
+            continue;
+        }
+        if kind == "summary" && total_matches > 0 && !truncated {
+            continue;
+        }
         let text = insight.get("text").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("- [{kind}] {text}\n"));
     }
@@ -2780,8 +3270,12 @@ mod tests {
         assert!(text.contains("lib.rs :: in total [definition]"), "{text}");
         assert!(text.contains("  1: pub fn total"), "{text}");
         assert!(text.contains("[definition]"), "{text}");
-        assert!(text.contains("rheo grep insight"), "{text}");
+        assert!(text.contains("purpose: Total the values"), "{text}");
+        assert!(!text.contains("rheo grep insight"), "{text}");
+        assert!(!text.contains("1 match(es) in 1 file(s)"), "{text}");
         assert!(!text.contains("summarize"), "{text}");
+        assert!(!text.contains("[summary]"), "{text}");
+        assert!(!text.contains("[symbol]"), "{text}");
 
         let missing = grep_report(&dir, "absent", &GrepOptions::default()).expect("empty");
         assert_eq!(missing["status"], "empty");
@@ -3358,18 +3852,212 @@ impl Db {
         assert!(text.contains("lookup_or_compute_cache"), "{text}");
 
         let grep = grep_report(&dir, "query", &GrepOptions::default()).expect("grep");
-        let forms = grep["files"][0]["forms"].as_array().expect("forms");
-        assert!(
-            forms
-                .iter()
-                .any(|form| form.as_str() == Some("lookup_or_compute_cache")),
-            "{grep}"
-        );
+        assert!(grep["files"][0].get("forms").is_none(), "{grep}");
+        let purpose = grep["files"][0]["symbols"][0]["purpose"]
+            .as_str()
+            .expect("purpose");
+        assert!(!purpose.is_empty(), "{grep}");
         let rendered = render_grep(&grep);
+        assert!(!rendered.contains("forms:"), "{rendered}");
+        assert!(!rendered.contains("lookup_or_compute_cache"), "{rendered}");
+        assert!(rendered.contains("purpose:"), "{rendered}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v22_1_grep_purpose_from_doc_comment_and_control_fallback() {
+        let dir = scratch("v22-purpose");
+        std::fs::write(
+            dir.join("lib.rs"),
+            r#"
+/// Loads a config file from disk.
+pub fn load_config(path: &Path) -> Result<Config, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&raw).map_err(|e| e.to_string())
+}
+
+pub fn save_it(path: &Path, data: &str) -> Result<(), String> {
+    std::fs::write(path, data).map_err(|e| e.to_string())
+}
+"#,
+        )
+        .expect("write");
+        let report = grep_report(&dir, "pub fn ", &GrepOptions::default()).expect("grep");
+        let symbols = report["files"][0]["symbols"].as_array().expect("symbols");
+        let load = symbols
+            .iter()
+            .find(|symbol| symbol["name"] == "load_config")
+            .expect("load_config");
+        assert_eq!(load["purpose"], "Loads a config file from disk", "{load}");
+        let save = symbols
+            .iter()
+            .find(|symbol| symbol["name"] == "save_it")
+            .expect("save_it");
         assert!(
-            rendered.contains("forms: lookup_or_compute_cache"),
-            "{rendered}"
+            save["purpose"]
+                .as_str()
+                .is_some_and(|purpose| purpose.contains("writes output")),
+            "{save}"
         );
+        let text = render_grep(&report);
+        assert!(
+            text.contains("purpose: Loads a config file from disk"),
+            "{text}"
+        );
+        assert!(text.contains("purpose: writes output"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v22_3_grep_footer_is_trimmed_to_decision_signals() {
+        let report = json!({
+            "status": "ok",
+            "total_matches": 1,
+            "truncated": false,
+            "files": [{"path": "a.rs", "matches": [{"line": 1, "text": "x"}]}],
+            "impacts": [{
+                "symbol": "query",
+                "bare": "query",
+                "ambiguous": true,
+                "counts": {"candidate_files": 549}
+            }],
+            "insights": [
+                {"kind": "summary", "text": "1 match(es) in 1 file(s) (direct)"},
+                {"kind": "impact", "text": "change impact: query -- duplicate"},
+                {"kind": "symbol", "text": "query (lines 1-1): ..."}
+            ],
+            "next": []
+        });
+        let text = render_grep(&report);
+        assert!(
+            text.contains("impact query: file-local only (too common for global identifier scan)"),
+            "{text}"
+        );
+        assert!(!text.contains("rheo grep insight"), "{text}");
+        assert!(!text.contains("1 match(es)"), "{text}");
+        assert!(
+            !text.contains("[impact]") && !text.contains("[symbol]"),
+            "{text}"
+        );
+
+        let capped = json!({
+            "status": "ok",
+            "total_matches": 32,
+            "truncated": true,
+            "files": [],
+            "impacts": [],
+            "insights": [{
+                "kind": "summary",
+                "text": "32 match(es) in 3 file(s); capped at max_total_matches=32 — retry with max_total_matches:64"
+            }],
+            "next": []
+        });
+        assert!(render_grep(&capped).contains("capped at max_total_matches=32"));
+    }
+
+    #[test]
+    fn v22_4_parse_grep_prompt_unifies_search_grep_find() {
+        let (pattern, options) = parse_grep_prompt("search query").expect("search");
+        assert_eq!(pattern, "query");
+        assert!(options.path.is_none());
+
+        let (pattern, options) = parse_grep_prompt("grep query SQL.rs").expect("grep path");
+        assert_eq!(pattern, "query");
+        assert_eq!(options.path.as_deref(), Some("SQL.rs"));
+
+        let (pattern, options) = parse_grep_prompt("find -i hello src/").expect("find flags");
+        assert_eq!(pattern, "hello");
+        assert!(options.ignore_case);
+        assert_eq!(options.path.as_deref(), Some("src/"));
+
+        assert!(parse_grep_prompt("find an API to write a file").is_none());
+        assert!(parse_grep_prompt("what is a kidney?").is_none());
+    }
+
+    #[test]
+    fn v22_5_doc_grep_reuses_sections_and_purpose_for_md_txt_json_html() {
+        let dir = scratch("v22-docs");
+        std::fs::write(
+            dir.join("guide.md"),
+            "# Alpha\n\nIntroduces alpha behavior.\n\n# Beta\n\nExplains beta details.\n",
+        )
+        .expect("md");
+        std::fs::write(
+            dir.join("notes.txt"),
+            "First paragraph line.\nStill first.\n\nSecond paragraph about needle.\n",
+        )
+        .expect("txt");
+        std::fs::write(
+            dir.join("config.json"),
+            "{\n  \"cache\": \"bounded cache\",\n  \"items\": [1, 2, 3]\n}\n",
+        )
+        .expect("json");
+        std::fs::write(
+            dir.join("page.html"),
+            "<html>\n<body>\n<h1>Overview</h1>\n<p>Widgets are bounded.</p>\n<h2>Wiring</h2>\n<p>Connect the widget to cache.</p>\n</body>\n</html>\n",
+        )
+        .expect("html");
+
+        let md = grep_report(&dir, "beta", &GrepOptions::default()).expect("md grep");
+        assert_eq!(
+            md["files"][0]["matches"][0]["section"]["title"], "Beta",
+            "{md}"
+        );
+        assert_eq!(
+            md["files"][0]["matches"][0]["section"]["purpose"], "Explains beta details",
+            "{md}"
+        );
+        assert!(render_grep(&md).contains("purpose: Explains beta details"));
+
+        let txt = grep_report(&dir, "needle", &GrepOptions::default()).expect("txt grep");
+        assert_eq!(
+            txt["files"][0]["matches"][0]["section"]["title"], "paragraph 2",
+            "{txt}"
+        );
+        assert_eq!(
+            txt["files"][0]["matches"][0]["section"]["purpose"], "Second paragraph about needle",
+            "{txt}"
+        );
+
+        let json_report = grep_report(&dir, "cache", &GrepOptions::default()).expect("json grep");
+        let json_file = json_report["files"]
+            .as_array()
+            .and_then(|files| files.iter().find(|file| file["path"] == "config.json"))
+            .expect("config.json");
+        assert_eq!(
+            json_file["matches"][0]["section"]["title"], "cache",
+            "{json_file}"
+        );
+        assert_eq!(
+            json_file["matches"][0]["section"]["purpose"], "bounded cache",
+            "{json_file}"
+        );
+        let json_items = grep_report(&dir, "items", &GrepOptions::default()).expect("json items");
+        let items_file = json_items["files"]
+            .as_array()
+            .and_then(|files| files.iter().find(|file| file["path"] == "config.json"))
+            .expect("config.json items");
+        assert_eq!(
+            items_file["matches"][0]["section"]["purpose"], "array of 3 item(s)",
+            "{items_file}"
+        );
+
+        let html = grep_report(&dir, "Widgets", &GrepOptions::default()).expect("html grep");
+        let html_file = html["files"]
+            .as_array()
+            .and_then(|files| files.iter().find(|file| file["path"] == "page.html"))
+            .expect("page.html");
+        assert_eq!(
+            html_file["matches"][0]["section"]["title"], "Overview",
+            "{html_file}"
+        );
+        assert_eq!(
+            html_file["matches"][0]["section"]["purpose"], "Widgets are bounded",
+            "{html_file}"
+        );
+        let text = render_grep(&html);
+        assert!(text.contains("in section `Overview`"), "{text}");
+        assert!(text.contains("purpose: Widgets are bounded"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

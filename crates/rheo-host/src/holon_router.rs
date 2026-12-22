@@ -3693,7 +3693,10 @@ pub fn classify_task_intent(text: &str, source: Option<&str>) -> Option<TaskInte
     }
     if let Some(rest) = lower.strip_prefix("check ").map(|_| clean[6..].trim()) {
         let first = rest.split_whitespace().next()?.trim_matches('`');
-        if (first.contains('/') || first.contains('.')) && rest.split_whitespace().count() <= 2 {
+        if (first.contains('/') || first.contains('.'))
+            && !first.contains(':')
+            && rest.split_whitespace().count() <= 2
+        {
             return Some(TaskIntent::Check {
                 path: first.to_string(),
             });

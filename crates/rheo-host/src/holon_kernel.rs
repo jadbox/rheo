@@ -552,6 +552,38 @@ pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, Strin
 /// and HTTP (`rheo-serve`). Returns `None` when the prompt belongs to another
 /// surface (normal prose QA, review, discourse, etc.).
 pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
+    // V22.4: `grep ...` / `search ...` / `find ...` route through the exact
+    // same `grep_report` + `render_grep` core as `rheo grep`.
+    if let Some((pattern, options)) = crate::insight::parse_grep_prompt(input.prompt) {
+        return match crate::insight::grep_report(input.root, &pattern, &options) {
+            Ok(report) => {
+                let text = crate::insight::render_grep(&report);
+                let status = report
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ok")
+                    .to_string();
+                Some(TurnOutcome {
+                    kind: "grep".to_string(),
+                    status,
+                    text,
+                    payload: report,
+                    exit_code: 0,
+                })
+            }
+            Err(error) => Some(TurnOutcome {
+                kind: "grep".to_string(),
+                status: "refused".to_string(),
+                text: format!("refused: {error}"),
+                payload: json!({
+                    "status": "refused",
+                    "kind": "grep",
+                    "reason": error,
+                }),
+                exit_code: 1,
+            }),
+        };
+    }
     if input.source.is_none() && looks_like_doc_generation_task(input.prompt) {
         let target = holon_router::extract_task_file_and_symbol(input.prompt)
             .0
@@ -1110,6 +1142,64 @@ pub fn step_two(p: &Path) -> Result<usize, String> {
         assert!(
             preview_code.contains("    let result = self.query(sql, params).await;"),
             "{preview_code}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v22_4_kernel_routes_grep_prompts_like_grep_tool() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v22-grep-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SQL.rs"),
+            "/// Runs a SQL statement.\npub fn query(sql: &str) -> Vec<String> {\n    vec![sql.to_string()]\n}\n",
+        )
+        .unwrap();
+        for prompt in [
+            "search query",
+            "grep query",
+            "find query",
+            "grep query SQL.rs",
+        ] {
+            let outcome = evaluate(&TurnInput {
+                prompt,
+                source: None,
+                root: &dir,
+                model_dir: None,
+                party: "default",
+                allow_write: false,
+            })
+            .unwrap_or_else(|| panic!("expected grep outcome for `{prompt}`"));
+            assert_eq!(outcome.kind, "grep", "{prompt}");
+            assert_eq!(outcome.payload["total_matches"], 1, "{prompt}: {outcome:?}");
+            assert!(
+                outcome.text.contains("SQL.rs :: in query [definition]"),
+                "{prompt}: {}",
+                outcome.text
+            );
+            assert!(
+                outcome.text.contains("purpose: Runs a SQL statement"),
+                "{prompt}: {}",
+                outcome.text
+            );
+        }
+        assert!(
+            evaluate(&TurnInput {
+                prompt: "find an API to write a file",
+                source: None,
+                root: &dir,
+                model_dir: None,
+                party: "default",
+                allow_write: false,
+            })
+            .is_none()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

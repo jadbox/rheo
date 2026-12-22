@@ -3543,7 +3543,8 @@ fn mcp_help_read_grep_and_write_tips_guide_the_agent() {
         "{grep_json}"
     );
     let grep_text = grep["content"][0]["text"].as_str().expect("grep text");
-    assert!(grep_text.contains("rheo grep insight"), "{grep_text}");
+    assert!(grep_text.contains("purpose:"), "{grep_text}");
+    assert!(!grep_text.contains("rheo grep insight"), "{grep_text}");
     assert!(
         !grep_text.contains("tip: keep Rheo MCP in the loop"),
         "{grep_text}"

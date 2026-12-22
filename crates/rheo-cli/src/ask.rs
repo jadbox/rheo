@@ -1371,6 +1371,7 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
     let mut as_json = false;
     let mut write = false;
     let mut party = "default".to_string();
+    let mut root_opt: Option<PathBuf> = None;
     let mut positionals = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -1385,6 +1386,12 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
             }
             "--root" => {
                 i += 1;
+                if let Some(value) = args.get(i) {
+                    root_opt = Some(PathBuf::from(value));
+                }
+            }
+            other if other.starts_with("--root=") => {
+                root_opt = Some(PathBuf::from(&other[7..]));
             }
             "--quiet" | "--explain" | "--why" | "--refresh" | "--suggest" | "--any" | "--all" => {}
             other if other.starts_with('-') => {
@@ -1401,8 +1408,16 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
         }
         _ => return Ok(None),
     };
-    let root = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
+    let root = match root_opt {
+        Some(path) => path,
+        None => std::env::current_dir().map_err(|error| format!("cwd: {error}"))?,
+    };
     let model_dir = rheo_host::privacy::model_dir_for(Some(&root));
+    // Preserve the dedicated prose-transform path (`maybe_transform`) for
+    // `replace "old" with "new" in file` prompts.
+    if rheo_code::transform::intent::parse(question).is_ok() {
+        return Ok(None);
+    }
     if let Some(outcome) = rheo_host::holon_kernel::evaluate(&rheo_host::holon_kernel::TurnInput {
         prompt: question,
         source,
@@ -1413,6 +1428,8 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
     }) {
         if as_json {
             crate::json_out::print(outcome.payload, &root)?;
+        } else if outcome.text.ends_with('\n') {
+            print!("{}", outcome.text);
         } else {
             println!("{}", outcome.text);
         }

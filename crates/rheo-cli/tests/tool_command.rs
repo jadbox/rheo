@@ -211,7 +211,8 @@ fn read_and_grep_return_content_with_structural_insight() {
         .expect("grep text");
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("rheo grep insight"), "{text}");
+    assert!(text.contains(":: in total"), "{text}");
+    assert!(!text.contains("rheo grep insight"), "{text}");
     let output = Command::new(env!("CARGO_BIN_EXE_rheo"))
         .args(["ask", "check src/lib.rs:tests::sums", "--root", root])
         .output()

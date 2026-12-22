@@ -62,3 +62,25 @@
     proves serve/kernel parity on compare + uninterpretable refusal carrying
     `abductive_probe`. Also `v21_5_law_advisories_flag_fallible_and_unbounded_forms`
     in CLI tests.
+
+## V22 — Grep polish & unification checklist
+
+- `[x]` **V22.1 — Per-symbol `purpose:` in grep results.**
+  Add a short deterministic purpose line (leading doc comment first sentence → plain control-step phrase → contract summary) to each enclosing code symbol and doc section in both JSON and text output (≤80 chars, no model needed).
+  Falsifier: `grep` on a documented fixture emits `purpose: <doc sentence>`; on an undocumented fixture emits a control-step or contract fallback; no `models/` required.
+
+- `[x]` **V22.2 — Drop `forms:`/`form:` tags and model lookups from grep.**
+  Remove the V21.3 per-file `forms` field, `forms:` text header, and `match_code_forms`/`shape-staging.rheom` lookup from `grep_report_with_cache` and `render_grep` (form guidance stays in `read`/`review`/`generate_code`).
+  Falsifier: grep JSON has no `forms` key, text has no `forms:` line, and `grep` does no model-dir IO.
+
+- `[x]` **V22.3 — Trim grep footer to decision-changing signals.**
+  Remove the `--- rheo grep insight ---` banner and boilerplate `N match(es) in M file(s) (direct)` summary for normal non-truncated results; keep 0-match/capped/truncated hints; omit duplicate `[symbol]`/`[impact]` insight lines; compress too-common impact to `file-local only`.
+  Falsifier: normal 1-match text has no banner and no summary footer; capped/0-match still emit their hints; specific-symbol impact line remains.
+
+- `[x]` **V22.4 — Unify `rheo grep` with `rheo ask "grep/search/find ..."` across surfaces.**
+  Add `insight::parse_grep_prompt` and route it through `holon_kernel::evaluate` → `grep_report` + `render_grep` (identical to `rheo grep`), so CLI `ask`, MCP `ask`, and `rheo-serve` share one path. Natural-language prompts (`find an API to write a file`) must fall through unchanged.
+  Falsifier: `rheo ask "search query"`, `"grep query"`, `"find query"`, `"grep query SQL.rs"` produce the same report/rendering as `rheo grep`; `find an API to write a file` still routes to existing code-focus behavior.
+
+- `[x]` **V22.5 — Unified doc grep for markdown/txt/json/html.**
+  Extend grep sections/purpose/grouping to markdown headings (existing), plain-text paragraphs, HTML `<h1..h6>` headings, and JSON top-level keys (with value preview), reusing the same `section` JSON shape, grouped headers, purpose lines, and next-read hints as code grep.
+  Falsifier: grep on `.md`, `.txt`, `.json`, `.html` fixtures emits grouped section headers with `purpose:` and next reads; markdown behavior stays backward compatible.
