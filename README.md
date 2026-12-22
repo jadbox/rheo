@@ -1082,209 +1082,90 @@ finding, `1` refused, `3` stale).
 
 ### MCP
 
-The MCP server is stdio, not the HTTP service:
+Rheo ships a stdio MCP server; the HTTP service is separate. Add it to a client:
 
 ```json
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
-`ask` also solves single task requests (`replace "old" with "new" in file`,
-`compare a.md and b.md`, `check path`, `what rules have you learned?`) and
-`tasks.md` queues (`rheo ask tasks.md "solve next open task"` / `"solve all open
-tasks"`; add `--write` to apply edits through `change` and flip `[x]`/`[~]`
-from `Falsifier:` exit codes). Verified `refused -> verified` recoveries
-auto-distill into session-private 1-shot rules (`k >= 2` blinded for shared
-promotion) and attach `self_heal` on repeat refusals; inspect with
-`rheo session rules [--party P]` or erase with `rheo session forget <party>`.
+Call `help` once for the build hash and compact operating guide (`full: true`
+returns this README). Tool names are prefix-neutral: raw MCP lists
+`read`/`change`/`write`, while clients may expose them as
+`rheo_read`/`rheo_change`/`rheo_write`.
 
-The registry advertises a compact 14-tool surface, ordered **`help`**,
-**`read`**, **`grep`**, **`ask`**, **`agent_task`**, **`review`**, **`change`**,
-**`write`** (alias for **`change`**), **`optimize`**, **`generate_code`**,
-**`gate`**, **`undo`**, **`inspect_image`**, **`inspect_video`**. Tool names
-are prefix-neutral: raw MCP lists `read`/`change`/`write`, and OpenCode's direct tool
-exposure prefixes them once as `rheo_read`/`rheo_change`/`rheo_write` (no `rheo_rheo-*`). `help` takes no arguments and
-returns the build git hash plus a compact operating guide (`full: true` for
-this README); call it once to discover the read/grep-first workflow.
-Compatibility names **`edit`**, **`summarize`**, **`move`**, **`verify`**,
-**`rheo-write`**, **`rheo_write`** (legacy direct-write default), and
-**`rheo-help`** remain callable by old clients but are not advertised.
-`read` returns the requested content plus outline/contract/coverage insights,
-hashes, next calls, and (for a focused `function` read) a cross-file `impact`
-panel with source references, test mentions, and doc mentions; it supports
-`sections:[...]` (multiple line ranges/functions from one `path`),
-`reads:[...]` (up to 32 multi-file/section items in one call with per-file
-dedup, inline per-item errors, and merged `expect_hashes`), and
-`meta_only:true` (hashes, line count, outline, and insights without body bytes).
-In-process `CODE_META_CACHE` reuses parsed `line_index`/`symbol_slices` only
-when `(canonical_path, content_digest)` matches fresh bytes from disk. Large
-range slices (>128 KB) skip whole-file `check_file_lines`/`duplicate_groups`
-and compact huge (>200-line) enclosing function summaries; range errors return
-swapped-line hints or the file's hash, tail lines, and `meta_only:true` tip.
-Rust inline tests and nested module functions are named by module path
-(`tests::name`, `mod::name`) in the outline, `function_hashes`, and `grep`.
-`grep` uses ripgrep candidate-file discovery when available (bounded walker
-fallback), then groups matches under one header per enclosing function or
-heading with compact `mechanism: composes` lists, match-windowed `next` reads,
-and compact `impacts` for up to three matched symbols. It supports
-`patterns:[...]` (multiple patterns under one `path`) and `greps:[...]` (up to
-16 multi-pattern/path items sharing cached file reads), and flags unflagged
-0-match regex-like patterns (`a|b`) with a `regex:true` hint. Impact locations
-are labelled `identifier-scan` (text identifier hits, not LSP-resolved
-references).
+| Tool | Purpose |
+| --- | --- |
+| `help` | Build hash and operating guide. |
+| `read` | File or range content plus outline, contracts, coverage, hashes, impact, and next calls. Use `function`, `sections`, `reads` (batch), or `meta_only`. |
+| `grep` | Matches grouped by enclosing function or heading with insights and next reads; `pattern`, `patterns`, `greps`, `regex`, `context_lines`; default cap 32. |
+| `ask` | Read-only cited answers over prose, documents, library, and code; typed follow-ups and single-task `agent_task` requests. |
+| `review` | Read-only code review: `mode: audit \| explain \| check \| report`. |
+| `change` / `write` | Gated project edits; preview by default, `write: true` applies. |
+| `optimize` | Fold/dead-cut rewrites or prose condensation (`write: true` applies). |
+| `generate_code` | Cited additive codegen from `document` or `prompt` (`write: true` applies). |
+| `gate` | Witness a diff/patch or applied plan, or verify a persisted receipt. |
+| `undo` | Restore the latest session plan. |
+| `inspect_image`, `inspect_video` | Advisory local vision assessment. |
 
-```json
-{"name":"grep","arguments":{"pattern":"accepted_from","path":"crates/rheo-host","limit":20,"max_total_matches":32}}
-```
+Compatibility names (`edit`, `summarize`, `move`, `verify`, `rheo-write`,
+`rheo_write`, `rheo-help`) remain callable but are not advertised; legacy
+`rheo_write` applies immediately when `write` is omitted. `ask` also runs
+`tasks.md` queues (`solve next open task`; add `--write` to apply through
+`change` and flip `[x]`/`[~]` from `Falsifier:` exit codes) and repeated
+`refused -> verified` recoveries become session-private one-shot rules
+(`rheo session rules`, `rheo session forget`).
 
-The CLI equivalent is `rheo grep accepted_from crates/rheo-host`; on the
-service `/mcp` the same tool is `rheo_grep`. `grep` accepts `path`, `regex`,
-`ignore_case`, `limit` (1–200 per file, default 50), `max_total_matches`
-(1–300 across all files, default **32**), `context_lines` (0–3), `patterns`,
-`greps`, and `root`; it returns grouped matches, symbols or headings,
-insights, and `next` reads.
+#### Read and search
 
-Write responses include one canonical `report` (`receipt` for writes,
-`oracle`, `diff_summary`, `accepted`, `impact`, structured `warnings`, `tips`,
-`next`) plus `follow_up` hints. Because direct clients often render only the
-text part, MCP text, CLI human output, and OpenAI service text all carry the
-same compact `--- rheo report ---` block (oracle command/cwd/staging, diff,
-warnings, next) and `--- rheo write tips ---` inline; JSON modes keep the
-`report` object, and duplicated top-level report fields and text `body` are
-omitted from MCP `structuredContent`. Generic footer tips are removed. `ask`
-is read-only: while coding use the typed `review` tool (`path`,
-`mode: audit|explain|check|report`, optional `function` for `explain`/`check`)
-or `ask` with `audit <path>`, `explain <path>[:<fn>]`, `check <path>[:<fn>]`,
-and `report <dir>`; it also answers report/audit/explain/check/simplify
-library and prose questions. `check` is round-trip and documented-contract only
-and never runs tests (WGSL `check` is its static review with the scope named,
-not a write round-trip); `change` takes a whole file (an absent `path` +
-`content` creates it; `create: true` refuses an existing target), an exact
-`old_string`/`new_string` replacement (`replace_all` optional), an atomic
-`edits: [{path, old_string, new_string, replace_all} | {path, content, create}]`
-transaction across files, or a unified patch. Multi-file edits preview, diff,
-gate, and receipt as one transaction; any bad edit refuses before writing.
-`.sh`/`.bash` files are syntax-gated with `bash -n`. It refuses without a
-discriminating test and a tracked existing file with a clean before-image;
-a new file needs no snapshot, and a dirty edited target is auto-snapshotted
-(receipt labelled `dirty-snapshot`). Pass `snapshot_files` to overlay other
-working files explicitly; unrelated dirty files are never pulled in silently.
-`change` with `write: false` previews by default: a whole file shows
-full-function diffs (visibility, docs, attributes, and tests) and planned
-red-before; a patch or `edits` transaction runs the read-only gate check;
-`write: true` applies through the plan. `edits[]` validates all independent
-files (and subsequent misses in the same unmodified file) in one round-trip,
-dirty-tree refusals print ready-to-paste `snapshot_files: [...]` JSON, and
-cross-repo path refusals suggest passing `root`. Writes accept
-optional `intent` metadata (echoed in output and stored in the receipt; omitted
-writes record `intent: unset`) and `suggest` (default true) to append
-change-anchored read-only hints after a successful code write (rewrites,
-duplicate groups, contract findings, coverage) with stable ids, diffs, and
-hash-guarded `expect_hashes` apply arguments; `goal` remains the checked claim.
-Markdown preview/write shows the unified diff, parsed/skipped claim counts,
-internal contradictions, advisory library citations, and a bounded library
-comparison; markdown skips the optimize follow-up. A successful write reports
-the actual undo backup directory, `restore: rheo undo --root <root>`, and the
-plan receipt; `optimize` previews/applies a code fold, dead cut, or prose
-condensation (`write`); `generate_code` exposes `document` or `prompt`, `root`,
-and `write` for cited additive codegen; `inspect_image` assesses one image,
-2-3 independent `paths`, or a single-strip grid (`panels` `1`, `2x1`, `1x2`,
-`3x1`, or `1x3` + optional `roles`; max 3 panels per call, never mixed grids
-like `2x2`; each image/panel is assessed independently and the caller compares
-the returned descriptions), `inspect_video` assesses one short clip;
-`undo` restores the latest session plan; `gate` witnesses a
-working diff/patch or applied `plan`, and verifies a persisted `receipt` or
-plan (`receipt`). Compatibility tool names still resolve, and `rheo-`/`rheo_`
-aliases resolve to the same operations; `RHEO_BIN` remains the explicit
-diagnostic override. The service `/mcp` endpoint projects the same registry
-as `rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
-`rheo_optimize`, `rheo_gate`, `rheo_undo`, and `rheo-help`, plus legacy native
-tools (`rheo_query`, `rheo_check`, `rheo_connect`, ...). Its root is fixed to
-the configured workspace; per-call `root` values are ignored. Calls execute
-in-process through the same typed dispatcher and return `structuredContent`
-beside text. A refusal returns `isError: true` and the named reason.
+`read` returns content plus structural insight: code outline, contracts,
+coverage, hashes, `next` calls, and a cross-file `impact` panel for a focused
+`function` read. Batch with `sections` (ranges/functions in one file) or
+`reads` (up to 32 items with merged `expect_hashes`); `meta_only: true` returns
+hashes/outline without body bytes.
 
-#### MCP write operation (`change` / `write`)
+`grep` groups matches by enclosing function or Markdown heading, with compact
+mechanisms and `next` reads. `patterns` searches several strings under one
+path; `greps` batches items sharing cached file reads; `regex` enables regular
+expressions; `max_total_matches` defaults to 32. Impacts are labelled
+`identifier-scan` (text hits, not LSP-resolved references). The CLI equivalent
+is `rheo grep PATTERN PATH`; service `/mcp` exposes the same tool as
+`rheo_grep`.
 
-Prefer `read`, `grep`, and `change` (or its advertised alias `write`) over
-shell/Python file writes; do not
-modify project files through Bash/Python heredocs, sed, or redirection. Use
-`change`/`write`: preview first (`write: false` is the default) and apply with
-`write: true`. `edit` (and legacy `rheo_write`) remain compatibility aliases;
-`rheo_write` applies immediately when `write` is omitted. They are not
-advertised.
+#### Writes
 
-- **Whole file**: pass `path` and `content` (the complete new file). Omit
-  `base`. Use for tracked, clean files with a discriminating test; new or
-  untracked scaffolding belongs in native writes before committing.
-- **Symbol+hash addressed**: pass `path` and `symbol` (or `symbol:
-  "path::name"`). With `content`, the symbol's declaration/body slice is
-  replaced (leading doc comments/attributes are included); with `old_string`
-  and `new_string`, the replacement is scoped inside that symbol. Module
-  functions use their path (`tests::total_adds`, `mod::helper`); a unique bare
-  name still resolves, while an ambiguous bare name lists the qualified
-  candidates. Guard with `expect_hashes: {"path:function": hash}` (for
-  example `{"src/lib.rs:tests::total_adds": hash}`) from `read`
-  `function_hashes`. Missing symbols list available/closest names. `symbol`
-  also works in `edits[]` items.
-- **Incremental**: pass `path`, `old_string`, and `new_string` (or aliases
-  `old`/`new`); `replace_all: true` replaces every occurrence, otherwise an
-  ambiguous match refuses with the matching line numbers. Misses return a
-  compact LCS line diff against the nearest matching block (`M of N lines
-  match`, `-` old / `+ line:` file), and double-escaped literal `\n`/`\"`
-  misses point directly to the offending `old_string` line(s). The resulting
-  file byte-exact content goes through the same gate.
-- **Dirty tree snapshot**: on a dirty tree pass `snapshot_files` (paths
-  relative to root) to overlay those working files into the detached gate
-  worktree; the response/receipt carries `tree: {state: "dirty-snapshot",
-  clean: false, snapshot_files: [...]}` and the rest of the tree stays at base.
-  Without `snapshot_files` the existing clean-tree refusal stands.
-- **Patch**: pass unified `content` and omit `path` (optional `base`, default
-  `HEAD`). One patch may touch multiple files; `snapshot_files` overlays extra
-  dirty files that the patch does not touch.
-- **Gate**: Rheo applies in a detached worktree (inside `.git` unless an escaping relative path dependency needs a sibling), runs the changed suite, keeps
-  tests, reverts production for the red-before, and copies back only on green.
-  A weak test, failing suite, doc contradiction, goal contradiction, frozen
-  path, or unchecked mixed diff refuses; nothing is written. All whole-file
-  gates (code, prose, structured JSON/YAML) share one plan-backed write
-  transaction, backup/restore, receipt, and one `EditKind` dispatch table.
-  Previews and refusals carry `oracle: {command, command_template, source,
-  root, cwd, staging, env}` with the exact worktree command/cwd, and the
-  `UnknownWeakOracle` refusal reports that resolution before the next step.
-- **Metadata**: `goal` is the checked claim; `intent` is echoed and stored in
-  the receipt (omitted = `unset`); `suggest` defaults to `true` and appends
-  read-only, change-anchored, ranked hints (code rewrites, duplicates,
-  contract findings, coverage, cross-file impact; doc broken links and
-  unparsed claims) with `rank`/`priority`, stable ids, diffs where applicable,
-  and executable `apply` tool arguments (hash-guarded for rewrites).
-  `changed_units` and `checks` are returned in the receipt and
-  `structuredContent`; previews include a `change_impact` panel; pass
-  `expect_hashes` from a hint or receipt to refuse if the file,
-  `path:function`, `path#section`, or `path:claim@line` changed; stale hashes
-  refuse before writing. Derived Rust suites narrow to covering test filters
-  when workspace tests name the changed function.
-- **`suite` override (optional)**: replaces the derived test command for code
-  writes and runs as the explicit verification oracle for prose/structured
-  writes. When given, each red-before/after run over 180s (three minutes) is
-  cancelled (process group killed), the write still lands, and the response
-  carries: `WARNING: suite was cancelled after running for too long (180s
-  timeout); the write was made to the file anyway, without suite verification.`
-  in text and `report.warnings`. `RHEO_MCP_SUITE_TIMEOUT_MS` overrides the
-  limit; the derived suite is uncapped. Failures under the limit still refuse
-  normally.
-- **Result**: `structuredContent` keeps native gate fields (`status`,
-  `changed_units`, `checks`, `follow_up`, `snapshot`, `view`, `intent`) and one
-  canonical `report` with `receipt`, `oracle` evidence, `diff_summary`,
-  `accepted`, `impact`, structured `warnings`, `tips`, and `next` actions
-  (`verify`, `undo`, `review`, `suite`); it does not duplicate the report at
-  top level or copy the text `body`. Previews return the plan shape without
-  writing and report planned oracle/red; writes add the receipt summary and
-  backup/restore paths. `root` scopes relative paths; calls run in-process.
-- **OpenAI service**: chat exposes the same gate through the shared
-  `rheo_change` tool (`path`+`content` or patch, `write: true` to apply;
-  default preview) and `/mcp tools/call`; the result carries the full JSON
-  report.
-  Harness-declared `write`/`edit` tools are honored only for explicit tool
-  calls, never as a silent second write after a service-side write.
+Prefer `read`, `grep`, and `change` (or its alias `write`) over shell/Python
+edits. Preview first (`write: false`, the default) and apply with `write: true`.
+
+`change` accepts:
+
+- **Whole file**: `path` + `content` (omit `base`).
+- **Symbol edit**: `path` + `symbol` (or `symbol: "path::name"`) with `content`
+  or `old_string`/`new_string`; guard with `expect_hashes` from `read`
+  `function_hashes`.
+- **Incremental**: `path` + `old_string`/`new_string`, optional `replace_all`.
+- **Multi-file transaction**: atomic `edits: [{path, old_string, new_string} | {path, content}]`.
+- **Patch**: unified `content` with no `path` (optional `base`, default `HEAD`).
+
+Writes run through one `ChangePlan` gate in a detached worktree: the changed
+suite runs, the production change is reverted for the red-before, and the
+result is copied back only on green. A weak test, failing suite, doc
+contradiction, frozen path, or unchecked mixed diff refuses without writing.
+Use `goal` for the checked claim, `intent` for echoed metadata, and
+`suggest: false` to skip follow-up hints; `suite` overrides the derived command
+and `snapshot_files` overlays dirty working files. Code edits default
+`red_before: optional` (a green suite writes with a `weak_oracle` warning);
+set `red_before: required` to demand a covering red test.
+
+Text and JSON carry one canonical `report` (`receipt`, `oracle`,
+`diff_summary`, `accepted`, `impact`, `warnings`, `tips`, `next`) beside
+`structuredContent`. Refusals return `isError: true` and name the reason.
+`root` scopes relative paths; stdio MCP calls run in-process.
+
+The service `/mcp` endpoint projects the same registry under service names
+(`rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`, ...,
+`rheo-help`) plus legacy native tools (`rheo_query`, `rheo_check`, ...). Its
+root is fixed to the configured workspace; per-call `root` values are ignored.
+Calls share the same dispatcher and return `structuredContent` beside text.
 
 ```json
 {
