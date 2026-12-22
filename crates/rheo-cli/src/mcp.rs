@@ -2063,11 +2063,13 @@ fn attach_uniform_report(content: String, structured: &Value) -> String {
 /// `RHEO_MCP_LOG=0` disables; a path overrides; unset writes
 /// `~/.cache/rheo/mcp-usage.jsonl`.
 fn log_usage(tool: &str, ms: u128, error: bool, root: Option<&str>) {
+    let active_forms = vec![format!("tool:{tool}")];
+    let demand = format!("tool:{tool}:{}", if error { "err" } else { "ok" });
     let episode = rheo_host::privacy::EpisodeRecord::new(
         tool,
         root.unwrap_or("default"),
-        tool,
-        Vec::new(),
+        &demand,
+        active_forms,
         if error { "refused" } else { "verified" },
         if error { "error" } else { "" },
         "mcp",

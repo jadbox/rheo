@@ -114,12 +114,6 @@ fn rewrite_question_argument(args: &mut [String], question: &str, replacement: &
     }
 }
 
-fn strip_question_shape(args: &mut [String], question: &str) {
-    if let Some(stripped) = rheo_reason::form_document::question_without_writing_shape(question) {
-        rewrite_question_argument(args, question, &stripped);
-    }
-}
-
 pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, String> {
     let Some(parsed) = parse_args(args) else {
         return Ok(None);
@@ -127,10 +121,8 @@ pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, Stri
     if rheo_build::code_request(&parsed.question) {
         return Ok(None);
     }
-    let lower = parsed.question.trim().to_ascii_lowercase();
-    let explicit_writing = ["generate ", "write ", "draft "]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix));
+    let normalized = rheo_host::holon_router::NormalizedPrompt::parse(&parsed.question);
+    let explicit_writing = normalized.explicit_writing;
     let outcome = match write_document(
         &parsed.question,
         parsed.model_dir.as_deref(),
@@ -139,11 +131,8 @@ pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, Stri
         Ok(Some(outcome)) => outcome,
         Ok(None) => return Ok(None),
         Err(reason) => {
-            if !explicit_writing
-                && rheo_reason::form_document::question_without_writing_shape(&parsed.question)
-                    .is_some()
-            {
-                strip_question_shape(args, &parsed.question);
+            if !explicit_writing && normalized.canonical != normalized.raw {
+                rewrite_question_argument(args, &parsed.question, &normalized.canonical);
                 return Ok(None);
             }
             return Err(reason);
@@ -151,9 +140,9 @@ pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, Stri
     };
     if !explicit_writing
         && outcome.report["reason_code"] == "unknown_topic"
-        && rheo_reason::form_document::question_without_writing_shape(&parsed.question).is_some()
+        && normalized.canonical != normalized.raw
     {
-        strip_question_shape(args, &parsed.question);
+        rewrite_question_argument(args, &parsed.question, &normalized.canonical);
         return Ok(None);
     }
     if parsed.json || rheo_host::reflect::wants_json(&parsed.question) {
@@ -194,7 +183,8 @@ mod tests {
             "What does a kidney do in 3 paragraphs?".to_string(),
             "--json".to_string(),
         ];
-        strip_question_shape(&mut args, "What does a kidney do in 3 paragraphs?");
+        let normalized = rheo_host::holon_router::NormalizedPrompt::parse(&args[0]);
+        rewrite_question_argument(&mut args, &normalized.raw, &normalized.canonical);
         assert_eq!(args[0], "What does a kidney do?");
         assert_eq!(args[1], "--json");
     }

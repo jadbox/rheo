@@ -279,6 +279,57 @@ pub fn remove(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// Compact superseded `Projection` events in `learning-ledger.rheom`,
+/// remapping shape/domain manifest `ledger_event` pointers onto the re-chained
+/// `Observe` IDs so `verify()` stays green.
+pub fn compact(dir: &Path) -> Result<(usize, u64, u64), String> {
+    let path = ledger_path(dir);
+    if !path.exists() {
+        return Ok((0, 0, 0));
+    }
+    let before_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let Some(ledger) = load(dir)? else {
+        return Ok((0, 0, 0));
+    };
+    let (compacted, dropped) = ledger.compact_projections()?;
+    if dropped == 0 {
+        return Ok((0, before_bytes, before_bytes));
+    }
+    save(dir, &compacted)?;
+    let find_obs = |model: &str, source: &str, hash: &str| -> Option<String> {
+        compacted.events.iter().find_map(|record| match &record.event {
+            LearningEvent::Observe { observe }
+                if observe.model == model
+                    && observe.source == source
+                    && observe.source_hash == hash =>
+            {
+                Some(record.id.clone())
+            }
+            _ => None,
+        })
+    };
+    if let Some(mut manifest) = crate::model::load_manifest(dir)? {
+        for (key, row) in &mut manifest.sources {
+            let source = crate::privacy::source_ref("observe", key);
+            row.ledger_event = find_obs("shape-model", &source, &row.hash);
+        }
+        manifest.verify()?;
+        let body = json_body(&manifest)?;
+        learn::atomic_save(dir, crate::model::MANIFEST_FILE, &body)?;
+    }
+    if let Some(mut manifest) = crate::domain::load_domain_manifest(dir)? {
+        for (key, row) in &mut manifest.sources {
+            let source = crate::privacy::source_ref("observe", key);
+            row.ledger_event = find_obs("domain-model", &source, &row.hash);
+        }
+        manifest.verify()?;
+        let body = json_body(&manifest)?;
+        learn::atomic_save(dir, crate::domain::DOMAIN_MANIFEST_FILE, &body)?;
+    }
+    let after_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    Ok((dropped, before_bytes, after_bytes))
+}
+
 impl LearningLedger {
     pub fn event_id(parent: &str, event: &LearningEvent) -> Result<String, String> {
         let payload = serde_json::to_value(event).map_err(|error| error.to_string())?;
@@ -319,6 +370,38 @@ impl LearningLedger {
         });
         self.ledger_id = self.compute_id();
         id
+    }
+
+    /// Rebuild the ledger keeping every non-projection event and only the
+    /// latest `Projection` per layer. Reconstruction folds (`fold_shape_model`,
+    /// `fold_domain_model`, `fold_holon_projection`) stay identical while
+    /// discarding superseded multi-megabyte snapshots.
+    pub fn compact_projections(&self) -> Result<(LearningLedger, usize), String> {
+        let mut latest: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for (index, record) in self.events.iter().enumerate() {
+            if let LearningEvent::Projection { model, .. } = &record.event {
+                latest.insert(model.clone(), index);
+            }
+        }
+        let mut kept = Vec::with_capacity(self.events.len());
+        let mut dropped = 0usize;
+        for (index, record) in self.events.iter().enumerate() {
+            if let LearningEvent::Projection { model, .. } = &record.event
+                && latest.get(model).copied() != Some(index)
+            {
+                dropped += 1;
+                continue;
+            }
+            kept.push(record.event.clone());
+        }
+        if dropped == 0 {
+            return Ok((self.clone(), 0));
+        }
+        let mut compacted = LearningLedger::default();
+        compacted.append_many(kept)?;
+        compacted.verify()?;
+        Ok((compacted, dropped))
     }
 
     /// Append an event only when it is admissible to the shared ledger.
@@ -1337,6 +1420,33 @@ mod tests {
                 admitted: true,
             },
         }
+    }
+
+    #[test]
+    fn ledger_compaction_keeps_latest_projection_per_layer_and_remaps_chain() {
+        let mut ledger = LearningLedger::default();
+        ledger.append(LearningEvent::Projection {
+            model: "shape-model".to_string(),
+            model_id: "old".to_string(),
+            projection: json!({"version": 1}),
+        });
+        ledger.append(observe("a"));
+        ledger.append(LearningEvent::Projection {
+            model: "shape-model".to_string(),
+            model_id: "new".to_string(),
+            projection: json!({"version": 2}),
+        });
+        let (compacted, dropped) = ledger.compact_projections().expect("compact");
+        assert_eq!(dropped, 1);
+        compacted.verify().expect("verify");
+        assert_eq!(compacted.events.len(), 2);
+        assert_eq!(
+            compacted.fold_holon_projection("shape-model").map(|(id, _)| id),
+            Some("new".to_string())
+        );
+        assert_eq!(compacted.observations(Some("domain-model")).len(), 1);
+        let (_, again) = compacted.compact_projections().expect("idempotent");
+        assert_eq!(again, 0);
     }
 
     #[test]

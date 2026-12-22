@@ -14,6 +14,45 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
+
+type SnapshotStamp = Vec<(String, bool, u64, u128)>;
+
+const MAX_SNAPSHOT_CACHE: usize = 8;
+
+fn snapshot_stamp(dir: &Path) -> SnapshotStamp {
+    const FILES: &[&str] = &[
+        ledger::LEDGER_FILE,
+        model::MODEL_FILE,
+        model::MANIFEST_FILE,
+        domain::DOMAIN_FILE,
+        domain::DOMAIN_MANIFEST_FILE,
+        STRUCTURAL_FILE,
+        GUIDE_FILE,
+    ];
+    FILES
+        .iter()
+        .map(|name| match fs::metadata(dir.join(name)) {
+            Ok(meta) => {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or(0);
+                ((*name).to_string(), true, meta.len(), mtime)
+            }
+            Err(_) => ((*name).to_string(), false, 0, 0),
+        })
+        .collect()
+}
+
+fn snapshot_cache() -> &'static Mutex<BTreeMap<PathBuf, (SnapshotStamp, CompiledModelSnapshot)>> {
+    static CACHE: OnceLock<Mutex<BTreeMap<PathBuf, (SnapshotStamp, CompiledModelSnapshot)>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
 
 pub const STRUCTURAL_FILE: &str = "structural-model.rheom";
 pub const GUIDE_FILE: &str = "writing-guide.md";
@@ -774,9 +813,26 @@ pub fn receipt_snapshot_digest(root: &Path) -> Option<String> {
     verified_snapshot_digest(Some(&dir))
 }
 
-/// Load and verify one snapshot of all model layers.
+/// Load and verify one snapshot of all model layers, reusing a resident
+/// stamp-keyed entry while every backing layer file is unchanged.
 pub fn load_snapshot(explicit: Option<&Path>) -> Result<CompiledModelSnapshot, String> {
-    load_snapshot_inner(explicit, true)
+    let dir = model::model_dir(explicit)?;
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
+    let stamp = snapshot_stamp(&dir);
+    if let Ok(guard) = snapshot_cache().lock()
+        && let Some((cached_stamp, snapshot)) = guard.get(&dir)
+        && *cached_stamp == stamp
+    {
+        return Ok(snapshot.clone());
+    }
+    let snapshot = load_snapshot_inner(Some(&dir), true)?;
+    if let Ok(mut guard) = snapshot_cache().lock() {
+        if guard.len() >= MAX_SNAPSHOT_CACHE && !guard.contains_key(&dir) {
+            guard.clear();
+        }
+        guard.insert(dir, (stamp, snapshot.clone()));
+    }
+    Ok(snapshot)
 }
 
 fn load_snapshot_inner(
@@ -1783,6 +1839,24 @@ mod tests {
         assert!(!absent.structural.present);
         assert!(absent.structural.generated_forms.is_empty());
         assert_ne!(after_ledger.snapshot_digest, absent.snapshot_digest);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn snapshot_cache_reuses_unchanged_layers_and_invalidates_on_edit() {
+        let dir = scratch("snapshot-cache");
+        write_base_layers(&dir);
+        let first = load_snapshot(Some(&dir)).expect("cold snapshot");
+        let t0 = std::time::Instant::now();
+        let second = load_snapshot(Some(&dir)).expect("warm snapshot");
+        let warm = t0.elapsed();
+        assert_eq!(first.snapshot_digest, second.snapshot_digest);
+        assert!(warm.as_millis() < 25, "warm load took {warm:?}");
+        let guide_path = dir.join(GUIDE_FILE);
+        let prior = fs::read_to_string(&guide_path).unwrap();
+        fs::write(&guide_path, format!("{prior}\n")).unwrap();
+        let third = load_snapshot(Some(&dir)).expect("invalidated snapshot");
+        assert_ne!(first.snapshot_digest, third.snapshot_digest);
         let _ = fs::remove_dir_all(&dir);
     }
 

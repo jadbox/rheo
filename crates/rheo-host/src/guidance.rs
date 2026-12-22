@@ -259,38 +259,26 @@ pub fn build(value: &Value, question: Option<&str>) -> Guidance {
             );
         }
         if let Some(question) = question {
-            let topic = question
+            let normalized = crate::holon_router::NormalizedPrompt::parse(question);
+            let topic = normalized
+                .canonical
+                .trim_end_matches(['?', '.', '!'])
                 .split_whitespace()
                 .filter(|word| word.len() >= 4)
                 .take(5)
                 .collect::<Vec<_>>()
                 .join(" ");
-            if !topic.is_empty() {
+            if !topic.is_empty() && follow_ups.is_empty() {
                 push_unique(
                     &mut follow_ups,
                     &mut follow_seen,
-                    format!("What edge case or counterexample tests {topic}?"),
+                    format!("Which attested span defines or falsifies `{topic}`?"),
                     MAX_FOLLOW_UPS,
                 );
             }
         }
     }
 
-    // 7. Ensure two concrete falsifiable follow-ups even for sparse results.
-    if follow_ups.len() < 2 {
-        push_unique(
-            &mut follow_ups,
-            &mut follow_seen,
-            "Which attested span supports this result?".to_string(),
-            MAX_FOLLOW_UPS,
-        );
-        push_unique(
-            &mut follow_ups,
-            &mut follow_seen,
-            "What counterexample would revise this result?".to_string(),
-            MAX_FOLLOW_UPS,
-        );
-    }
     if follow_ups.len() > MAX_FOLLOW_UPS {
         follow_ups.truncate(MAX_FOLLOW_UPS);
     }
@@ -393,12 +381,17 @@ mod tests {
             "status": "unknown",
             "reason_code": "model_unmatched"
         });
-        attach(&mut value, Some("what is a kidney?"));
+        attach(&mut value, Some("what is a kidney in 3 paragraphs?"));
         assert_eq!(value["insights"], json!([]));
         let follow = value["suggested_follow_ups"].as_array().expect("followups");
-        assert!((2..=3).contains(&follow.len()));
+        assert_eq!(follow.len(), 1, "{follow:?}");
         for text in follow.iter().filter_map(Value::as_str) {
             assert!(check_data_register(text).is_ok(), "{text}");
+            assert!(!text.contains("paragraphs"), "leaked shape suffix: {text}");
+            assert!(
+                !text.contains("What counterexample would revise this result?"),
+                "{text}"
+            );
         }
         assert!(check_data_register("I'm certainly happy to help").is_err());
     }

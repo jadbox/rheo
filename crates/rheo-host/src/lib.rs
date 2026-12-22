@@ -31,6 +31,7 @@ pub mod form_order;
 pub mod form_writing;
 pub mod guidance;
 mod help;
+pub mod holon_router;
 pub mod improve;
 pub mod insight;
 pub mod learn;

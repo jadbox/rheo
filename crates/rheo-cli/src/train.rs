@@ -726,7 +726,7 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: rheo model scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
+                    "usage: rheo model compact|scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--reason TEXT] [--model-dir DIR] [--json]\n\
                      \n\
                      Inspect the local learned shape model (`shape-model.rheom`), domain\n\
                      model (`domain-model.rheom`), and append-only learning ledger\n\
@@ -880,11 +880,35 @@ pub(crate) fn model_command(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let action = action.ok_or(
-        "usage: rheo model scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
+        "usage: rheo model compact|scrub-privacy|verify|stats|show|construction|domains|findings [QUERY]|ledger|retract <domain_id>|movement|connect <form>...|unfold <form|key> [--surface NAME]|enfold <form|key> --source SOURCE --span SPAN [--kind KIND] [--text TEXT]|feedback <form> --outcome TEXT --witness TEXT [--model-dir DIR] [--json]",
     )?;
     let dir = model::model_dir(model_dir.as_deref())?;
     let (model_path, manifest_path) = model::model_paths(&dir);
     match action.as_str() {
+        "compact" => {
+            let (dropped, before_bytes, after_bytes) = rheo_host::ledger::compact(&dir)?;
+            if json_out {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "status": "ok",
+                        "dropped_projections": dropped,
+                        "before_bytes": before_bytes,
+                        "after_bytes": after_bytes,
+                    }))
+                    .map_err(|error| error.to_string())?
+                );
+            } else {
+                println!(
+                    "compacted {}: dropped {} superseded projection(s) ({} -> {} bytes)",
+                    dir.display(),
+                    dropped,
+                    before_bytes,
+                    after_bytes
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         "scrub-privacy" => {
             let report = rheo_host::privacy::scrub_model_dir(&dir)?;
             if json_out {

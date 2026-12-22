@@ -2063,11 +2063,28 @@ impl Server {
                     structure: json!({"act": "answer"}),
                 });
             }
+            let normalized = rheo_host::holon_router::NormalizedPrompt::parse(&user);
+            let mut active_forms = vec!["act:answer".to_string()];
+            if let Some(shape) = &normalized.requested_shape {
+                active_forms.push(format!("shape:{shape}"));
+            }
+            if rheo_host::holon_router::mechanism_subject(&normalized.canonical).is_some() {
+                active_forms.push("question:mechanism".to_string());
+            }
+            let demand = if normalized.explicit_writing {
+                "surface:writing"
+            } else if rheo_host::holon_router::mechanism_subject(&normalized.canonical).is_some() {
+                "surface:library:mechanism"
+            } else if !documents.is_empty() {
+                "surface:document"
+            } else {
+                "surface:library"
+            };
             let episode = rheo_host::privacy::EpisodeRecord::new(
                 "answer",
                 &session,
-                "answer",
-                Vec::new(),
+                demand,
+                active_forms,
                 "verified",
                 "",
                 "service",
@@ -2869,6 +2886,13 @@ impl Server {
                             || answer.starts_with("refused:")
                         {
                             Ok(Intent::Refuse(answer))
+                        } else if let Err(gap) =
+                            rheo_host::holon_router::check_mechanism_fit(question, &answer)
+                        {
+                            Ok(Intent::Refuse(format!(
+                                "unknown: {}\nnext: {}",
+                                gap.reason, gap.next
+                            )))
                         } else {
                             Ok(Intent::Observed(format!(
                                 "source: global library\n{answer}"
@@ -4248,6 +4272,8 @@ impl Server {
         if rheo_build::code_request(user) {
             return None;
         }
+        let normalized = rheo_host::holon_router::NormalizedPrompt::parse(user);
+        normalized.requested_shape.as_ref()?;
         let model_dir = if std::env::var_os("RHEO_MODEL_DIR").is_some() {
             None
         } else {
@@ -4262,13 +4288,19 @@ impl Server {
             Ok(Some(outcome)) => outcome,
             Ok(None) => return None,
             Err(reason) => {
-                let lower = user.trim().to_ascii_lowercase();
-                let explicit = ["generate ", "write ", "draft "]
-                    .iter()
-                    .any(|prefix| lower.starts_with(prefix));
-                if !explicit
-                    && rheo_reason::form_document::question_without_writing_shape(user).is_some()
+                let proposal = rheo_host::holon_router::select_surface(
+                    &normalized,
+                    &rheo_host::holon_router::RouteContext {
+                        has_documents: !documents.is_empty(),
+                        has_library: self.host.library_enabled(),
+                        has_domain_match: false,
+                        ..Default::default()
+                    },
+                );
+                if proposal.surface != rheo_host::holon_router::Surface::Writing
+                    && normalized.canonical != normalized.raw
                 {
+                    *user = normalized.canonical;
                     return None;
                 }
                 return Some(Intent::Refuse(format!("writing: {reason}")));
@@ -10559,7 +10591,7 @@ mod tests {
         let follow = first["suggested_follow_ups"]
             .as_array()
             .expect("suggested_follow_ups");
-        assert!((2..=3).contains(&follow.len()), "{follow:?}");
+        assert!((1..=3).contains(&follow.len()), "{follow:?}");
         assert!(first.get("insights").is_some(), "{first}");
         for text in follow.iter().filter_map(Value::as_str) {
             assert!(

@@ -871,20 +871,22 @@ fn mcp_attach_grounded_guidance_and_emit_a_blinded_episode() {
     for response in &responses {
         assert_eq!(response["result"]["isError"], false, "{response}");
         let structured = &response["result"]["structuredContent"];
-        let follow = structured["suggested_follow_ups"]
-            .as_array()
-            .unwrap_or_else(|| panic!("missing suggested_follow_ups: {structured}"));
-        assert!((2..=3).contains(&follow.len()), "{follow:?}");
         assert!(
             structured.get("insights").is_some(),
             "missing insights field: {structured}"
         );
-        for text in follow.iter().filter_map(Value::as_str) {
-            assert!(
-                rheo_effect::response::render::check_data_register(text).is_ok(),
-                "non-Data guidance: {text}"
-            );
-            assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+        if let Some(follow) = structured
+            .get("suggested_follow_ups")
+            .and_then(Value::as_array)
+        {
+            assert!(follow.len() <= 3, "{follow:?}");
+            for text in follow.iter().filter_map(Value::as_str) {
+                assert!(
+                    rheo_effect::response::render::check_data_register(text).is_ok(),
+                    "non-Data guidance: {text}"
+                );
+                assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+            }
         }
     }
     let episodes = std::fs::read_to_string(dir.join("models/episodes.jsonl"))
@@ -894,6 +896,10 @@ fn mcp_attach_grounded_guidance_and_emit_a_blinded_episode() {
         "episode leaked path: {episodes}"
     );
     assert!(episodes.lines().count() >= 2, "{episodes}");
+    assert!(
+        episodes.contains("\"active_forms\":[\"tool:"),
+        "expected populated active_forms in episodes: {episodes}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
