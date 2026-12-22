@@ -1224,14 +1224,6 @@ optionally the MTP draft head; one-shot fallback uses `llama-mtmd-cli`. Set
 `RHEO_VISION_URL` uses an external server, and `RHEO_VISION_SERVER=0` selects
 the one-shot CLI. Missing assets name the override and never fall back to prose.
 
-Measured: two-pass beat combined on 9 stills (7,645 vs 6,106 words; 4/4
-injected defects vs missing the torn-band; `FOCUS CHECK` 9/9 vs 6/9; faster in
-8/9 pairs). Speculative decoding lifted generation 62→121 tokens/s; 3 s video
-took 9.8 s, 4 s took 13.3 s, 5 s refused in 0.05 s. Temporal scan caught floor
-popping/reshuffling in a 2.00 s clip the generic prompt called clean; critical
-prompts caught 4/4 still and 4/4 3 s clip glitches, clean controls stayed clean,
-and scene inventories matched 43/43 visible elements.
-
 ### The service (optional)
 
 The service is a local OpenAI-compatible chat endpoint sharing the turn
