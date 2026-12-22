@@ -4,8 +4,8 @@
 //! - `rheo compare` (`compare`): two-slit cross-source interference projection
 
 use rheo_host::holon_router::{
-    FailureSignature, compare_sources, compile_causal_rule, parse_tasks_md, record_causal_rule,
-    render_interference, run_task_item,
+    FailureSignature, compare_sources, compile_causal_rule, parse_tasks_md, recall_causal_rules,
+    record_causal_rule, render_interference, run_task_batch, run_task_item_for_party,
 };
 use rheo_host::privacy::StageOutcome;
 use serde_json::json;
@@ -32,7 +32,9 @@ pub(crate) fn task_command(args: &[String]) -> Result<ExitCode, String> {
     let mut target: Option<String> = None;
     let mut task_id: Option<String> = None;
     let mut root: Option<String> = None;
+    let mut party = "default".to_string();
     let mut write = false;
+    let mut all = false;
     let mut as_json = false;
     let mut i = 0;
     while i < args.len() {
@@ -53,6 +55,13 @@ pub(crate) fn task_command(args: &[String]) -> Result<ExitCode, String> {
                         .clone(),
                 );
             }
+            "--party" => {
+                i += 1;
+                if let Some(p) = args.get(i) {
+                    party = p.clone();
+                }
+            }
+            "--all" => all = true,
             "--write" => write = true,
             "--json" => as_json = true,
             other if !other.starts_with('-') => {
@@ -84,6 +93,32 @@ pub(crate) fn task_command(args: &[String]) -> Result<ExitCode, String> {
     let text = std::fs::read_to_string(&tasks_path)
         .map_err(|error| format!("task: {}: {error}", tasks_path.display()))?;
     let items = parse_tasks_md(&text);
+    if all && id_filter.is_none() {
+        let batch = run_task_batch(&root, Some(&tasks_path), &items, write, &party)?;
+        let exit = if batch.failed > 0 {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        };
+        if as_json {
+            println!(
+                "{}",
+                json!({
+                    "status": if batch.failed > 0 { "failed" } else if batch.passed > 0 { "passed" } else { "preview" },
+                    "passed": batch.passed,
+                    "failed": batch.failed,
+                    "previewed": batch.previewed,
+                    "stopped_at": batch.stopped_at,
+                    "digest": batch.digest,
+                    "reports": batch.reports,
+                    "tasks_file": tasks_path.display().to_string(),
+                })
+            );
+        } else {
+            println!("{}", batch.digest);
+        }
+        return Ok(exit);
+    }
     let selected = if let Some(ref id) = id_filter {
         items
             .into_iter()
@@ -95,7 +130,7 @@ pub(crate) fn task_command(args: &[String]) -> Result<ExitCode, String> {
             .find(|item| item.status != "done")
             .ok_or_else(|| format!("task: no open task found in {}", tasks_path.display()))?
     };
-    let report = run_task_item(&root, Some(&tasks_path), &selected, write)?;
+    let report = run_task_item_for_party(&root, Some(&tasks_path), &selected, write, &party)?;
     let exit = if report.status == "failed" {
         ExitCode::from(1)
     } else {
@@ -108,18 +143,29 @@ pub(crate) fn task_command(args: &[String]) -> Result<ExitCode, String> {
                 "status": report.status,
                 "id": report.id,
                 "title": selected.title,
+                "action": report.action,
                 "command": report.command,
                 "witness": report.witness,
+                "self_heal": report.self_heal,
                 "updated_file": report.updated_file,
                 "tasks_file": tasks_path.display().to_string(),
             })
         );
     } else {
         println!("task {} ({}): {}", report.id, report.status, selected.title);
+        if let Some(action) = &report.action {
+            println!("action: {action}");
+        }
         if let Some(cmd) = &report.command {
             println!("falsifier: `{cmd}`");
         }
         println!("witness: {}", report.witness);
+        if let Some(heal) = &report.self_heal {
+            println!(
+                "self-heal: {}({}) — {}",
+                heal.action_kind, heal.argument, heal.rationale
+            );
+        }
         if report.updated_file {
             println!("updated: {}", tasks_path.display());
         }
@@ -135,6 +181,7 @@ pub(crate) fn distill_command(args: &[String]) -> Result<ExitCode, String> {
     let mut outcome = "verified".to_string();
     let mut party = "default".to_string();
     let mut root: Option<String> = None;
+    let mut recall = false;
     let mut as_json = false;
     let mut i = 0;
     while i < args.len() {
@@ -171,16 +218,46 @@ pub(crate) fn distill_command(args: &[String]) -> Result<ExitCode, String> {
                 i += 1;
                 root = args.get(i).cloned();
             }
+            "--list" | "--recall" => recall = true,
             "--json" => as_json = true,
             other => return Err(format!("distill: unknown argument `{other}`")),
         }
         i += 1;
     }
+    let root = default_root(root)?;
+    if recall {
+        let rules = recall_causal_rules(&root, &party)?;
+        if as_json {
+            println!(
+                "{}",
+                json!({
+                    "status": "ok",
+                    "mode": "recall",
+                    "party": party,
+                    "count": rules.len(),
+                    "rules": rules,
+                })
+            );
+        } else if rules.is_empty() {
+            println!("distill: 0 rules recalled for party `{party}`");
+        } else {
+            for rule in &rules {
+                println!(
+                    "{}: {} -> {}({}) [{}]",
+                    rule.key(),
+                    rule.code,
+                    rule.action_kind,
+                    rule.action_template,
+                    rule.postcondition
+                );
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let code = code.ok_or_else(|| "distill: --code is required".to_string())?;
     let target = target.unwrap_or_default();
     let action = action.ok_or_else(|| "distill: --action is required".to_string())?;
     let arg = arg.unwrap_or_else(|| target.clone());
-    let root = default_root(root)?;
     let failure = FailureSignature::new(&code, &target, "");
     let rule = compile_causal_rule(&failure, &action, &arg, &outcome);
     let model_dir = rheo_host::privacy::model_dir_for(Some(&root));

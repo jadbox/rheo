@@ -52,15 +52,37 @@ struct SessionCache {
     pending_failures: BTreeMap<String, rheo_host::holon_router::FailureSignature>,
 }
 
+fn operation_recovery_hint(operation: &crate::operations::Operation) -> (String, String) {
+    match operation {
+        crate::operations::Operation::Edit(args) => {
+            if let Some(first_snap) = args.snapshot_files.first() {
+                ("snapshot_files".to_string(), first_snap.clone())
+            } else if let Some(symbol) = &args.symbol {
+                ("symbol_scope".to_string(), symbol.clone())
+            } else if let Some(path) = &args.path {
+                ("edit".to_string(), path.clone())
+            } else {
+                ("edit".to_string(), String::new())
+            }
+        }
+        crate::operations::Operation::Ask(args) => {
+            ("reframe_query".to_string(), args.question.clone())
+        }
+        other => (other.canonical_name().to_string(), String::new()),
+    }
+}
+
 fn record_mcp_chain(
     sessions: &mut SessionCache,
     root: &Path,
     party: &str,
-    canonical: &str,
+    operation: &crate::operations::Operation,
     is_error: bool,
     content: &mut String,
     structured: &mut Value,
 ) {
+    let canonical = operation.canonical_name();
+    let recovery_hint = operation_recovery_hint(operation);
     let key = conversation_key(root, party);
     if is_error {
         if let Some(failure) =
@@ -88,10 +110,15 @@ fn record_mcp_chain(
             sessions.pending_failures.insert(key.clone(), failure);
         }
     } else if let Some(failure) = sessions.pending_failures.remove(&key) {
+        let (action_kind, action_arg) = if !recovery_hint.1.trim().is_empty() {
+            (recovery_hint.0.as_str(), recovery_hint.1.as_str())
+        } else {
+            (recovery_hint.0.as_str(), failure.target.as_str())
+        };
         let rule = rheo_host::holon_router::compile_causal_rule(
             &failure,
-            canonical,
-            &failure.target,
+            action_kind,
+            action_arg,
             "verified",
         );
         let model_dir = rheo_host::privacy::model_dir_for(Some(root));
@@ -2049,7 +2076,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             sessions,
             &root_path,
             chain_party,
-            canonical,
+            &operation,
             is_error,
             &mut content,
             &mut structured,
@@ -2192,7 +2219,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         sessions,
         &chain_root,
         chain_party,
-        canonical,
+        &operation,
         is_error,
         &mut content,
         &mut structured,

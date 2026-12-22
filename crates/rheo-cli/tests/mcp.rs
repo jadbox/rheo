@@ -939,6 +939,64 @@ fn mcp_run_task_distill_and_compare_end_to_end() {
 }
 
 #[test]
+fn mcp_run_task_batch_and_distill_recall_with_alias() {
+    let dir = git_crate("mcp-v16-batch");
+    std::fs::create_dir_all(dir.join("models")).expect("models");
+    std::fs::write(dir.join("note.txt"), "alpha beta\n").expect("note");
+    std::fs::write(
+        dir.join("tasks.md"),
+        "- `[ ]` **T1 — Replace.** Action: replace note.txt \"beta\" -> \"gamma\". Falsifier: `true`.\n\
+         - `[ ]` **T2 — Distill.** Action: distill code=E0425 target=dirty_x.rs action=snapshot_files arg=overlay(dirty_x.rs).\n",
+    )
+    .expect("tasks");
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{"name":"run_task","arguments":{"root":root,"all":true,"write":true,"party":"alice","json":true}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"remember_fix","arguments":{"root":root,"mode":"recall","party":"alice","json":true}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 2, "{responses:?}");
+    let batch = &responses[0]["result"]["structuredContent"];
+    assert_eq!(batch["passed"], 2, "{batch}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("note.txt")).unwrap(),
+        "alpha gamma\n"
+    );
+    let recall = &responses[1]["result"]["structuredContent"];
+    assert_eq!(recall["count"], 1, "{recall}");
+    assert_eq!(recall["rules"][0]["action_template"], "overlay(?file)", "{recall}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn mcp_records_and_recalls_one_shot_operator_chain_on_repeated_refusal() {
     let dir = git_crate("mcp-op-chain");
     std::fs::create_dir_all(dir.join("models")).expect("models");

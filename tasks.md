@@ -104,3 +104,24 @@
   safe task with a green falsifier, verify `[x]` flips only on pass and stays
   `[ ]`/`[~]` on fail, and verify `distill` + turn-2 recall works across MCP
   and CLI with zero sentinel leakage.
+
+- `[x]` **V16.7 — Natural 1-shot distillation & recall across MCP, `rheo-serve`, and CLI (point B).**
+  Capture real recovery hints (`snapshot_files`, `symbol_scope`, `reframe_query`)
+  automatically on `refused -> verified` MCP recoveries instead of bare tool
+  names; expose `mode:"recall"` (`rheo distill --recall`, `recall rules` on
+  `rheo-serve`) and inviting aliases (`remember_fix`, `learn_rule`); parse both
+  `distill: k=v` and natural `remember fix: <code> on <target> -> <action>(<arg>)`
+  via shared `holon_router::parse_distill_prompt`; attach `self_heal` on
+  `rheo-serve` refusals. Falsifier: `v16_benchmark_task_batch_executes_actions_and_stops_with_self_heal`,
+  `serve_routes_distill_and_inline_task_preview`, and
+  `mcp_run_task_batch_and_distill_recall_with_alias` pass with 0 warnings.
+
+- `[x]` **V16.8 — Deterministic `Action:` execution & fail-fast batch runner for LLM-written `tasks.md` (point C).**
+  Add `TaskAction` (`compare`, `check`, `replace`, `distill`),
+  `extract_task_action`, and `run_task_batch` in `holon_router.rs` returning a
+  compact 1-line-per-task `digest` with `stopped_at` and `self_heal` proposal on
+  first failure. Wire `--all`/`--party` on CLI `rheo task`, `all`/`party` on MCP
+  `run_task` (aliases `run_tasks`, `execute_tasks`), and multi-task batch preview
+  on `rheo-serve`. Falsifier: `v16_benchmark_task_batch_executes_actions_and_stops_with_self_heal`
+  executes B1–B3 (`replace`, `compare`, `distill`), stops at ambiguous B4 with
+  `self_heal: symbol_scope(dup.txt)`, leaves B5 `[ ]`, and emits a single-line digest.

@@ -1037,9 +1037,318 @@ pub fn update_task_marker(path: &Path, id: &str, marker: char) -> Result<bool, S
 pub struct TaskRunReport {
     pub id: String,
     pub status: String,
+    pub action: Option<String>,
     pub command: Option<String>,
     pub witness: String,
+    pub self_heal: Option<SelfHealProposal>,
     pub updated_file: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskAction {
+    Compare { left: String, right: String },
+    Check { path: String },
+    Replace { path: String, old: String, new: String },
+    Distill {
+        code: String,
+        target: String,
+        action: String,
+        arg: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskBatchReport {
+    pub passed: usize,
+    pub failed: usize,
+    pub previewed: usize,
+    pub stopped_at: Option<String>,
+    pub digest: String,
+    pub reports: Vec<TaskRunReport>,
+}
+
+fn parse_quoted_arrow(spec: &str) -> Option<(String, String, String)> {
+    let (path, rest) = spec.split_once('"')?;
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let (old, after_old) = rest.split_once('"')?;
+    let (_, after_arrow) = after_old.split_once("->")?;
+    let (_, after_new_quote) = after_arrow.split_once('"')?;
+    let (new, _) = after_new_quote.split_once('"')?;
+    Some((path.to_string(), old.to_string(), new.to_string()))
+}
+
+fn parse_kv_pairs(text: &str) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for segment in text.split([',', ';']) {
+        let segment = segment.trim();
+        let eq_count = segment.matches('=').count();
+        if eq_count == 1 {
+            if let Some((k, v)) = segment.split_once('=') {
+                pairs.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+            }
+        } else if eq_count > 1 {
+            for word in segment.split_whitespace() {
+                if let Some((k, v)) = word.split_once('=') {
+                    pairs.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+                }
+            }
+        }
+    }
+    pairs
+}
+
+/// Extract an optional deterministic `Action:` directive from a task outline.
+/// Stops before `Falsifier:` / `Falsifiers:` so action args stay bounded.
+pub fn extract_task_action(task: &TaskItem) -> Option<TaskAction> {
+    let (_, tail) = task
+        .body
+        .split_once("Action:")
+        .or_else(|| task.body.split_once("Actions:"))?;
+    let raw = tail
+        .split("Falsifier:")
+        .next()
+        .unwrap_or(tail)
+        .split("Falsifiers:")
+        .next()
+        .unwrap_or(tail)
+        .trim()
+        .trim_end_matches('.');
+    let lower = raw.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("compare ").map(|_| raw[8..].trim()) {
+        let mut parts = rest.split_whitespace();
+        let left = parts.next()?.trim_matches('`');
+        let right = parts.next()?.trim_matches('`');
+        return Some(TaskAction::Compare {
+            left: left.to_string(),
+            right: right.to_string(),
+        });
+    }
+    if let Some(rest) = lower.strip_prefix("check ").map(|_| raw[6..].trim()) {
+        let path = rest.split_whitespace().next()?.trim_matches('`');
+        return Some(TaskAction::Check {
+            path: path.to_string(),
+        });
+    }
+    if let Some(rest) = lower.strip_prefix("replace ").map(|_| raw[8..].trim()) {
+        let (path, old, new) = parse_quoted_arrow(rest)?;
+        return Some(TaskAction::Replace { path, old, new });
+    }
+    if let Some(rest) = lower.strip_prefix("distill ").map(|_| raw[8..].trim()) {
+        let mut code = None;
+        let mut target = String::new();
+        let mut action = None;
+        let mut arg = None;
+        for (k, v) in parse_kv_pairs(rest) {
+            match k.as_str() {
+                "code" => code = Some(v),
+                "target" => target = v,
+                "action" => action = Some(v),
+                "arg" => arg = Some(v),
+                _ => {}
+            }
+        }
+        let code = code?;
+        let action = action?;
+        let arg = arg.unwrap_or_else(|| target.clone());
+        return Some(TaskAction::Distill {
+            code,
+            target,
+            action,
+            arg,
+        });
+    }
+    None
+}
+
+/// Parse either `distill: code=..., target=..., action=..., arg=...` or
+/// `remember fix: <code> on <target> -> <action>(<arg>)` into one shared form.
+pub fn parse_distill_prompt(text: &str) -> Option<(FailureSignature, String, String, String, String)> {
+    let trimmed = text.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("distill:").map(|_| &trimmed[8..]) {
+        let mut code = None;
+        let mut target = String::new();
+        let mut action = None;
+        let mut arg = None;
+        let mut outcome = "verified".to_string();
+        let mut party = "serve".to_string();
+        for (k, v) in parse_kv_pairs(rest) {
+            match k.as_str() {
+                "code" => code = Some(v),
+                "target" => target = v,
+                "action" => action = Some(v),
+                "arg" => arg = Some(v),
+                "outcome" => outcome = v,
+                "party" => party = v,
+                _ => {}
+            }
+        }
+        let (code, action) = (code?, action?);
+        let arg = arg.unwrap_or_else(|| target.clone());
+        return Some((FailureSignature::new(&code, &target, ""), action, arg, outcome, party));
+    }
+    let rest = lower
+        .strip_prefix("remember fix:")
+        .or_else(|| lower.strip_prefix("learn rule:"))
+        .map(|_| {
+            let idx = trimmed.find(':').unwrap_or(0) + 1;
+            trimmed[idx..].trim()
+        })?;
+    let (lhs, rhs) = rest.split_once("->")?;
+    let lhs = lhs.trim();
+    let (code, target) = lhs
+        .split_once(" on ")
+        .map(|(c, t)| (c.trim(), t.trim()))
+        .unwrap_or((lhs, ""));
+    let rhs = rhs.trim();
+    let (action, arg) = if let Some((kind, inner)) = rhs.split_once('(') {
+        let arg = inner.strip_suffix(')').unwrap_or(inner).trim();
+        (kind.trim(), if arg.is_empty() { target } else { arg })
+    } else {
+        (rhs, target)
+    };
+    if code.is_empty() || action.is_empty() {
+        return None;
+    }
+    Some((
+        FailureSignature::new(code, target, ""),
+        action.to_string(),
+        arg.to_string(),
+        "verified".to_string(),
+        "serve".to_string(),
+    ))
+}
+
+fn execute_task_action(
+    root: &Path,
+    action: &TaskAction,
+    write: bool,
+    party: &str,
+) -> Result<(bool, String, String, Option<FailureSignature>), String> {
+    match action {
+        TaskAction::Compare { left, right } => {
+            let label = format!("compare {left} {right}");
+            let lp = root.join(left);
+            let rp = root.join(right);
+            let lt = std::fs::read_to_string(&lp)
+                .map_err(|error| format!("{}: {error}", lp.display()))?;
+            let rt = std::fs::read_to_string(&rp)
+                .map_err(|error| format!("{}: {error}", rp.display()))?;
+            let report = compare_sources(left, &lt, right, &rt);
+            if report.destructive.is_empty() {
+                Ok((
+                    true,
+                    label,
+                    format!(
+                        "constructive={} destructive=0 left_only={} right_only={}",
+                        report.constructive.len(),
+                        report.left_only.len(),
+                        report.right_only.len()
+                    ),
+                    None,
+                ))
+            } else {
+                let first = &report.destructive[0];
+                let detail = format!(
+                    "destructive={}: {} ({}:{}) vs {} ({}:{})",
+                    report.destructive.len(),
+                    first.left.text,
+                    first.left.source,
+                    first.left.span,
+                    first.right.text,
+                    first.right.source,
+                    first.right.span
+                );
+                Ok((
+                    false,
+                    label,
+                    detail.clone(),
+                    Some(FailureSignature::new("contradiction", left, &detail)),
+                ))
+            }
+        }
+        TaskAction::Check { path } => {
+            let label = format!("check {path}");
+            let full = root.join(path);
+            if full.exists() {
+                Ok((true, label, format!("exists: {path}"), None))
+            } else {
+                let detail = format!("missing file `{path}`");
+                Ok((
+                    false,
+                    label,
+                    detail.clone(),
+                    Some(FailureSignature::new("missing_snapshot_files", path, &detail)),
+                ))
+            }
+        }
+        TaskAction::Replace { path, old, new } => {
+            let label = format!("replace {path}");
+            if !write {
+                return Ok((
+                    true,
+                    label,
+                    format!("preview replace in {path}: `{old}` -> `{new}`"),
+                    None,
+                ));
+            }
+            let full = root.join(path);
+            let text = std::fs::read_to_string(&full)
+                .map_err(|error| format!("{}: {error}", full.display()))?;
+            let count = text.matches(old.as_str()).count();
+            if count == 0 {
+                let detail = format!("old text not found in `{path}`");
+                return Ok((
+                    false,
+                    label,
+                    detail.clone(),
+                    Some(FailureSignature::new("missing_match", path, &detail)),
+                ));
+            }
+            if count > 1 {
+                let detail = format!("ambiguous match ({count} hits) in `{path}`");
+                return Ok((
+                    false,
+                    label,
+                    detail.clone(),
+                    Some(FailureSignature::new("ambiguous_match", path, &detail)),
+                ));
+            }
+            let updated = text.replacen(old.as_str(), new.as_str(), 1);
+            std::fs::write(&full, updated)
+                .map_err(|error| format!("{}: {error}", full.display()))?;
+            Ok((true, label, format!("replaced 1 occurrence in {path}"), None))
+        }
+        TaskAction::Distill {
+            code,
+            target,
+            action,
+            arg,
+        } => {
+            let label = format!("distill {code} -> {action}");
+            let failure = FailureSignature::new(code, target, "");
+            let rule = compile_causal_rule(&failure, action, arg, "verified");
+            if !write {
+                return Ok((
+                    true,
+                    label,
+                    format!("preview rule {}({})", rule.action_kind, rule.action_template),
+                    None,
+                ));
+            }
+            let model_dir = privacy::model_dir_for(Some(root));
+            let _ = record_causal_rule(root, model_dir.as_deref(), party, &rule)?;
+            Ok((
+                true,
+                label,
+                format!("distilled {} -> {}({})", rule.code, rule.action_kind, rule.action_template),
+                None,
+            ))
+        }
+    }
 }
 
 /// Extract a backticked verification command from a task's `Falsifier:` clause.
@@ -1056,71 +1365,198 @@ pub fn extract_falsifier_command(task: &TaskItem) -> Option<String> {
         .then(|| cmd.to_string())
 }
 
-/// Preview or execute one parsed task's falsifier command under `root`.
-/// When `write` is true and `tasks_path` is provided, updates `[x]` on pass
-/// and `[~]` on failure (never silently marks an unverified task done).
+/// Preview or execute one parsed task (optional deterministic `Action:` plus
+/// `Falsifier:` command) under `root`. When `write` is true and `tasks_path` is
+/// provided, updates `[x]` on pass and `[~]` on failure (with a `self_heal`
+/// proposal on structured failures).
 pub fn run_task_item(
     root: &Path,
     tasks_path: Option<&Path>,
     task: &TaskItem,
     write: bool,
 ) -> Result<TaskRunReport, String> {
+    run_task_item_for_party(root, tasks_path, task, write, "default")
+}
+
+pub fn run_task_item_for_party(
+    root: &Path,
+    tasks_path: Option<&Path>,
+    task: &TaskItem,
+    write: bool,
+    party: &str,
+) -> Result<TaskRunReport, String> {
+    let action = extract_task_action(task);
     let command = extract_falsifier_command(task);
-    let Some(cmd) = command.clone() else {
+    if action.is_none() && command.is_none() {
         return Ok(TaskRunReport {
             id: task.id.clone(),
             status: "preview".to_string(),
+            action: None,
             command: None,
-            witness: "no executable falsifier command declared".to_string(),
-            updated_file: false,
-        });
-    };
-    if !write {
-        return Ok(TaskRunReport {
-            id: task.id.clone(),
-            status: "preview".to_string(),
-            command: Some(cmd),
-            witness: "preview only; pass write:true to run falsifier and update checkbox"
-                .to_string(),
+            witness: "no executable action or falsifier command declared".to_string(),
+            self_heal: None,
             updated_file: false,
         });
     }
-    let output = std::process::Command::new("bash")
-        .arg("-o")
-        .arg("pipefail")
-        .arg("-c")
-        .arg(&cmd)
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("run_task `{}`: {error}", task.id))?;
-    let passed = output.status.success();
+    if !write {
+        let mut action_label = None;
+        let mut witness = "preview only; pass write:true to execute and update checkbox".to_string();
+        if let Some(ref act) = action {
+            let (_, label, preview, _) = execute_task_action(root, act, false, party)?;
+            action_label = Some(label);
+            witness = preview;
+        }
+        return Ok(TaskRunReport {
+            id: task.id.clone(),
+            status: "preview".to_string(),
+            action: action_label,
+            command,
+            witness,
+            self_heal: None,
+            updated_file: false,
+        });
+    }
+    let mut action_label = None;
+    let mut action_witness = String::new();
+    if let Some(ref act) = action {
+        let (ok, label, detail, failure) = execute_task_action(root, act, true, party)?;
+        action_label = Some(label);
+        action_witness = detail;
+        if !ok {
+            let updated_file = match tasks_path {
+                Some(path) => update_task_marker(path, &task.id, '~')?,
+                None => false,
+            };
+            let recalled = recall_causal_rules(root, party).unwrap_or_default();
+            let self_heal = failure.as_ref().and_then(|sig| plan_self_heal(sig, &recalled));
+            return Ok(TaskRunReport {
+                id: task.id.clone(),
+                status: "failed".to_string(),
+                action: action_label,
+                command,
+                witness: action_witness,
+                self_heal,
+                updated_file,
+            });
+        }
+    }
+    let (passed, witness) = if let Some(ref cmd) = command {
+        let output = std::process::Command::new("bash")
+            .arg("-o")
+            .arg("pipefail")
+            .arg("-c")
+            .arg(cmd)
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("run_task `{}`: {error}", task.id))?;
+        let passed = output.status.success();
+        let tail: String = String::from_utf8_lossy(if passed {
+            &output.stdout
+        } else {
+            &output.stderr
+        })
+        .lines()
+        .rev()
+        .take(3)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join(" | ");
+        let tail = if tail.is_empty() {
+            format!("exit {}", output.status.code().unwrap_or(-1))
+        } else {
+            tail
+        };
+        let combined = if action_witness.is_empty() {
+            tail
+        } else {
+            format!("{action_witness} | {tail}")
+        };
+        (passed, combined)
+    } else {
+        (true, action_witness)
+    };
     let updated_file = match tasks_path {
         Some(path) => update_task_marker(path, &task.id, if passed { 'x' } else { '~' })?,
         None => false,
     };
-    let tail: String = String::from_utf8_lossy(if passed {
-        &output.stdout
+    let self_heal = if passed {
+        None
     } else {
-        &output.stderr
-    })
-    .lines()
-    .rev()
-    .take(3)
-    .collect::<Vec<_>>()
-    .into_iter()
-    .rev()
-    .collect::<Vec<_>>()
-    .join(" | ");
+        let recalled = recall_causal_rules(root, party).unwrap_or_default();
+        extract_failure_signature("run_task", &witness)
+            .and_then(|sig| plan_self_heal(&sig, &recalled))
+    };
     Ok(TaskRunReport {
         id: task.id.clone(),
         status: if passed { "passed" } else { "failed" }.to_string(),
-        command: Some(cmd),
-        witness: if tail.is_empty() {
-            format!("exit {}", output.status.code().unwrap_or(-1))
-        } else {
-            tail
-        },
+        action: action_label,
+        command,
+        witness,
+        self_heal,
         updated_file,
+    })
+}
+
+/// Execute open tasks in sequence, stopping at the first failure to save LLM
+/// round-trips and returning a compact 1-line-per-task digest.
+pub fn run_task_batch(
+    root: &Path,
+    tasks_path: Option<&Path>,
+    items: &[TaskItem],
+    write: bool,
+    party: &str,
+) -> Result<TaskBatchReport, String> {
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    let mut previewed = 0usize;
+    let mut stopped_at = None;
+    let mut reports = Vec::new();
+    let mut parts = Vec::new();
+    for item in items.iter().filter(|item| item.status != "done") {
+        let report = run_task_item_for_party(root, tasks_path, item, write, party)?;
+        match report.status.as_str() {
+            "passed" => {
+                passed += 1;
+                parts.push(format!("{}: ok", report.id));
+            }
+            "failed" => {
+                failed += 1;
+                stopped_at = Some(report.id.clone());
+                let heal = report
+                    .self_heal
+                    .as_ref()
+                    .map(|p| format!(" -> self_heal: {}({})", p.action_kind, p.argument))
+                    .unwrap_or_default();
+                parts.push(format!("{}: failed ({}){heal}", report.id, report.witness));
+                reports.push(report);
+                break;
+            }
+            _ => {
+                previewed += 1;
+                parts.push(format!("{}: preview", report.id));
+            }
+        }
+        reports.push(report);
+    }
+    let header = if let Some(ref id) = stopped_at {
+        format!("batch: {passed} passed, {failed} failed, {previewed} preview (stopped at {id})")
+    } else {
+        format!("batch: {passed} passed, {failed} failed, {previewed} preview")
+    };
+    let digest = if parts.is_empty() {
+        header
+    } else {
+        format!("{header} | {}", parts.join(" | "))
+    };
+    Ok(TaskBatchReport {
+        passed,
+        failed,
+        previewed,
+        stopped_at,
+        digest,
+        reports,
     })
 }
 
@@ -1556,6 +1992,67 @@ mod tests {
         let updated = std::fs::read_to_string(&tasks_file).unwrap();
         assert!(updated.contains("- `[x]` **T1"), "{updated}");
         assert!(updated.contains("- `[~]` **T2"), "{updated}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v16_benchmark_task_batch_executes_actions_and_stops_with_self_heal() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v16-batch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello world\n").unwrap();
+        std::fs::write(dir.join("left.md"), "The cache is bounded.\n").unwrap();
+        std::fs::write(dir.join("right.md"), "The cache is bounded.\n").unwrap();
+        std::fs::write(dir.join("dup.txt"), "dup dup\n").unwrap();
+        let tasks_file = dir.join("tasks.md");
+        std::fs::write(
+            &tasks_file,
+            "\
+- `[ ]` **B1 — Replace.** Action: replace a.txt \"world\" -> \"rheo\". Falsifier: `true`.
+- `[ ]` **B2 — Compare.** Action: compare left.md right.md.
+- `[ ]` **B3 — Distill.** Action: distill code=E0425 target=dirty_a.rs action=snapshot_files arg=overlay(dirty_a.rs).
+- `[ ]` **B4 — Ambiguous.** Action: replace dup.txt \"dup\" -> \"one\".
+- `[ ]` **B5 — Skipped.** Action: check a.txt.
+",
+        )
+        .unwrap();
+        let items = parse_tasks_md(&std::fs::read_to_string(&tasks_file).unwrap());
+        let batch = run_task_batch(&dir, Some(&tasks_file), &items, true, "alice").unwrap();
+        assert_eq!(batch.passed, 3, "{}", batch.digest);
+        assert_eq!(batch.failed, 1, "{}", batch.digest);
+        assert_eq!(batch.stopped_at.as_deref(), Some("B4"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+            "hello rheo\n"
+        );
+        let rules = recall_causal_rules(&dir, "alice").unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].action_template, "overlay(?file)");
+        assert!(
+            batch.digest.contains("self_heal: symbol_scope(dup.txt)"),
+            "{}",
+            batch.digest
+        );
+        let updated = std::fs::read_to_string(&tasks_file).unwrap();
+        assert!(updated.contains("- `[x]` **B1"), "{updated}");
+        assert!(updated.contains("- `[x]` **B2"), "{updated}");
+        assert!(updated.contains("- `[x]` **B3"), "{updated}");
+        assert!(updated.contains("- `[~]` **B4"), "{updated}");
+        assert!(updated.contains("- `[ ]` **B5"), "{updated}");
+
+        let (sig, action, arg, _, _) =
+            parse_distill_prompt("remember fix: E0425 on dirty_z.rs -> snapshot_files(overlay(dirty_z.rs))")
+                .expect("natural distill prompt");
+        assert_eq!(sig.code, "e0425");
+        assert_eq!(sig.target, "dirty_z.rs");
+        assert_eq!(action, "snapshot_files");
+        assert_eq!(arg, "overlay(dirty_z.rs)");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

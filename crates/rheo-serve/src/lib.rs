@@ -2117,6 +2117,7 @@ impl Server {
                 object.insert("model_snapshot".to_string(), json!(digest));
             }
             rheo_host::guidance::attach(&mut value, Some(&user));
+            attach_serve_self_heal(self.host.root(), &session, &mut value);
             if let Some(content) = value
                 .pointer("/choices/0/message/content")
                 .and_then(Value::as_str)
@@ -2125,6 +2126,7 @@ impl Server {
                 && nested.is_object()
             {
                 rheo_host::guidance::attach(&mut nested, Some(&user));
+                attach_serve_self_heal(self.host.root(), &session, &mut nested);
                 if let Some(slot) = value.pointer_mut("/choices/0/message/content") {
                     *slot = json!(serde_json::to_string(&nested).unwrap_or(content));
                 }
@@ -4310,37 +4312,46 @@ impl Server {
     fn holon_task_or_distill_answer(&self, user: &str, json: bool) -> Option<Intent> {
         let trimmed = user.trim();
         let lower = trimmed.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("distill:").map(|_| &trimmed[8..]) {
-            let mut code = None;
-            let mut target = String::new();
-            let mut action = None;
-            let mut arg = None;
-            let mut outcome = "verified".to_string();
-            let mut party = "serve".to_string();
-            for part in rest.split([',', ';']) {
-                let Some((k, v)) = part.split_once('=') else {
-                    continue;
-                };
-                let key = k.trim().to_ascii_lowercase();
-                let val = v.trim();
-                match key.as_str() {
-                    "code" => code = Some(val.to_string()),
-                    "target" => target = val.to_string(),
-                    "action" => action = Some(val.to_string()),
-                    "arg" => arg = Some(val.to_string()),
-                    "outcome" => outcome = val.to_string(),
-                    "party" => party = val.to_string(),
-                    _ => {}
-                }
-            }
-            let (Some(code), Some(action)) = (code, action) else {
-                return Some(Intent::Refuse(
-                    "distill: expected `distill: code=<code>, target=<target>, action=<kind>, arg=<arg>`"
-                        .to_string(),
-                ));
+        if matches!(
+            lower.trim_end_matches(['?', '.', '!']),
+            "recall rules" | "list rules" | "what rules have you learned"
+        ) {
+            let rules =
+                rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
+                    .unwrap_or_default();
+            let text = if rules.is_empty() {
+                "recalled: 0 rules for party `serve`".to_string()
+            } else {
+                rules
+                    .iter()
+                    .map(|rule| {
+                        format!(
+                            "{}: {} -> {}({}) [{}]",
+                            rule.key(),
+                            rule.code,
+                            rule.action_kind,
+                            rule.action_template,
+                            rule.postcondition
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
             };
-            let arg = arg.unwrap_or_else(|| target.clone());
-            let failure = rheo_host::holon_router::FailureSignature::new(&code, &target, "");
+            return Some(if json {
+                Intent::Direct(json!({
+                    "status": "ok",
+                    "kind": "recall_rules",
+                    "count": rules.len(),
+                    "rules": rules,
+                    "answer": text,
+                }))
+            } else {
+                Intent::Observed(text)
+            });
+        }
+        if let Some((failure, action, arg, outcome, party)) =
+            rheo_host::holon_router::parse_distill_prompt(trimmed)
+        {
             let rule =
                 rheo_host::holon_router::compile_causal_rule(&failure, &action, &arg, &outcome);
             let model_dir = rheo_host::privacy::model_dir_for(Some(self.host.root()));
@@ -4382,33 +4393,66 @@ impl Server {
             });
         }
         if (trimmed.contains("- [ ] **") || trimmed.contains("- `[ ]` **"))
-            && trimmed.contains("Falsifier:")
+            && (trimmed.contains("Falsifier:") || trimmed.contains("Action:"))
         {
             let items = rheo_host::holon_router::parse_tasks_md(trimmed);
-            let first = items.first()?;
-            let report =
-                rheo_host::holon_router::run_task_item(self.host.root(), None, first, false)
-                    .ok()?;
-            let text = format!(
-                "task {} ({}): {}\nfalsifier: {}\nwitness: {}",
-                report.id,
-                report.status,
-                first.title,
-                report.command.as_deref().unwrap_or("none"),
-                report.witness
-            );
+            if items.is_empty() {
+                return None;
+            }
+            if items.len() == 1 {
+                let first = &items[0];
+                let report = rheo_host::holon_router::run_task_item_for_party(
+                    self.host.root(),
+                    None,
+                    first,
+                    false,
+                    "serve",
+                )
+                .ok()?;
+                let text = format!(
+                    "task {} ({}): {}\nfalsifier: {}\nwitness: {}",
+                    report.id,
+                    report.status,
+                    first.title,
+                    report.command.as_deref().unwrap_or("none"),
+                    report.witness
+                );
+                return Some(if json {
+                    Intent::Direct(json!({
+                        "status": report.status,
+                        "kind": "task_preview",
+                        "id": report.id,
+                        "title": first.title,
+                        "action": report.action,
+                        "command": report.command,
+                        "witness": report.witness,
+                        "answer": text,
+                    }))
+                } else {
+                    Intent::Observed(text)
+                });
+            }
+            let batch = rheo_host::holon_router::run_task_batch(
+                self.host.root(),
+                None,
+                &items,
+                false,
+                "serve",
+            )
+            .ok()?;
             return Some(if json {
                 Intent::Direct(json!({
-                    "status": report.status,
-                    "kind": "task_preview",
-                    "id": report.id,
-                    "title": first.title,
-                    "command": report.command,
-                    "witness": report.witness,
-                    "answer": text,
+                    "status": "preview",
+                    "kind": "task_batch_preview",
+                    "passed": batch.passed,
+                    "failed": batch.failed,
+                    "previewed": batch.previewed,
+                    "digest": batch.digest,
+                    "reports": batch.reports,
+                    "answer": batch.digest,
                 }))
             } else {
-                Intent::Observed(text)
+                Intent::Observed(batch.digest)
             });
         }
         None
@@ -7059,6 +7103,39 @@ fn apply_soft_facts(
         out[index]["content"] = json!(apply_soft(content, &facts));
     }
     (out, facts, assertions, seed, fact_only)
+}
+
+fn attach_serve_self_heal(root: &Path, party: &str, value: &mut Value) {
+    let text = value
+        .get("reason")
+        .and_then(Value::as_str)
+        .or_else(|| value.get("answer").and_then(Value::as_str))
+        .or_else(|| {
+            value
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+        });
+    let Some(text) = text else {
+        return;
+    };
+    let is_refusal = value.get("status").and_then(Value::as_str) == Some("refused")
+        || text.starts_with("unknown:")
+        || text.starts_with("refused:");
+    if !is_refusal {
+        return;
+    }
+    let Some(failure) = rheo_host::holon_router::extract_failure_signature("serve", text) else {
+        return;
+    };
+    let recalled = rheo_host::holon_router::recall_causal_rules(root, party).unwrap_or_default();
+    let Some(proposal) = rheo_host::holon_router::plan_self_heal(&failure, &recalled) else {
+        return;
+    };
+    if let Some(object) = value.as_object_mut() {
+        object
+            .entry("self_heal".to_string())
+            .or_insert_with(|| serde_json::to_value(&proposal).unwrap_or(Value::Null));
+    }
 }
 
 fn last_user_content(messages: &[Value]) -> Option<String> {
@@ -12528,6 +12605,47 @@ mod tests {
         };
         assert_eq!(task_payload["status"], "preview", "{task_payload}");
         assert_eq!(task_payload["id"], "S1", "{task_payload}");
+
+        let natural = service
+            .holon_task_or_distill_answer(
+                "remember fix: missing_mechanism on kidney -> reframe_query(What is kidney?)",
+                true,
+            )
+            .expect("natural remember fix");
+        let Intent::Direct(nat_payload) = natural else {
+            panic!("expected direct remember_fix payload");
+        };
+        assert_eq!(nat_payload["action_template"], "What is ?subject?", "{nat_payload}");
+
+        let recalled = service
+            .holon_task_or_distill_answer("recall rules", true)
+            .expect("recall rules");
+        let Intent::Direct(rec_payload) = recalled else {
+            panic!("expected direct recall payload");
+        };
+        assert_eq!(rec_payload["count"], 1, "{rec_payload}");
+
+        let batch = service
+            .holon_task_or_distill_answer(
+                "- `[ ]` **B1 — Check.** Action: check missing.txt.\n- `[ ]` **B2 — Falsify.** Falsifier: `true`.",
+                true,
+            )
+            .expect("batch preview");
+        let Intent::Direct(batch_payload) = batch else {
+            panic!("expected direct batch payload");
+        };
+        assert_eq!(batch_payload["kind"], "task_batch_preview", "{batch_payload}");
+        assert_eq!(batch_payload["previewed"], 2, "{batch_payload}");
+
+        let mut refused = json!({
+            "status": "refused",
+            "reason": "missing_mechanism: retrieved passages mention `liver` without describing what it does"
+        });
+        attach_serve_self_heal(&dir, "serve_a", &mut refused);
+        assert_eq!(
+            refused["self_heal"]["action_kind"], "reframe_query",
+            "{refused}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
