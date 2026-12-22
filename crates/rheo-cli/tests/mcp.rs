@@ -824,6 +824,71 @@ fn doc_follow_up_scopes_hints_to_changed_sections() {
 }
 
 #[test]
+fn mcp_records_and_recalls_one_shot_operator_chain_on_repeated_refusal() {
+    let dir = git_crate("mcp-op-chain");
+    std::fs::create_dir_all(dir.join("models")).expect("models");
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{"name":"read","arguments":{"path":"src/missing.rs","root":root}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"read","arguments":{"path":"src/lib.rs","root":root}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{"name":"read","arguments":{"path":"src/missing.rs","root":root}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 3, "{responses:?}");
+    assert_eq!(responses[0]["result"]["isError"], true);
+    assert_eq!(responses[1]["result"]["isError"], false);
+    assert_eq!(responses[2]["result"]["isError"], true);
+    let third = &responses[2]["result"];
+    let recalled = third["structuredContent"]["recalled_chain"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected recalled_chain: {third}"));
+    assert_eq!(
+        recalled,
+        &vec![json!("read:refused"), json!("read:verified")],
+        "{recalled:?}"
+    );
+    let text = third["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        text.contains("recalled next: read:refused -> read:verified"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn mcp_attach_grounded_guidance_and_emit_a_blinded_episode() {
     let dir = git_crate("guidance-mcp");
     std::fs::create_dir_all(dir.join("models")).expect("models");

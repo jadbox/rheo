@@ -51,7 +51,7 @@
 
 ## Phase 2 — Live `OperatorChain` Capture/Recall & Background Promotion
 
-- `[ ]` **V15.3 — Wire 1-shot `OperatorChain` capture and recall in MCP.**
+- `[x]` **V15.3 — Wire 1-shot `OperatorChain` capture and recall in MCP.**
   Track the last 2–4 blinded tool acts per MCP session, call
   `record_operator_chain` on every verified recovery (`refused → verified`),
   and consult `recall_session_chains` on repeated refusals to emit the prior
@@ -59,7 +59,7 @@
   test executes a `refused → verified` pair and confirms the next refusal in
   that session recalls the exact chain while another session does not.
 
-- `[ ]` **V15.4 — Opportunistic background `promote_bounded` in `rheo-serve`.**
+- `[x]` **V15.4 — Opportunistic background `promote_bounded` in `rheo-serve`.**
   Run `privacy::promote_bounded(model_dir, 100)` off the request path when new
   episodes accumulate (bounded, idempotent, never blocks responses). Falsifier:
   integration test appends `k ≥ 2` corroborated blinded episodes and verifies

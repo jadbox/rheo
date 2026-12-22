@@ -225,7 +225,6 @@ const MECHANISM_VERBS: &[&str] = &[
     "stores",
     "transport",
     "transports",
-    "process",
     "processes",
     "transform",
     "transforms",
@@ -556,6 +555,13 @@ mod tests {
             .expect_err("incidental mentions must abstain");
         assert_eq!(gap.subject, "kidney");
         assert!(gap.reason.contains("missing_mechanism"), "{gap:?}");
+
+        let noun_process =
+            "yes: 1 witness(es)\n  - Stedman p684 — a progressive degenerative process in the kidneys. [Observed]";
+        assert!(
+            check_mechanism_fit("What does a kidney do?", noun_process).is_err(),
+            "noun `process` must not satisfy mechanism verb"
+        );
 
         let phys_reply = "yes: 1 witness(es)\n  - Physiology p42 — The kidney filters waste products from the blood and regulates fluid balance. [Observed]";
         check_mechanism_fit("What does a kidney do?", phys_reply)

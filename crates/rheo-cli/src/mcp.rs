@@ -48,6 +48,76 @@ pub(crate) fn command(args: &[String]) -> Result<ExitCode, String> {
 struct SessionCache {
     views: BTreeMap<PathBuf, WorkspaceView>,
     conversations: BTreeMap<String, ConversationState>,
+    recent_acts: BTreeMap<String, Vec<String>>,
+}
+
+fn record_mcp_chain(
+    sessions: &mut SessionCache,
+    root: &Path,
+    party: &str,
+    canonical: &str,
+    is_error: bool,
+    content: &mut String,
+    structured: &mut Value,
+) {
+    let key = conversation_key(root, party);
+    let history = sessions.recent_acts.entry(key).or_default();
+    let refused_tag = format!("{canonical}:refused");
+    if is_error {
+        if let Ok(chains) = rheo_host::holon_router::recall_session_chains(root, party)
+            && let Some(recalled) = chains
+                .iter()
+                .find(|chain| chain.steps.first().map(String::as_str) == Some(refused_tag.as_str()))
+        {
+            if let Some(object) = structured.as_object_mut() {
+                object.insert("recalled_chain".to_string(), json!(recalled.steps));
+            }
+            let rendered = recalled.steps.join(" -> ");
+            if !content.ends_with('\n') {
+                content.push('\n');
+            }
+            content.push_str(&format!("recalled next: {rendered}\n"));
+        }
+        history.push(refused_tag);
+    } else {
+        let verified_tag = format!("{canonical}:verified");
+        if history.last().is_some_and(|last| last.ends_with(":refused")) {
+            let mut steps = history.clone();
+            steps.push(verified_tag.clone());
+            let chain = rheo_host::holon_router::OperatorChain::new(steps, "verified");
+            if let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root)) {
+                let _ = rheo_host::holon_router::record_operator_chain(
+                    root, &model_dir, party, &chain,
+                );
+            } else if let Ok(store) = rheo_host::privacy::PrivateStore::open(root, party) {
+                let _ = store.record(rheo_host::privacy::PrivateEpisode {
+                    id: chain.key(),
+                    party: party.to_string(),
+                    session: party.to_string(),
+                    act: "operator_chain".to_string(),
+                    raw_facts: vec![chain.steps.join(" -> ")],
+                    claims: Vec::new(),
+                    prompts: Vec::new(),
+                    paths: Vec::new(),
+                    symbols: Vec::new(),
+                    quotes: Vec::new(),
+                    proofs: Vec::new(),
+                    outcome: chain.outcome.clone(),
+                    structure: json!({
+                        "kind": "operator_chain",
+                        "steps": chain.steps,
+                        "outcome": chain.outcome,
+                    }),
+                });
+            }
+            history.clear();
+        }
+        history.push(verified_tag);
+    }
+    if history.len() > 4 {
+        let drop_count = history.len() - 4;
+        history.drain(0..drop_count);
+    }
 }
 
 struct PendingConversation {
@@ -1918,7 +1988,20 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 }
             }
         }
-        let content = attach_uniform_report(content, &structured);
+        let mut content = attach_uniform_report(content, &structured);
+        let chain_party = pending_conversation
+            .as_ref()
+            .map(|pending| pending.session.as_str())
+            .unwrap_or("default");
+        record_mcp_chain(
+            sessions,
+            &root_path,
+            chain_party,
+            canonical,
+            is_error,
+            &mut content,
+            &mut structured,
+        );
         log_usage(canonical, started.elapsed().as_millis(), is_error, root);
         return Ok(json!({
             "content": [{"type": "text", "text": content}],
@@ -2038,7 +2121,21 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_receipt_fields(structured, &stdout_text);
     let mut structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
     rheo_host::guidance::attach(&mut structured, None);
-    let content = attach_uniform_report(content, &structured);
+    let mut content = attach_uniform_report(content, &structured);
+    let chain_root = root.map(PathBuf::from).unwrap_or_else(|| operation_root(&operation));
+    let chain_party = pending_conversation
+        .as_ref()
+        .map(|pending| pending.session.as_str())
+        .unwrap_or("default");
+    record_mcp_chain(
+        sessions,
+        &chain_root,
+        chain_party,
+        canonical,
+        is_error,
+        &mut content,
+        &mut structured,
+    );
     log_usage(canonical, started.elapsed().as_millis(), is_error, root);
     Ok(json!({
         "content": [{"type": "text", "text": content}],

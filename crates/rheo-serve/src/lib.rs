@@ -2091,6 +2091,14 @@ impl Server {
                 chat_t0.elapsed().as_millis(),
             );
             let _ = rheo_host::privacy::emit_episode(Some(self.host.root()), &episode);
+            let count = self.counter.fetch_add(1, Ordering::Relaxed) + 1;
+            if count.is_multiple_of(16)
+                && let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(self.host.root()))
+            {
+                std::thread::spawn(move || {
+                    let _ = rheo_host::privacy::promote_bounded(&model_dir, 100);
+                });
+            }
         }
         let model_snapshot = cached_model_snapshot(self.host.root());
         let completion = if json_answer {
