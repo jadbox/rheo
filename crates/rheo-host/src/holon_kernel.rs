@@ -487,10 +487,78 @@ pub fn synthesize_preview_patch(
     None
 }
 
+/// Return true when a prompt asks to generate prose documentation from an
+/// existing code file (`write a short doc for src/lib.rs documenting ...`).
+pub fn looks_like_doc_generation_task(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    let asks_doc = (lower.starts_with("write ")
+        || lower.starts_with("generate ")
+        || lower.starts_with("draft "))
+        && (lower.contains(" doc")
+            || lower.contains("documentation")
+            || lower.contains("readme")
+            || lower.contains("documenting "));
+    let targets_code = lower.contains(".rs")
+        || lower.contains(".ts")
+        || lower.contains(".js")
+        || lower.contains(".py")
+        || lower.contains(".go");
+    asks_doc && targets_code && !lower.contains("overwrite")
+}
+
+/// Build a read-only grounded doc projection from real functions in `file`
+/// (no invented prose, exact observed signatures + line spans).
+pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, String)> {
+    let full = root.join(file);
+    let source = std::fs::read_to_string(&full).ok()?;
+    let mut lines = vec![
+        format!("# `{file}`"),
+        String::new(),
+        "Grounded API index (Observed signatures).".to_string(),
+        String::new(),
+    ];
+    let mut count = 0usize;
+    for (idx, line) in source.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") || !trimmed.contains("fn ") {
+            continue;
+        }
+        let line_no = idx + 1;
+        let sig = trimmed.trim_end_matches('{').trim();
+        lines.push(format!("- line {line_no}: `{sig}`"));
+        count += 1;
+    }
+    let doc = format!(
+        "{}\n\nSource: `{file}` ({count} observed function(s); {lines_len} lines).\n",
+        lines.join("\n"),
+        lines_len = source.lines().count()
+    );
+    Some((doc, file.to_string()))
+}
+
 /// One pure turn kernel shared across CLI (`ask`), MCP (`ask`/`agent_task`),
 /// and HTTP (`rheo-serve`). Returns `None` when the prompt belongs to another
 /// surface (normal prose QA, review, discourse, etc.).
 pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
+    if input.source.is_none() && looks_like_doc_generation_task(input.prompt) {
+        let (file, _) = holon_router::extract_task_file_and_symbol(input.prompt);
+        if let Some(file) = file
+            && let Some((doc, source)) = build_grounded_code_doc(input.root, &file)
+        {
+            return Some(TurnOutcome {
+                kind: "doc_generation".to_string(),
+                status: "ok".to_string(),
+                text: doc.clone(),
+                payload: json!({
+                    "status": "ok",
+                    "kind": "doc_generation",
+                    "source": source,
+                    "doc": doc,
+                }),
+                exit_code: 0,
+            });
+        }
+    }
     if let Some(intent) = holon_router::classify_task_intent(input.prompt, input.source) {
         return match intent {
             TaskIntent::RecallRules => {
