@@ -169,38 +169,6 @@ pub(crate) struct GateArgs {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct RunTaskArgs {
-    pub path: Option<String>,
-    pub id: Option<String>,
-    pub party: Option<String>,
-    pub all: bool,
-    pub write: bool,
-    pub json: bool,
-    pub root: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct DistillArgs {
-    pub mode: Option<String>,
-    pub code: Option<String>,
-    pub target: Option<String>,
-    pub action: Option<String>,
-    pub arg: Option<String>,
-    pub outcome: Option<String>,
-    pub party: Option<String>,
-    pub json: bool,
-    pub root: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct CompareArgs {
-    pub left: String,
-    pub right: String,
-    pub json: bool,
-    pub root: Option<String>,
-}
-
-#[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Ask(AskArgs),
     Read(ReadArgs),
@@ -216,9 +184,6 @@ pub(crate) enum Operation {
     Undo(UndoArgs),
     Verify(VerifyArgs),
     Gate(GateArgs),
-    RunTask(RunTaskArgs),
-    Distill(DistillArgs),
-    Compare(CompareArgs),
     Help { full: bool },
     Demo { dir: String },
 }
@@ -240,9 +205,6 @@ impl Operation {
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
-            Self::RunTask(_) => "run_task",
-            Self::Distill(_) => "distill",
-            Self::Compare(_) => "compare",
             Self::Help { .. } => "help",
             Self::Demo { .. } => "demo",
         }
@@ -263,9 +225,6 @@ impl Operation {
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
             Self::Gate(args) => args.root.as_deref(),
-            Self::RunTask(args) => args.root.as_deref(),
-            Self::Distill(args) => args.root.as_deref(),
-            Self::Compare(args) => args.root.as_deref(),
             Self::Help { .. } => None,
             Self::Demo { .. } => None,
         }
@@ -644,72 +603,6 @@ impl Operation {
                 out.push(args.plan.clone());
                 out
             }
-            Self::RunTask(args) => {
-                let mut out = vec!["task".to_string()];
-                if let Some(path) = &args.path {
-                    out.push(path.clone());
-                }
-                if let Some(id) = &args.id {
-                    out.push("--id".to_string());
-                    out.push(id.clone());
-                }
-                if let Some(party) = &args.party {
-                    out.push("--party".to_string());
-                    out.push(party.clone());
-                }
-                if args.all {
-                    out.push("--all".to_string());
-                }
-                if args.write {
-                    out.push("--write".to_string());
-                }
-                if args.json {
-                    out.push("--json".to_string());
-                }
-                out
-            }
-            Self::Distill(args) => {
-                let mut out = vec!["distill".to_string()];
-                if args.mode.as_deref() == Some("recall") {
-                    out.push("--recall".to_string());
-                } else {
-                    if let Some(code) = &args.code {
-                        out.push("--code".to_string());
-                        out.push(code.clone());
-                    }
-                    if let Some(action) = &args.action {
-                        out.push("--action".to_string());
-                        out.push(action.clone());
-                    }
-                }
-                if let Some(target) = &args.target {
-                    out.push("--target".to_string());
-                    out.push(target.clone());
-                }
-                if let Some(arg) = &args.arg {
-                    out.push("--arg".to_string());
-                    out.push(arg.clone());
-                }
-                if let Some(outcome) = &args.outcome {
-                    out.push("--outcome".to_string());
-                    out.push(outcome.clone());
-                }
-                if let Some(party) = &args.party {
-                    out.push("--party".to_string());
-                    out.push(party.clone());
-                }
-                if args.json {
-                    out.push("--json".to_string());
-                }
-                out
-            }
-            Self::Compare(args) => {
-                let mut out = vec!["compare".to_string(), args.left.clone(), args.right.clone()];
-                if args.json {
-                    out.push("--json".to_string());
-                }
-                out
-            }
             Self::Help { .. } => vec!["help".to_string()],
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
@@ -734,9 +627,6 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "receipt" => Some("receipt"),
         "heal" => Some("heal"),
         "gate" => Some("gate"),
-        "task" | "run_task" => Some("task"),
-        "distill" => Some("distill"),
-        "compare" => Some("compare"),
         "generate" => Some("generate"),
         "move" => Some("move"),
         "demo" => Some("demo"),
@@ -777,13 +667,6 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         }
         "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
         "gate" | "rheo_gate" | "rheo-gate" => Some("gate"),
-        "run_task" | "task" | "run_tasks" | "execute_tasks" | "rheo_run_task" | "rheo-run-task" => {
-            Some("run_task")
-        }
-        "distill" | "remember_fix" | "learn_rule" | "rheo_distill" | "rheo-distill" => {
-            Some("distill")
-        }
-        "compare" | "rheo_compare" | "rheo-compare" => Some("compare"),
         "help" | "rheo-help" | "rheo_help" => Some("help"),
         "rheo_demo" => Some("demo"),
         _ => None,
@@ -1393,46 +1276,6 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             base: optional_text(arguments, "base"),
             test: optional_text(arguments, "test"),
             json: optional_bool(arguments, "json"),
-        }),
-        "run_task" => Operation::RunTask(RunTaskArgs {
-            path: optional_text(arguments, "path"),
-            id: optional_text(arguments, "id"),
-            party: optional_text(arguments, "party"),
-            all: optional_bool(arguments, "all"),
-            write: optional_bool(arguments, "write"),
-            json: optional_bool(arguments, "json"),
-            root,
-        }),
-        "distill" => {
-            let mode = optional_text(arguments, "mode");
-            let (code, action) = if mode.as_deref() == Some("recall") {
-                (
-                    optional_text(arguments, "code"),
-                    optional_text(arguments, "action"),
-                )
-            } else {
-                (
-                    Some(required_text(arguments, "code")?),
-                    Some(required_text(arguments, "action")?),
-                )
-            };
-            Operation::Distill(DistillArgs {
-                mode,
-                code,
-                target: optional_text(arguments, "target"),
-                action,
-                arg: optional_text(arguments, "arg"),
-                outcome: optional_text(arguments, "outcome"),
-                party: optional_text(arguments, "party"),
-                json: optional_bool(arguments, "json"),
-                root,
-            })
-        }
-        "compare" => Operation::Compare(CompareArgs {
-            left: required_text(arguments, "left")?,
-            right: required_text(arguments, "right")?,
-            json: optional_bool(arguments, "json"),
-            root,
         }),
         "help" => Operation::Help {
             full: optional_bool(arguments, "full"),
@@ -2807,9 +2650,6 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         "undo" => crate::undo::undo_command(&args),
         "verify" => crate::receipt::receipt_command(&args),
         "gate" => crate::gate::gate_command(&args),
-        "run_task" => crate::holon_cmd::task_command(&args),
-        "distill" => crate::holon_cmd::distill_command(&args),
-        "compare" => crate::holon_cmd::compare_command(&args),
         "demo" => crate::demo::demo_command(&args),
         other => Err(format!("operation `{other}` is not in-process yet")),
     };
@@ -3064,62 +2904,6 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "root": root_property()
                     }),
                     &[],
-                )
-            },
-        },
-        ToolSpec {
-            name: "run_task",
-            description: "Execute LLM-authored `tasks.md` outlines deterministically to save tokens/round-trips. Supports optional `Action:` (`compare <l> <r>`, `replace <file> \"old\" -> \"new\"`, `check <file>`, `distill code=.. target=.. action=.. arg=..`) plus `Falsifier:` commands. Pass `all:true` to batch through open tasks, stopping on the first failure with a compact digest and `self_heal` proposal. With `write:true`, flips `[x]` only on pass and `[~]` on fail.",
-            read_only: false,
-            schema: || {
-                (
-                    json!({
-                        "path": {"type": "string", "description": "Path to `tasks.md` relative to `root` (defaults to `tasks.md`)."},
-                        "id": {"type": "string", "description": "Optional task id to run; defaults to the first open task."},
-                        "all": {"type": "boolean", "description": "Execute open tasks in order, stopping at first failure with a compact digest.", "default": false},
-                        "party": {"type": "string", "description": "Session/party id for privacy-scoped rule recall/distillation; default `default`."},
-                        "write": {"type": "boolean", "description": "Execute actions/falsifiers and update checkbox state; default false previews.", "default": false},
-                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
-                        "root": root_property()
-                    }),
-                    &[],
-                )
-            },
-        },
-        ToolSpec {
-            name: "distill",
-            description: "Call right after verifying a fix (alias: `remember_fix` / `learn_rule`) so Rheo captures it as a 1-shot parametric `CausalRule` (typed `?file`/`?sym`/`?subject` holes) for immediate session reuse and `k >= 2` shared promotion. Pass `mode:\"recall\"` to list learned rules for this session.",
-            read_only: false,
-            schema: || {
-                (
-                    json!({
-                        "mode": {"type": "string", "enum": ["record", "recall"], "description": "`record` (default) stores a verified 1-shot rule; `recall` lists learned rules for `party`."},
-                        "code": {"type": "string", "description": "Failure code, e.g. `E0425`, `missing_snapshot_files`, `missing_mechanism`."},
-                        "target": {"type": "string", "description": "Concrete file, symbol, or subject to generalize into a typed hole."},
-                        "action": {"type": "string", "description": "Verified recovery action kind, e.g. `snapshot_files`, `symbol_scope`, `reframe_query`."},
-                        "arg": {"type": "string", "description": "Verified action argument containing `target` (generalized automatically)."},
-                        "outcome": {"type": "string", "description": "Postcondition label; default `verified`."},
-                        "party": {"type": "string", "description": "Session/party id for privacy isolation; default `default`."},
-                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
-                        "root": root_property()
-                    }),
-                    &[],
-                )
-            },
-        },
-        ToolSpec {
-            name: "compare",
-            description: "Two-slit cross-source interference projection over two files: reports constructive agreements, destructive opposite-polarity contradictions with two-span receipts, and one-sided gaps.",
-            read_only: true,
-            schema: || {
-                (
-                    json!({
-                        "left": {"type": "string", "description": "Left file path relative to `root`."},
-                        "right": {"type": "string", "description": "Right file path relative to `root`."},
-                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
-                        "root": root_property()
-                    }),
-                    &["left", "right"],
                 )
             },
         },

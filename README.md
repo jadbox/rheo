@@ -1088,6 +1088,15 @@ The MCP server is stdio, not the HTTP service:
 {"mcp":{"rheo":{"type":"local","command":["rheo","mcp","serve"]}}}
 ```
 
+`ask` also solves single task requests (`replace "old" with "new" in file`,
+`compare a.md and b.md`, `check path`, `what rules have you learned?`) and
+`tasks.md` queues (`rheo ask tasks.md "solve next open task"` / `"solve all open
+tasks"`; add `--write` to apply edits through `change` and flip `[x]`/`[~]`
+from `Falsifier:` exit codes). Verified `refused -> verified` recoveries
+auto-distill into session-private 1-shot rules (`k >= 2` blinded for shared
+promotion) and attach `self_heal` on repeat refusals; inspect with
+`rheo session rules [--party P]` or erase with `rheo session forget <party>`.
+
 The registry advertises a compact 13-tool surface, ordered **`help`**,
 **`read`**, **`grep`**, **`ask`**, **`review`**, **`change`**, **`write`** (alias for
 **`change`**), **`optimize`**, **`generate_code`**, **`gate`**, **`undo`**,

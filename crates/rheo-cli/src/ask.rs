@@ -1348,6 +1348,278 @@ pub(crate) fn read_only_refusal(question: &str) -> Option<&'static str> {
     }
 }
 
+/// Unified single-task and `tasks.md` queue solver inside `rheo ask`.
+/// Reuses `Operation::Edit` (`change`) for replacements so edits keep full
+/// hash guards, snapshots, and undo backups; previews unless `--write`/`--apply`.
+fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let mut as_json = false;
+    let mut write = false;
+    let mut party = "default".to_string();
+    let mut positionals = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => as_json = true,
+            "--write" | "--apply" => write = true,
+            "--party" => {
+                i += 1;
+                if let Some(p) = args.get(i) {
+                    party = p.clone();
+                }
+            }
+            "--root" => {
+                i += 1;
+            }
+            "--quiet" | "--explain" | "--why" | "--refresh" | "--suggest" | "--any" | "--all" => {}
+            other if other.starts_with('-') => {
+                i += 1;
+            }
+            other => positionals.push(other.to_string()),
+        }
+        i += 1;
+    }
+    let (source, question) = match positionals.as_slice() {
+        [q] => (None, q.as_str()),
+        [src, q] if Path::new(src).exists() || src.ends_with(".md") => {
+            (Some(src.as_str()), q.as_str())
+        }
+        _ => return Ok(None),
+    };
+    let Some(intent) = rheo_host::holon_router::classify_task_intent(question, source) else {
+        return Ok(None);
+    };
+    let root = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
+    match intent {
+        rheo_host::holon_router::TaskIntent::RecallRules => {
+            let rules = rheo_host::holon_router::recall_causal_rules(&root, &party)?;
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": "ok",
+                        "kind": "recall_rules",
+                        "party": party,
+                        "count": rules.len(),
+                        "rules": rules,
+                    }),
+                    &root,
+                )?;
+            } else {
+                println!(
+                    "{}",
+                    rheo_host::holon_router::render_causal_rules(&rules, &party)
+                );
+            }
+            Ok(Some(ExitCode::SUCCESS))
+        }
+        rheo_host::holon_router::TaskIntent::Compare { left, right } => {
+            let lp = if Path::new(&left).is_absolute() {
+                PathBuf::from(&left)
+            } else {
+                root.join(&left)
+            };
+            let rp = if Path::new(&right).is_absolute() {
+                PathBuf::from(&right)
+            } else {
+                root.join(&right)
+            };
+            let lt = fs::read_to_string(&lp)
+                .map_err(|error| format!("compare: {}: {error}", lp.display()))?;
+            let rt = fs::read_to_string(&rp)
+                .map_err(|error| format!("compare: {}: {error}", rp.display()))?;
+            let report = rheo_host::holon_router::compare_sources(&left, &lt, &right, &rt);
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": "ok",
+                        "kind": "compare",
+                        "left": left,
+                        "right": right,
+                        "constructive": report.constructive,
+                        "destructive": report.destructive,
+                        "left_only": report.left_only,
+                        "right_only": report.right_only,
+                    }),
+                    &lp,
+                )?;
+            } else {
+                let rendered = rheo_host::holon_router::render_interference(&report);
+                if rendered.is_empty() {
+                    println!("compare: {left} vs {right} (no extracted claims)");
+                } else {
+                    println!("compare: {left} vs {right}\n{rendered}");
+                }
+            }
+            Ok(Some(if report.destructive.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }))
+        }
+        rheo_host::holon_router::TaskIntent::Check { path } => {
+            let full = if Path::new(&path).is_absolute() {
+                PathBuf::from(&path)
+            } else {
+                root.join(&path)
+            };
+            let exists = full.exists();
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": if exists { "ok" } else { "refused" },
+                        "kind": "check",
+                        "path": path,
+                        "exists": exists,
+                    }),
+                    &full,
+                )?;
+            } else if exists {
+                println!("exists: {path}");
+            } else {
+                println!("missing: {path}");
+            }
+            Ok(Some(if exists {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }))
+        }
+        rheo_host::holon_router::TaskIntent::Replace { path, old, new } => {
+            let op = crate::operations::Operation::Edit(crate::operations::EditArgs {
+                path: Some(path),
+                symbol: None,
+                content: String::new(),
+                old_string: Some(old),
+                new_string: Some(new),
+                replace_all: false,
+                snapshot_files: Vec::new(),
+                goal: None,
+                intent: Some("ask task replace".to_string()),
+                base: None,
+                suite: None,
+                red_before: "optional".to_string(),
+                root: Some(root.to_string_lossy().to_string()),
+                edits: Vec::new(),
+                create: false,
+                is_patch: false,
+                write,
+                suggest: false,
+                json: as_json,
+            });
+            let result = crate::operations::execute_in_process(&op)?;
+            print!("{}", result.stdout);
+            eprint!("{}", result.stderr);
+            Ok(Some(result.code.unwrap_or_else(|_| ExitCode::from(1))))
+        }
+        rheo_host::holon_router::TaskIntent::SolveQueue { path, all, id } => {
+            let tasks_path = if Path::new(&path).is_absolute() {
+                PathBuf::from(&path)
+            } else {
+                root.join(&path)
+            };
+            let text = fs::read_to_string(&tasks_path)
+                .map_err(|error| format!("task queue: {}: {error}", tasks_path.display()))?;
+            let items = rheo_host::holon_router::parse_tasks_md(&text);
+            if all && id.is_none() {
+                let batch = rheo_host::holon_router::run_task_batch(
+                    &root,
+                    Some(&tasks_path),
+                    &items,
+                    write,
+                    &party,
+                )?;
+                if as_json {
+                    crate::json_out::print(
+                        serde_json::json!({
+                            "status": if batch.failed > 0 { "failed" } else if batch.passed > 0 { "passed" } else { "preview" },
+                            "kind": "task_batch",
+                            "passed": batch.passed,
+                            "failed": batch.failed,
+                            "previewed": batch.previewed,
+                            "stopped_at": batch.stopped_at,
+                            "digest": batch.digest,
+                            "reports": batch.reports,
+                            "tasks_file": tasks_path.display().to_string(),
+                        }),
+                        &tasks_path,
+                    )?;
+                } else {
+                    println!("{}", batch.digest);
+                }
+                return Ok(Some(if batch.failed > 0 {
+                    ExitCode::from(1)
+                } else {
+                    ExitCode::SUCCESS
+                }));
+            }
+            let selected = if let Some(ref target_id) = id {
+                items
+                    .into_iter()
+                    .find(|item| item.id.eq_ignore_ascii_case(target_id))
+                    .ok_or_else(|| {
+                        format!(
+                            "task queue: id `{target_id}` not found in {}",
+                            tasks_path.display()
+                        )
+                    })?
+            } else {
+                items
+                    .into_iter()
+                    .find(|item| item.status != "done")
+                    .ok_or_else(|| {
+                        format!("task queue: no open task in {}", tasks_path.display())
+                    })?
+            };
+            let report = rheo_host::holon_router::run_task_item_for_party(
+                &root,
+                Some(&tasks_path),
+                &selected,
+                write,
+                &party,
+            )?;
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": report.status,
+                        "kind": "task",
+                        "id": report.id,
+                        "title": selected.title,
+                        "action": report.action,
+                        "command": report.command,
+                        "witness": report.witness,
+                        "self_heal": report.self_heal,
+                        "updated_file": report.updated_file,
+                        "tasks_file": tasks_path.display().to_string(),
+                    }),
+                    &tasks_path,
+                )?;
+            } else {
+                println!("task {} ({}): {}", report.id, report.status, selected.title);
+                if let Some(action) = &report.action {
+                    println!("action: {action}");
+                }
+                if let Some(cmd) = &report.command {
+                    println!("falsifier: `{cmd}`");
+                }
+                println!("witness: {}", report.witness);
+                if let Some(heal) = &report.self_heal {
+                    println!(
+                        "self-heal: {}({}) — {}",
+                        heal.action_kind, heal.argument, heal.rationale
+                    );
+                }
+                if report.updated_file {
+                    println!("updated: {}", tasks_path.display());
+                }
+            }
+            Ok(Some(if report.status == "failed" {
+                ExitCode::from(1)
+            } else {
+                ExitCode::SUCCESS
+            }))
+        }
+    }
+}
+
 pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     // A bare document name is resolved under `--root`, the sandbox the user
     // named; the handlers all see the absolute path.
@@ -1404,6 +1676,9 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
         return Ok(code);
     }
     if let Some(code) = crate::image::maybe_image_prompt(args)? {
+        return Ok(code);
+    }
+    if let Some(code) = maybe_holon_ask(args)? {
         return Ok(code);
     }
     if let Some(code) = maybe_transform(args)? {

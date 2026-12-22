@@ -4311,42 +4311,93 @@ impl Server {
 
     fn holon_task_or_distill_answer(&self, user: &str, json: bool) -> Option<Intent> {
         let trimmed = user.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        if matches!(
-            lower.trim_end_matches(['?', '.', '!']),
-            "recall rules" | "list rules" | "what rules have you learned"
-        ) {
-            let rules = rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
-                .unwrap_or_default();
-            let text = if rules.is_empty() {
-                "recalled: 0 rules for party `serve`".to_string()
-            } else {
-                rules
-                    .iter()
-                    .map(|rule| {
-                        format!(
-                            "{}: {} -> {}({}) [{}]",
-                            rule.key(),
-                            rule.code,
-                            rule.action_kind,
-                            rule.action_template,
-                            rule.postcondition
+        if let Some(intent) = rheo_host::holon_router::classify_task_intent(trimmed, None) {
+            match intent {
+                rheo_host::holon_router::TaskIntent::RecallRules => {
+                    let rules =
+                        rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
+                            .unwrap_or_default();
+                    let text = rheo_host::holon_router::render_causal_rules(&rules, "serve");
+                    return Some(if json {
+                        Intent::Direct(json!({
+                            "status": "ok",
+                            "kind": "recall_rules",
+                            "count": rules.len(),
+                            "rules": rules,
+                            "answer": text,
+                        }))
+                    } else {
+                        Intent::Observed(text)
+                    });
+                }
+                rheo_host::holon_router::TaskIntent::SolveQueue { path, all, id } => {
+                    let tasks_path = self.host.root().join(&path);
+                    let text = std::fs::read_to_string(&tasks_path).ok()?;
+                    let items = rheo_host::holon_router::parse_tasks_md(&text);
+                    if all && id.is_none() {
+                        let batch = rheo_host::holon_router::run_task_batch(
+                            self.host.root(),
+                            None,
+                            &items,
+                            false,
+                            "serve",
                         )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            return Some(if json {
-                Intent::Direct(json!({
-                    "status": "ok",
-                    "kind": "recall_rules",
-                    "count": rules.len(),
-                    "rules": rules,
-                    "answer": text,
-                }))
-            } else {
-                Intent::Observed(text)
-            });
+                        .ok()?;
+                        return Some(if json {
+                            Intent::Direct(json!({
+                                "status": "preview",
+                                "kind": "task_batch_preview",
+                                "passed": batch.passed,
+                                "failed": batch.failed,
+                                "previewed": batch.previewed,
+                                "digest": batch.digest,
+                                "reports": batch.reports,
+                                "answer": batch.digest,
+                            }))
+                        } else {
+                            Intent::Observed(batch.digest)
+                        });
+                    }
+                    let selected = if let Some(ref tid) = id {
+                        items
+                            .iter()
+                            .find(|item| item.id.eq_ignore_ascii_case(tid))?
+                    } else {
+                        items.iter().find(|item| item.status != "done")?
+                    };
+                    let report = rheo_host::holon_router::run_task_item_for_party(
+                        self.host.root(),
+                        None,
+                        selected,
+                        false,
+                        "serve",
+                    )
+                    .ok()?;
+                    let text = format!(
+                        "task {} ({}): {}\nfalsifier: {}\nwitness: {}",
+                        report.id,
+                        report.status,
+                        selected.title,
+                        report.command.as_deref().unwrap_or("none"),
+                        report.witness
+                    );
+                    return Some(if json {
+                        Intent::Direct(json!({
+                            "status": report.status,
+                            "kind": "task_preview",
+                            "id": report.id,
+                            "title": selected.title,
+                            "action": report.action,
+                            "command": report.command,
+                            "witness": report.witness,
+                            "answer": text,
+                        }))
+                    } else {
+                        Intent::Observed(text)
+                    });
+                }
+                _ => {}
+            }
         }
         if let Some((failure, action, arg, outcome, party)) =
             rheo_host::holon_router::parse_distill_prompt(trimmed)

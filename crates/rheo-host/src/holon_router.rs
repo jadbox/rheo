@@ -1109,42 +1109,198 @@ fn parse_kv_pairs(text: &str) -> Vec<(String, String)> {
     pairs
 }
 
-/// Extract an optional deterministic `Action:` directive from a task outline.
-/// Stops before `Falsifier:` / `Falsifiers:` so action args stay bounded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskIntent {
+    Replace {
+        path: String,
+        old: String,
+        new: String,
+    },
+    Compare {
+        left: String,
+        right: String,
+    },
+    Check {
+        path: String,
+    },
+    RecallRules,
+    SolveQueue {
+        path: String,
+        all: bool,
+        id: Option<String>,
+    },
+}
+
+/// Shared text format for session-local 1-shot `CausalRule`s.
+pub fn render_causal_rules(rules: &[CausalRule], party: &str) -> String {
+    if rules.is_empty() {
+        return format!("rules ({party}): 0");
+    }
+    rules
+        .iter()
+        .map(|rule| {
+            format!(
+                "{}: {} -> {}({}) [{}]",
+                rule.key(),
+                rule.code,
+                rule.action_kind,
+                rule.action_template,
+                rule.postcondition
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn parse_natural_replace(raw: &str) -> Option<(String, String, String)> {
+    // Form A: `replace <path> "<old>" -> "<new>"`
+    if let Some(res) = parse_quoted_arrow(raw) {
+        return Some(res);
+    }
+    // Form B: `replace "<old>" with "<new>" in <path>`
+    let (_, after_q1) = raw.split_once('"')?;
+    let (old, after_old) = after_q1.split_once('"')?;
+    let lower_after = after_old.to_ascii_lowercase();
+    let with_idx = lower_after.find("with")?;
+    let after_with = &after_old[with_idx + 4..];
+    let (_, after_q2) = after_with.split_once('"')?;
+    let (new, after_new) = after_q2.split_once('"')?;
+    let lower_tail = after_new.to_ascii_lowercase();
+    let in_idx = lower_tail.find(" in ")?;
+    let path = after_new[in_idx + 4..]
+        .trim()
+        .trim_end_matches(['.', ',', ';'])
+        .trim_matches('`')
+        .split_whitespace()
+        .next()?;
+    if path.is_empty() {
+        return None;
+    }
+    Some((path.to_string(), old.to_string(), new.to_string()))
+}
+
+/// One shared intent classifier for `ask`, `rheo-serve`, and plain-prose
+/// `tasks.md` items. Never guesses on ambiguous text (`None`).
+pub fn classify_task_intent(text: &str, source: Option<&str>) -> Option<TaskIntent> {
+    let trimmed = text.trim();
+    let clean = trimmed.trim_end_matches(['?', '.', '!']).trim();
+    let lower = clean.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "recall rules"
+            | "list rules"
+            | "show rules"
+            | "learned rules"
+            | "what rules have you learned"
+            | "what fixes have you learned"
+    ) {
+        return Some(TaskIntent::RecallRules);
+    }
+    let queue_path = source
+        .filter(|s| {
+            let l = s.to_ascii_lowercase();
+            l.ends_with(".md")
+        })
+        .unwrap_or("tasks.md")
+        .to_string();
+    if matches!(
+        lower.as_str(),
+        "solve next open task" | "solve next task" | "next open task" | "run next task"
+    ) {
+        return Some(TaskIntent::SolveQueue {
+            path: queue_path,
+            all: false,
+            id: None,
+        });
+    }
+    if matches!(
+        lower.as_str(),
+        "solve all open tasks" | "solve all tasks" | "run all open tasks" | "run all tasks"
+    ) {
+        return Some(TaskIntent::SolveQueue {
+            path: queue_path,
+            all: true,
+            id: None,
+        });
+    }
+    if let Some(id_rest) = lower
+        .strip_prefix("solve task ")
+        .or_else(|| lower.strip_prefix("run task "))
+        .or_else(|| {
+            source
+                .is_some_and(|s| s.to_ascii_lowercase().ends_with("tasks.md"))
+                .then(|| lower.strip_prefix("solve "))
+                .flatten()
+        })
+    {
+        let offset = clean.len() - id_rest.len();
+        let id = clean[offset..].split_whitespace().next()?.trim_matches('`');
+        if !id.is_empty() {
+            return Some(TaskIntent::SolveQueue {
+                path: queue_path,
+                all: false,
+                id: Some(id.to_string()),
+            });
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("replace ").map(|_| clean[8..].trim())
+        && let Some((path, old, new)) = parse_natural_replace(rest)
+    {
+        return Some(TaskIntent::Replace { path, old, new });
+    }
+    if let Some(rest) = lower.strip_prefix("compare ").map(|_| clean[8..].trim()) {
+        let tokens: Vec<&str> = rest
+            .split_whitespace()
+            .filter(|t| {
+                !matches!(
+                    t.to_ascii_lowercase().as_str(),
+                    "and" | "vs" | "with" | "to"
+                )
+            })
+            .map(|t| t.trim_matches(['`', ',', '.']))
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tokens.len() == 2 {
+            return Some(TaskIntent::Compare {
+                left: tokens[0].to_string(),
+                right: tokens[1].to_string(),
+            });
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("check ").map(|_| clean[6..].trim()) {
+        let first = rest.split_whitespace().next()?.trim_matches('`');
+        if (first.contains('/') || first.contains('.')) && rest.split_whitespace().count() <= 2 {
+            return Some(TaskIntent::Check {
+                path: first.to_string(),
+            });
+        }
+    }
+    None
+}
+
+/// Extract an optional deterministic action from a task item. Checks an
+/// explicit `Action:` clause first, then falls back to plain-prose
+/// `classify_task_intent` on the item body (before `Falsifier:`).
 pub fn extract_task_action(task: &TaskItem) -> Option<TaskAction> {
-    let (_, tail) = task
+    let raw = if let Some((_, tail)) = task
         .body
         .split_once("Action:")
-        .or_else(|| task.body.split_once("Actions:"))?;
-    let raw = tail
+        .or_else(|| task.body.split_once("Actions:"))
+    {
+        tail
+    } else {
+        task.body.as_str()
+    };
+    let raw = raw
         .split("Falsifier:")
         .next()
-        .unwrap_or(tail)
+        .unwrap_or(raw)
         .split("Falsifiers:")
         .next()
-        .unwrap_or(tail)
+        .unwrap_or(raw)
         .trim()
         .trim_end_matches('.');
     let lower = raw.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("compare ").map(|_| raw[8..].trim()) {
-        let mut parts = rest.split_whitespace();
-        let left = parts.next()?.trim_matches('`');
-        let right = parts.next()?.trim_matches('`');
-        return Some(TaskAction::Compare {
-            left: left.to_string(),
-            right: right.to_string(),
-        });
-    }
-    if let Some(rest) = lower.strip_prefix("check ").map(|_| raw[6..].trim()) {
-        let path = rest.split_whitespace().next()?.trim_matches('`');
-        return Some(TaskAction::Check {
-            path: path.to_string(),
-        });
-    }
-    if let Some(rest) = lower.strip_prefix("replace ").map(|_| raw[8..].trim()) {
-        let (path, old, new) = parse_quoted_arrow(rest)?;
-        return Some(TaskAction::Replace { path, old, new });
-    }
     if let Some(rest) = lower.strip_prefix("distill ").map(|_| raw[8..].trim()) {
         let mut code = None;
         let mut target = String::new();
@@ -1169,7 +1325,12 @@ pub fn extract_task_action(task: &TaskItem) -> Option<TaskAction> {
             arg,
         });
     }
-    None
+    match classify_task_intent(raw, None)? {
+        TaskIntent::Compare { left, right } => Some(TaskAction::Compare { left, right }),
+        TaskIntent::Check { path } => Some(TaskAction::Check { path }),
+        TaskIntent::Replace { path, old, new } => Some(TaskAction::Replace { path, old, new }),
+        TaskIntent::RecallRules | TaskIntent::SolveQueue { .. } => None,
+    }
 }
 
 /// Parse either `distill: code=..., target=..., action=..., arg=...` or
@@ -2090,5 +2251,71 @@ mod tests {
         assert_eq!(action, "snapshot_files");
         assert_eq!(arg, "overlay(dirty_z.rs)");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v17_benchmark_ask_task_intent() {
+        assert_eq!(
+            classify_task_intent("replace \"beta\" with \"gamma\" in note.txt", None),
+            Some(TaskIntent::Replace {
+                path: "note.txt".to_string(),
+                old: "beta".to_string(),
+                new: "gamma".to_string(),
+            })
+        );
+        assert_eq!(
+            classify_task_intent("compare left.md and right.md", None),
+            Some(TaskIntent::Compare {
+                left: "left.md".to_string(),
+                right: "right.md".to_string(),
+            })
+        );
+        assert_eq!(
+            classify_task_intent("check src/lib.rs exists", None),
+            Some(TaskIntent::Check {
+                path: "src/lib.rs".to_string(),
+            })
+        );
+        assert_eq!(
+            classify_task_intent("what rules have you learned?", None),
+            Some(TaskIntent::RecallRules)
+        );
+        assert_eq!(
+            classify_task_intent("solve next open task", Some("tasks.md")),
+            Some(TaskIntent::SolveQueue {
+                path: "tasks.md".to_string(),
+                all: false,
+                id: None,
+            })
+        );
+        assert_eq!(
+            classify_task_intent("solve all open tasks", Some("my_tasks.md")),
+            Some(TaskIntent::SolveQueue {
+                path: "my_tasks.md".to_string(),
+                all: true,
+                id: None,
+            })
+        );
+        assert_eq!(
+            classify_task_intent("solve T2", Some("tasks.md")),
+            Some(TaskIntent::SolveQueue {
+                path: "tasks.md".to_string(),
+                all: false,
+                id: Some("T2".to_string()),
+            })
+        );
+        assert_eq!(classify_task_intent("What does a kidney do?", None), None);
+
+        let plain_task = parse_tasks_md(
+            "- [ ] **P1 — Update note.** Replace \"old\" with \"new\" in note.txt. Falsifier: `true`.",
+        );
+        assert_eq!(
+            extract_task_action(&plain_task[0]),
+            Some(TaskAction::Replace {
+                path: "note.txt".to_string(),
+                old: "old".to_string(),
+                new: "new".to_string(),
+            })
+        );
     }
 }

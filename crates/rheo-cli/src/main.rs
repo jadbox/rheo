@@ -34,7 +34,6 @@ mod fix;
 mod gate;
 mod gc;
 mod generate;
-mod holon_cmd;
 mod image;
 mod insight;
 mod json_out;
@@ -383,9 +382,6 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("gate") => return gate::gate_command(&raw[1..]),
-        Some("task") => return holon_cmd::task_command(&raw[1..]),
-        Some("distill") => return holon_cmd::distill_command(&raw[1..]),
-        Some("compare") => return holon_cmd::compare_command(&raw[1..]),
         Some("gc") => return gc::gc_command(&raw[1..]),
         Some("optimize") => return optimize::optimize_command(&raw[1..]),
         Some("generate") => return generate::command(&raw[1..]),
@@ -1257,8 +1253,61 @@ fn print_stats(knowledge: &Knowledge) {
 }
 
 fn session_command(args: &[String]) -> Result<ExitCode, String> {
-    if args.first().map(String::as_str) != Some("forget") {
-        return Err("usage: rheo session forget <party> [--root DIR]".to_string());
+    match args.first().map(String::as_str) {
+        Some("rules") => {
+            let mut party = "default".to_string();
+            let mut root = std::env::current_dir().map_err(|error| error.to_string())?;
+            let mut as_json = false;
+            let mut index = 1usize;
+            while index < args.len() {
+                match args[index].as_str() {
+                    "--root" => {
+                        let value = args
+                            .get(index + 1)
+                            .ok_or_else(|| "`--root` requires a directory".to_string())?;
+                        root = PathBuf::from(value);
+                        index += 2;
+                    }
+                    "--party" => {
+                        let value = args
+                            .get(index + 1)
+                            .ok_or_else(|| "`--party` requires a party id".to_string())?;
+                        party = value.clone();
+                        index += 2;
+                    }
+                    "--json" => {
+                        as_json = true;
+                        index += 1;
+                    }
+                    other => return Err(format!("session rules: unknown argument `{other}`")),
+                }
+            }
+            let rules = rheo_host::holon_router::recall_causal_rules(&root, &party)?;
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "ok",
+                        "party": party,
+                        "count": rules.len(),
+                        "rules": rules,
+                    })
+                );
+            } else {
+                println!(
+                    "{}",
+                    rheo_host::holon_router::render_causal_rules(&rules, &party)
+                );
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("forget") => {}
+        _ => {
+            return Err(
+                "usage: rheo session <forget <party> | rules [--party P] [--json]> [--root DIR]"
+                    .to_string(),
+            );
+        }
     }
     let mut party: Option<String> = None;
     let mut root = std::env::current_dir().map_err(|error| error.to_string())?;

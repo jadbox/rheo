@@ -824,13 +824,12 @@ fn doc_follow_up_scopes_hints_to_changed_sections() {
 }
 
 #[test]
-fn mcp_run_task_distill_and_compare_end_to_end() {
-    let dir = git_crate("mcp-v16-holon");
+fn mcp_ask_solves_tasks_and_recalls_rules() {
+    let dir = git_crate("mcp-v17-ask-tasks");
     std::fs::create_dir_all(dir.join("models")).expect("models");
-    let tasks_path = dir.join("tasks.md");
     std::fs::write(
-        &tasks_path,
-        "# Tasks\n\n- `[ ]` **T1 — Pass check.** Run ok. Falsifier: `true`.\n- `[ ]` **T2 — Fail check.** Run fail. Falsifier: `false`.\n",
+        dir.join("tasks.md"),
+        "# Tasks\n\n- `[ ]` **T1 — Pass check.** Check `tasks.md` exists. Falsifier: `true`.\n",
     )
     .expect("tasks");
     std::fs::write(
@@ -854,43 +853,24 @@ fn mcp_run_task_distill_and_compare_end_to_end() {
         .expect("spawn rheo-mcp");
     let mut stdin = child.stdin.take().expect("stdin");
     for request in [
-        json!({
-            "jsonrpc":"2.0",
-            "id":1,
-            "method":"tools/call",
-            "params":{"name":"run_task","arguments":{"root":root,"id":"T1","write":false,"json":true}}
-        }),
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
         json!({
             "jsonrpc":"2.0",
             "id":2,
             "method":"tools/call",
-            "params":{"name":"run_task","arguments":{"root":root,"id":"T1","write":true,"json":true}}
+            "params":{"name":"ask","arguments":{"root":root,"question":"what rules have you learned?"}}
         }),
         json!({
             "jsonrpc":"2.0",
             "id":3,
             "method":"tools/call",
-            "params":{"name":"run_task","arguments":{"root":root,"id":"T2","write":true,"json":true}}
+            "params":{"name":"ask","arguments":{"root":root,"question":"compare left.md and right.md"}}
         }),
         json!({
             "jsonrpc":"2.0",
             "id":4,
             "method":"tools/call",
-            "params":{"name":"distill","arguments":{
-                "root":root,
-                "code":"E0425",
-                "target":"secret_alpha.rs",
-                "action":"snapshot_files",
-                "arg":"overlay(secret_alpha.rs)",
-                "party":"alice",
-                "json":true
-            }}
-        }),
-        json!({
-            "jsonrpc":"2.0",
-            "id":5,
-            "method":"tools/call",
-            "params":{"name":"compare","arguments":{"root":root,"left":"left.md","right":"right.md","json":true}}
+            "params":{"name":"ask","arguments":{"root":root,"source":"tasks.md","question":"solve next open task"}}
         }),
     ] {
         writeln!(stdin, "{request}").expect("write request");
@@ -903,99 +883,36 @@ fn mcp_run_task_distill_and_compare_end_to_end() {
         .filter(|line| !line.trim().is_empty())
         .map(|line| serde_json::from_str(line).expect("json response"))
         .collect();
-    assert_eq!(responses.len(), 5, "{responses:?}");
-    assert_eq!(
-        responses[0]["result"]["structuredContent"]["status"],
-        "preview"
-    );
-    assert_eq!(
-        responses[1]["result"]["structuredContent"]["status"],
-        "passed"
-    );
-    assert_eq!(
-        responses[2]["result"]["structuredContent"]["status"],
-        "failed"
-    );
-    let updated_tasks = std::fs::read_to_string(&tasks_path).expect("read tasks");
-    assert!(updated_tasks.contains("- `[x]` **T1"), "{updated_tasks}");
-    assert!(updated_tasks.contains("- `[~]` **T2"), "{updated_tasks}");
+    assert_eq!(responses.len(), 4, "{responses:?}");
 
-    let distill = &responses[3]["result"]["structuredContent"];
-    assert_eq!(distill["action_template"], "overlay(?file)", "{distill}");
-    assert!(!distill.to_string().contains("secret_alpha"), "{distill}");
-
-    let cmp = &responses[4]["result"]["structuredContent"];
-    assert_eq!(
-        cmp["constructive"].as_array().map(Vec::len),
-        Some(1),
-        "{cmp}"
-    );
-    assert_eq!(
-        cmp["destructive"].as_array().map(Vec::len),
-        Some(1),
-        "{cmp}"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn mcp_run_task_batch_and_distill_recall_with_alias() {
-    let dir = git_crate("mcp-v16-batch");
-    std::fs::create_dir_all(dir.join("models")).expect("models");
-    std::fs::write(dir.join("note.txt"), "alpha beta\n").expect("note");
-    std::fs::write(
-        dir.join("tasks.md"),
-        "- `[ ]` **T1 — Replace.** Action: replace note.txt \"beta\" -> \"gamma\". Falsifier: `true`.\n\
-         - `[ ]` **T2 — Distill.** Action: distill code=E0425 target=dirty_x.rs action=snapshot_files arg=overlay(dirty_x.rs).\n",
-    )
-    .expect("tasks");
-    let root = dir.to_string_lossy().to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
-        .args(["mcp", "serve"])
-        .env("RHEO_MCP_LOG", "0")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn rheo-mcp");
-    let mut stdin = child.stdin.take().expect("stdin");
-    for request in [
-        json!({
-            "jsonrpc":"2.0",
-            "id":1,
-            "method":"tools/call",
-            "params":{"name":"run_task","arguments":{"root":root,"all":true,"write":true,"party":"alice","json":true}}
-        }),
-        json!({
-            "jsonrpc":"2.0",
-            "id":2,
-            "method":"tools/call",
-            "params":{"name":"remember_fix","arguments":{"root":root,"mode":"recall","party":"alice","json":true}}
-        }),
-    ] {
-        writeln!(stdin, "{request}").expect("write request");
-    }
-    drop(stdin);
-    let output = child.wait_with_output().expect("rheo-mcp output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let responses: Vec<Value> = stdout
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("json response"))
+    let tools: Vec<&str> = responses[0]["result"]["tools"]
+        .as_array()
+        .expect("tools array")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(responses.len(), 2, "{responses:?}");
-    let batch = &responses[0]["result"]["structuredContent"];
-    assert_eq!(batch["passed"], 2, "{batch}");
-    assert_eq!(
-        std::fs::read_to_string(dir.join("note.txt")).unwrap(),
-        "alpha gamma\n"
+    assert!(
+        !tools.contains(&"run_task") && !tools.contains(&"distill") && !tools.contains(&"compare"),
+        "removed tools must not be advertised: {tools:?}"
     );
-    let recall = &responses[1]["result"]["structuredContent"];
-    assert_eq!(recall["count"], 1, "{recall}");
-    assert_eq!(
-        recall["rules"][0]["action_template"], "overlay(?file)",
-        "{recall}"
+
+    let rules_text = responses[1]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(rules_text.contains("rules"), "{rules_text}");
+
+    let cmp_text = responses[2]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        cmp_text.contains("constructive:") && cmp_text.contains("destructive:"),
+        "{cmp_text}"
     );
+
+    let task_text = responses[3]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(task_text.contains("task T1 (preview)"), "{task_text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

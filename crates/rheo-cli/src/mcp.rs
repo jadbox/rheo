@@ -315,13 +315,10 @@ fn operation_mutates(operation: &crate::operations::Operation) -> bool {
         | crate::operations::Operation::InspectVideo(_)
         | crate::operations::Operation::Verify(_)
         | crate::operations::Operation::Gate(_)
-        | crate::operations::Operation::Compare(_)
         | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
         crate::operations::Operation::Undo(_) => true,
-        crate::operations::Operation::Distill(_) => true,
-        crate::operations::Operation::RunTask(args) => args.write,
         crate::operations::Operation::Optimize(args) => args.write,
         crate::operations::Operation::GenerateCode(args) => args.write,
         crate::operations::Operation::Move(_) => true,
@@ -339,9 +336,6 @@ fn operation_attaches_snapshot(operation: &crate::operations::Operation) -> bool
         | crate::operations::Operation::Review(_)
         | crate::operations::Operation::InspectImage(_)
         | crate::operations::Operation::InspectVideo(_)
-        | crate::operations::Operation::RunTask(_)
-        | crate::operations::Operation::Distill(_)
-        | crate::operations::Operation::Compare(_)
         | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
