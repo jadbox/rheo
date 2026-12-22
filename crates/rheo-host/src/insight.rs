@@ -5,6 +5,7 @@
 //! content hashes usable as `expect_hashes`. A grep groups matches by file and
 //! enclosing function or document section, with next reads/reviews.
 
+use crate::conversation::truncate;
 use crate::doc_outline;
 use crate::session::content_digest;
 use rheo_code::code_reader::{self, Language, Verb};
@@ -196,15 +197,6 @@ fn relative(root: &Path, path: &Path) -> String {
     } else {
         text
     }
-}
-
-fn truncate(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max).collect();
-    out.push('…');
-    out
 }
 
 fn line_count(source: &str) -> usize {

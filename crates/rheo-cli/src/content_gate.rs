@@ -2466,9 +2466,10 @@ fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<E
             as_json,
         );
     };
-    let existed = changed
-        .iter()
-        .any(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
+    let existed = !changed.is_empty()
+        && changed
+            .iter()
+            .all(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
     let worktree = gate_worktree(&root, content, &effective_snapshot_files)?;
     let oracle = oracle_view(
         &test,
@@ -4439,18 +4440,19 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
         }
     }
     let suite_warning = suite.warning(suite_cancelled);
-    let existed = changed.iter().any(|(file, name)| {
-        let Some(language) = rheo_code::code_reader::adapter_for(Path::new(file))
-            .and_then(|adapter| adapter.language)
-        else {
-            return false;
-        };
-        before
-            .get(file)
-            .and_then(|value| value.as_ref())
-            .and_then(|before| rheo_code::code_reader::function_source(language, before, name))
-            .is_some()
-    });
+    let existed = !changed.is_empty()
+        && changed.iter().all(|(file, name)| {
+            let Some(language) = rheo_code::code_reader::adapter_for(Path::new(file))
+                .and_then(|adapter| adapter.language)
+            else {
+                return false;
+            };
+            before
+                .get(file)
+                .and_then(|value| value.as_ref())
+                .and_then(|before| rheo_code::code_reader::function_source(language, before, name))
+                .is_some()
+        });
     if !suite_cancelled && red_kind == "compile" && existed {
         let detail = (!red_output.trim().is_empty()).then_some(red_output.as_str());
         return diff_refused(

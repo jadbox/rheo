@@ -75,11 +75,14 @@ pub(crate) fn proposals(
     }
 
     // A contract violation is an Update; a refusal has no checkable contract.
-    // Skip gitignored scratch fixtures under `tmpagent/`.
+    // Skip gitignored scratch fixtures and deliberate test fixture/gold corpora.
     for finding in &contracts.findings {
-        if finding.doc.contains("tmpagent/") || finding.body.contains("tmpagent/") {
+        let is_fixture = ["tmpagent/", "/tests/fixtures/", "/tests/gold/"]
+            .iter()
+            .any(|marker| finding.doc.contains(marker) || finding.body.contains(marker));
+        if is_fixture {
             refused.push(format!(
-                "contract {} vs {}: scratch fixture under tmpagent/",
+                "contract {} vs {}: test fixture corpus",
                 finding.doc, finding.body
             ));
             continue;
