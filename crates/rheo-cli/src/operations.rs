@@ -169,6 +169,35 @@ pub(crate) struct GateArgs {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct RunTaskArgs {
+    pub path: Option<String>,
+    pub id: Option<String>,
+    pub write: bool,
+    pub json: bool,
+    pub root: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DistillArgs {
+    pub code: String,
+    pub target: Option<String>,
+    pub action: String,
+    pub arg: Option<String>,
+    pub outcome: Option<String>,
+    pub party: Option<String>,
+    pub json: bool,
+    pub root: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CompareArgs {
+    pub left: String,
+    pub right: String,
+    pub json: bool,
+    pub root: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Ask(AskArgs),
     Read(ReadArgs),
@@ -184,6 +213,9 @@ pub(crate) enum Operation {
     Undo(UndoArgs),
     Verify(VerifyArgs),
     Gate(GateArgs),
+    RunTask(RunTaskArgs),
+    Distill(DistillArgs),
+    Compare(CompareArgs),
     Help { full: bool },
     Demo { dir: String },
 }
@@ -205,6 +237,9 @@ impl Operation {
             Self::Undo(_) => "undo",
             Self::Verify(_) => "verify",
             Self::Gate(_) => "gate",
+            Self::RunTask(_) => "run_task",
+            Self::Distill(_) => "distill",
+            Self::Compare(_) => "compare",
             Self::Help { .. } => "help",
             Self::Demo { .. } => "demo",
         }
@@ -225,6 +260,9 @@ impl Operation {
             Self::Undo(args) => args.root.as_deref(),
             Self::Verify(args) => args.root.as_deref(),
             Self::Gate(args) => args.root.as_deref(),
+            Self::RunTask(args) => args.root.as_deref(),
+            Self::Distill(args) => args.root.as_deref(),
+            Self::Compare(args) => args.root.as_deref(),
             Self::Help { .. } => None,
             Self::Demo { .. } => None,
         }
@@ -603,6 +641,59 @@ impl Operation {
                 out.push(args.plan.clone());
                 out
             }
+            Self::RunTask(args) => {
+                let mut out = vec!["task".to_string()];
+                if let Some(path) = &args.path {
+                    out.push(path.clone());
+                }
+                if let Some(id) = &args.id {
+                    out.push("--id".to_string());
+                    out.push(id.clone());
+                }
+                if args.write {
+                    out.push("--write".to_string());
+                }
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
+            Self::Distill(args) => {
+                let mut out = vec![
+                    "distill".to_string(),
+                    "--code".to_string(),
+                    args.code.clone(),
+                    "--action".to_string(),
+                    args.action.clone(),
+                ];
+                if let Some(target) = &args.target {
+                    out.push("--target".to_string());
+                    out.push(target.clone());
+                }
+                if let Some(arg) = &args.arg {
+                    out.push("--arg".to_string());
+                    out.push(arg.clone());
+                }
+                if let Some(outcome) = &args.outcome {
+                    out.push("--outcome".to_string());
+                    out.push(outcome.clone());
+                }
+                if let Some(party) = &args.party {
+                    out.push("--party".to_string());
+                    out.push(party.clone());
+                }
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
+            Self::Compare(args) => {
+                let mut out = vec!["compare".to_string(), args.left.clone(), args.right.clone()];
+                if args.json {
+                    out.push("--json".to_string());
+                }
+                out
+            }
             Self::Help { .. } => vec!["help".to_string()],
             Self::Demo { dir } => vec!["demo".to_string(), dir.clone()],
         }
@@ -627,6 +718,9 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
         "receipt" => Some("receipt"),
         "heal" => Some("heal"),
         "gate" => Some("gate"),
+        "task" | "run_task" => Some("task"),
+        "distill" => Some("distill"),
+        "compare" => Some("compare"),
         "generate" => Some("generate"),
         "move" => Some("move"),
         "demo" => Some("demo"),
@@ -667,6 +761,9 @@ pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
         }
         "verify" | "rheo_verify" | "rheo-verify" => Some("verify"),
         "gate" | "rheo_gate" | "rheo-gate" => Some("gate"),
+        "run_task" | "task" | "rheo_run_task" | "rheo-run-task" => Some("run_task"),
+        "distill" | "rheo_distill" | "rheo-distill" => Some("distill"),
+        "compare" | "rheo_compare" | "rheo-compare" => Some("compare"),
         "help" | "rheo-help" | "rheo_help" => Some("help"),
         "rheo_demo" => Some("demo"),
         _ => None,
@@ -1182,7 +1279,10 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             // Legacy `rheo_write` callers omitted `write` and expected a direct
             // write; keep that default while honoring an explicit `write:false`.
             edit.write = if name == "rheo_write" {
-                arguments.get("write").and_then(Value::as_bool).unwrap_or(true)
+                arguments
+                    .get("write")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
             } else {
                 optional_bool(arguments, "write")
             };
@@ -1273,6 +1373,29 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
             base: optional_text(arguments, "base"),
             test: optional_text(arguments, "test"),
             json: optional_bool(arguments, "json"),
+        }),
+        "run_task" => Operation::RunTask(RunTaskArgs {
+            path: optional_text(arguments, "path"),
+            id: optional_text(arguments, "id"),
+            write: optional_bool(arguments, "write"),
+            json: optional_bool(arguments, "json"),
+            root,
+        }),
+        "distill" => Operation::Distill(DistillArgs {
+            code: required_text(arguments, "code")?,
+            target: optional_text(arguments, "target"),
+            action: required_text(arguments, "action")?,
+            arg: optional_text(arguments, "arg"),
+            outcome: optional_text(arguments, "outcome"),
+            party: optional_text(arguments, "party"),
+            json: optional_bool(arguments, "json"),
+            root,
+        }),
+        "compare" => Operation::Compare(CompareArgs {
+            left: required_text(arguments, "left")?,
+            right: required_text(arguments, "right")?,
+            json: optional_bool(arguments, "json"),
+            root,
         }),
         "help" => Operation::Help {
             full: optional_bool(arguments, "full"),
@@ -1410,7 +1533,9 @@ fn parse_grep(arguments: &Value, root: Option<String>) -> Result<GrepArgs, Strin
         optional_text(arguments, "path").or_else(|| optional_text(arguments, "directory"));
     let default_regex = optional_bool(arguments, "regex");
     let default_ignore_case = optional_bool(arguments, "ignore_case");
-    let default_limit = optional_usize(arguments, "limit")?.unwrap_or(50).clamp(1, 200);
+    let default_limit = optional_usize(arguments, "limit")?
+        .unwrap_or(50)
+        .clamp(1, 200);
     let default_max_total = optional_usize(arguments, "max_total_matches")?
         .unwrap_or(rheo_host::insight::DEFAULT_MAX_TOTAL_MATCHES)
         .clamp(1, 300);
@@ -1527,7 +1652,8 @@ fn parse_grep(arguments: &Value, root: Option<String>) -> Result<GrepArgs, Strin
             json,
         });
     }
-    let pattern = single_pattern.ok_or_else(|| "`pattern` (or `patterns`/`greps`) is required".to_string())?;
+    let pattern = single_pattern
+        .ok_or_else(|| "`pattern` (or `patterns`/`greps`) is required".to_string())?;
     Ok(GrepArgs {
         pattern,
         path: default_path,
@@ -2644,6 +2770,9 @@ pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResul
         "undo" => crate::undo::undo_command(&args),
         "verify" => crate::receipt::receipt_command(&args),
         "gate" => crate::gate::gate_command(&args),
+        "run_task" => crate::holon_cmd::task_command(&args),
+        "distill" => crate::holon_cmd::distill_command(&args),
+        "compare" => crate::holon_cmd::compare_command(&args),
         "demo" => crate::demo::demo_command(&args),
         other => Err(format!("operation `{other}` is not in-process yet")),
     };
@@ -2898,6 +3027,59 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "root": root_property()
                     }),
                     &[],
+                )
+            },
+        },
+        ToolSpec {
+            name: "run_task",
+            description: "Parse a structured `tasks.md` item (`- [ ] **ID — Title.** ... Falsifier: ...`) and preview or execute its falsifier command. With `write:true`, flips `[x]` only on green and `[~]` on failure.",
+            read_only: false,
+            schema: || {
+                (
+                    json!({
+                        "path": {"type": "string", "description": "Path to `tasks.md` relative to `root` (defaults to `tasks.md`)."},
+                        "id": {"type": "string", "description": "Optional task id to run; defaults to the first open task."},
+                        "write": {"type": "boolean", "description": "Run the falsifier and update checkbox state; default false previews.", "default": false},
+                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
+                        "root": root_property()
+                    }),
+                    &[],
+                )
+            },
+        },
+        ToolSpec {
+            name: "distill",
+            description: "Compile and record a verified failure-to-fix recovery as a 1-shot parametric `CausalRule` (typed `?file`/`?sym`/`?subject` holes). Reusable immediately within the party's session; promotes to shared only at `k >= 2`.",
+            read_only: false,
+            schema: || {
+                (
+                    json!({
+                        "code": {"type": "string", "description": "Failure code, e.g. `E0425`, `missing_snapshot_files`, `missing_mechanism`."},
+                        "target": {"type": "string", "description": "Concrete file, symbol, or subject to generalize into a typed hole."},
+                        "action": {"type": "string", "description": "Verified recovery action kind, e.g. `snapshot_files`, `symbol_scope`, `reframe_query`."},
+                        "arg": {"type": "string", "description": "Verified action argument containing `target` (generalized automatically)."},
+                        "outcome": {"type": "string", "description": "Postcondition label; default `verified`."},
+                        "party": {"type": "string", "description": "Session/party id for privacy isolation; default `default`."},
+                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
+                        "root": root_property()
+                    }),
+                    &["code", "action"],
+                )
+            },
+        },
+        ToolSpec {
+            name: "compare",
+            description: "Two-slit cross-source interference projection over two files: reports constructive agreements, destructive opposite-polarity contradictions with two-span receipts, and one-sided gaps.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "left": {"type": "string", "description": "Left file path relative to `root`."},
+                        "right": {"type": "string", "description": "Right file path relative to `root`."},
+                        "json": {"type": "boolean", "description": "Return JSON.", "default": false},
+                        "root": root_property()
+                    }),
+                    &["left", "right"],
                 )
             },
         },
@@ -3608,7 +3790,9 @@ mod tests {
             .find(|tool| tool.name == "write")
             .expect("write");
         assert!(
-            write.description.contains("Do not use Bash, Python heredocs"),
+            write
+                .description
+                .contains("Do not use Bash, Python heredocs"),
             "{}",
             write.description
         );
@@ -4058,7 +4242,16 @@ mod tests {
             .status()
             .expect("git add");
         std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "init",
+            ])
             .current_dir(&dir)
             .status()
             .expect("git commit");
@@ -4259,7 +4452,13 @@ mod tests {
         assert_eq!(args.greps[1].path.as_deref(), Some("b.rs"));
 
         assert!(parse("grep", &json!({"pattern": "a", "patterns": ["b"]})).is_err());
-        assert!(parse("grep", &json!({"patterns": ["a"], "greps": [{"pattern": "b"}]})).is_err());
+        assert!(
+            parse(
+                "grep",
+                &json!({"patterns": ["a"], "greps": [{"pattern": "b"}]})
+            )
+            .is_err()
+        );
         assert!(parse("grep", &json!({})).is_err());
     }
 }

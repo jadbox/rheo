@@ -824,6 +824,121 @@ fn doc_follow_up_scopes_hints_to_changed_sections() {
 }
 
 #[test]
+fn mcp_run_task_distill_and_compare_end_to_end() {
+    let dir = git_crate("mcp-v16-holon");
+    std::fs::create_dir_all(dir.join("models")).expect("models");
+    let tasks_path = dir.join("tasks.md");
+    std::fs::write(
+        &tasks_path,
+        "# Tasks\n\n- `[ ]` **T1 — Pass check.** Run ok. Falsifier: `true`.\n- `[ ]` **T2 — Fail check.** Run fail. Falsifier: `false`.\n",
+    )
+    .expect("tasks");
+    std::fs::write(
+        dir.join("left.md"),
+        "The cache is bounded.\nThe gate is enabled.\n",
+    )
+    .expect("left");
+    std::fs::write(
+        dir.join("right.md"),
+        "The cache is bounded.\nThe gate is not enabled.\n",
+    )
+    .expect("right");
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{"name":"run_task","arguments":{"root":root,"id":"T1","write":false,"json":true}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"run_task","arguments":{"root":root,"id":"T1","write":true,"json":true}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":3,
+            "method":"tools/call",
+            "params":{"name":"run_task","arguments":{"root":root,"id":"T2","write":true,"json":true}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":4,
+            "method":"tools/call",
+            "params":{"name":"distill","arguments":{
+                "root":root,
+                "code":"E0425",
+                "target":"secret_alpha.rs",
+                "action":"snapshot_files",
+                "arg":"overlay(secret_alpha.rs)",
+                "party":"alice",
+                "json":true
+            }}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":5,
+            "method":"tools/call",
+            "params":{"name":"compare","arguments":{"root":root,"left":"left.md","right":"right.md","json":true}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 5, "{responses:?}");
+    assert_eq!(
+        responses[0]["result"]["structuredContent"]["status"],
+        "preview"
+    );
+    assert_eq!(
+        responses[1]["result"]["structuredContent"]["status"],
+        "passed"
+    );
+    assert_eq!(
+        responses[2]["result"]["structuredContent"]["status"],
+        "failed"
+    );
+    let updated_tasks = std::fs::read_to_string(&tasks_path).expect("read tasks");
+    assert!(updated_tasks.contains("- `[x]` **T1"), "{updated_tasks}");
+    assert!(updated_tasks.contains("- `[~]` **T2"), "{updated_tasks}");
+
+    let distill = &responses[3]["result"]["structuredContent"];
+    assert_eq!(distill["action_template"], "overlay(?file)", "{distill}");
+    assert!(!distill.to_string().contains("secret_alpha"), "{distill}");
+
+    let cmp = &responses[4]["result"]["structuredContent"];
+    assert_eq!(
+        cmp["constructive"].as_array().map(Vec::len),
+        Some(1),
+        "{cmp}"
+    );
+    assert_eq!(
+        cmp["destructive"].as_array().map(Vec::len),
+        Some(1),
+        "{cmp}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn mcp_records_and_recalls_one_shot_operator_chain_on_repeated_refusal() {
     let dir = git_crate("mcp-op-chain");
     std::fs::create_dir_all(dir.join("models")).expect("models");
@@ -950,12 +1065,15 @@ fn mcp_attach_grounded_guidance_and_emit_a_blinded_episode() {
                     rheo_effect::response::render::check_data_register(text).is_ok(),
                     "non-Data guidance: {text}"
                 );
-                assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+                assert!(
+                    !text.contains("I'm") && !text.contains("certainly"),
+                    "{text}"
+                );
             }
         }
     }
-    let episodes = std::fs::read_to_string(dir.join("models/episodes.jsonl"))
-        .expect("blinded episode stream");
+    let episodes =
+        std::fs::read_to_string(dir.join("models/episodes.jsonl")).expect("blinded episode stream");
     assert!(
         !episodes.contains("src/lib.rs") && !episodes.contains("lib.rs"),
         "episode leaked path: {episodes}"

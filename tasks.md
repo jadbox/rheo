@@ -42,7 +42,7 @@
 
 ## Tasks
 
-- `[ ]` **V16.1 — Frozen Turn-1 → Turn-2 benchmark inside `rheo-host`.**
+- `[x]` **V16.1 — Frozen Turn-1 → Turn-2 benchmark inside `rheo-host`.**
   Add a deterministic, self-contained benchmark module (`benchmark` tests inside
   `crates/rheo-host/src/holon_router.rs` or a focused `cargo test` target) with
   disjoint renamed fixtures covering: (a) code failure→fix 1-shot recall,
@@ -52,7 +52,7 @@
   fails if 1-shot recall, contradiction detection, or unspanned-claim refusal
   is disabled.
 
-- `[ ]` **V16.2 — Parametric `CausalRule` (replace coarse tool-verb chains).**
+- `[x]` **V16.2 — Parametric `CausalRule` (replace coarse tool-verb chains).**
   Extend `crates/rheo-host/src/holon_router.rs` with `FailureSignature`,
   `CausalRule` (`precondition`, `action_template`, `postcondition`, typed
   holes), `compile_causal_rule`, and `match_causal_rule`. Generalize disjoint
@@ -63,14 +63,14 @@
   proposes `overlay(dirty_b.rs)` on renamed repo B in 1 shot; session B does not
   see it before `k = 2`; zero sentinel leakage.
 
-- `[ ]` **V16.3 — Wire live `project_interference` + multi-source comparison.**
+- `[x]` **V16.3 — Wire live `project_interference` + multi-source comparison.**
   Use `holon_router::project_interference` on multi-source doc/code queries in
   `rheo-host` (shared by `rheo-serve`, MCP, and CLI) to emit structured
   `constructive`, `destructive` (two-span contradiction receipt), and
   `left_only`/`right_only` gaps. Falsifier: paired two-source fixture emits exact
   constructive, destructive, and gap rows with source citations on text and JSON.
 
-- `[ ]` **V16.4 — 1-step CEGIS self-heal planner in the undivided core.**
+- `[x]` **V16.4 — 1-step CEGIS self-heal planner in the undivided core.**
   Add `plan_self_heal(failure, recalled_rules) -> Option<SelfHealProposal>` in
   `crates/rheo-host/src/holon_router.rs` handling structured failures
   (`missing_snapshot_files`, `ambiguous_match`, `missing_mechanism`,
@@ -79,7 +79,7 @@
   a `CausalRule` once verified). Falsifier: seeded `missing_snapshot_files` and
   `missing_mechanism` failures each produce the exact executable self-heal step.
 
-- `[ ]` **V16.5 — Re-read-gated doc generation (`outline -> ground -> audit -> revise`).**
+- `[x]` **V16.5 — Re-read-gated doc generation (`outline -> ground -> audit -> revise`).**
   Add `generate_grounded_doc(spec, spans)` in
   `crates/rheo-host/src/holon_router.rs` (shared by CLI, MCP, and `rheo-serve`):
   pick a block skeleton (`definition`, `mechanism`, `constraints`, `examples`),
@@ -90,7 +90,7 @@
   drops/flags both on revision and returns `0` unspanned claims and `0` silent
   contradictions.
 
-- `[ ]` **V16.6 — Task-outline executor (`run_task`) + `distill` across MCP, OpenAI service, and CLI.**
+- `[x]` **V16.6 — Task-outline executor (`run_task`) + `distill` across MCP, OpenAI service, and CLI.**
   Parse structured `- [ ] **ID — Title.** ... Falsifier: ...` task items from
   `tasks.md` or inline prompt text inside `crates/rheo-host/src/holon_router.rs`.
   Expose:

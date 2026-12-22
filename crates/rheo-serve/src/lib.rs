@@ -1547,10 +1547,7 @@ impl Server {
         let _ = fs::remove_file(session_path(&self.host, &session));
         let _ = fs::remove_file(session_images_path(&self.host, &session));
         let _ = fs::remove_file(conversation_path(&self.host, &session));
-        let _ = rheo_host::privacy::PrivateStore::forget_party(
-            &cache.join("private"),
-            &session,
-        );
+        let _ = rheo_host::privacy::PrivateStore::forget_party(&cache.join("private"), &session);
         let _ = fs::remove_file(cache.join(LAST_DOCUMENTS));
         let _ = fs::remove_file(cache.join(LAST_IMAGES));
         if reader {
@@ -2375,6 +2372,11 @@ impl Server {
         {
             return Ok(intent);
         }
+        // A task-outline or distill prompt routes straight into the undivided
+        // holon core so OpenAI-compatible clients share CLI/MCP behavior.
+        if let Some(intent) = self.holon_task_or_distill_answer(&user, json) {
+            return Ok(intent);
+        }
         // A writing request is planned from attested model/library findings
         // on every surface; it owns the turn even when a reference attachment
         // is present, and renders plain text unless JSON mode was requested.
@@ -2921,9 +2923,8 @@ impl Server {
                             // definition probe before returning Unknown.
                             if let Some(reframed) =
                                 rheo_host::holon_router::rewrite_for_suspension(question)
-                                && let Ok(retry) = self.reader_answer_paths(
-                                    &paths, &reframed, documents, false, None,
-                                )
+                                && let Ok(retry) = self
+                                    .reader_answer_paths(&paths, &reframed, documents, false, None)
                                 && !retry.trim().is_empty()
                                 && !retry.trim().starts_with("unknown:")
                                 && !retry.trim().starts_with("no:")
@@ -2932,9 +2933,7 @@ impl Server {
                                 )
                                 .is_ok()
                             {
-                                Ok(Intent::Observed(format!(
-                                    "source: global library\n{retry}"
-                                )))
+                                Ok(Intent::Observed(format!("source: global library\n{retry}")))
                             } else {
                                 Ok(Intent::Refuse(format!(
                                     "unknown: {}\nnext: {}",
@@ -4306,6 +4305,113 @@ impl Server {
             return None;
         }
         Some(format!("{}. {}", assertions.join(". "), question.trim()))
+    }
+
+    fn holon_task_or_distill_answer(&self, user: &str, json: bool) -> Option<Intent> {
+        let trimmed = user.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("distill:").map(|_| &trimmed[8..]) {
+            let mut code = None;
+            let mut target = String::new();
+            let mut action = None;
+            let mut arg = None;
+            let mut outcome = "verified".to_string();
+            let mut party = "serve".to_string();
+            for part in rest.split([',', ';']) {
+                let Some((k, v)) = part.split_once('=') else {
+                    continue;
+                };
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim();
+                match key.as_str() {
+                    "code" => code = Some(val.to_string()),
+                    "target" => target = val.to_string(),
+                    "action" => action = Some(val.to_string()),
+                    "arg" => arg = Some(val.to_string()),
+                    "outcome" => outcome = val.to_string(),
+                    "party" => party = val.to_string(),
+                    _ => {}
+                }
+            }
+            let (Some(code), Some(action)) = (code, action) else {
+                return Some(Intent::Refuse(
+                    "distill: expected `distill: code=<code>, target=<target>, action=<kind>, arg=<arg>`"
+                        .to_string(),
+                ));
+            };
+            let arg = arg.unwrap_or_else(|| target.clone());
+            let failure = rheo_host::holon_router::FailureSignature::new(&code, &target, "");
+            let rule =
+                rheo_host::holon_router::compile_causal_rule(&failure, &action, &arg, &outcome);
+            let model_dir = rheo_host::privacy::model_dir_for(Some(self.host.root()));
+            let stage = match rheo_host::holon_router::record_causal_rule(
+                self.host.root(),
+                model_dir.as_deref(),
+                &party,
+                &rule,
+            ) {
+                Ok(Some(rheo_host::privacy::StageOutcome::Promoted(_))) => "promoted",
+                Ok(Some(rheo_host::privacy::StageOutcome::Staged)) => "staged",
+                Ok(Some(rheo_host::privacy::StageOutcome::AlreadySeen)) => "already_seen",
+                Ok(None) => "private_only",
+                Err(error) => return Some(Intent::Refuse(format!("distill: {error}"))),
+            };
+            let text = format!(
+                "distilled {} ({}): {} -> {}({}) [{}]",
+                rule.key(),
+                stage,
+                rule.code,
+                rule.action_kind,
+                rule.action_template,
+                rule.postcondition
+            );
+            return Some(if json {
+                Intent::Direct(json!({
+                    "status": "ok",
+                    "kind": "distill",
+                    "key": rule.key(),
+                    "code": rule.code,
+                    "action_kind": rule.action_kind,
+                    "action_template": rule.action_template,
+                    "postcondition": rule.postcondition,
+                    "stage": stage,
+                    "answer": text,
+                }))
+            } else {
+                Intent::Observed(text)
+            });
+        }
+        if (trimmed.contains("- [ ] **") || trimmed.contains("- `[ ]` **"))
+            && trimmed.contains("Falsifier:")
+        {
+            let items = rheo_host::holon_router::parse_tasks_md(trimmed);
+            let first = items.first()?;
+            let report =
+                rheo_host::holon_router::run_task_item(self.host.root(), None, first, false)
+                    .ok()?;
+            let text = format!(
+                "task {} ({}): {}\nfalsifier: {}\nwitness: {}",
+                report.id,
+                report.status,
+                first.title,
+                report.command.as_deref().unwrap_or("none"),
+                report.witness
+            );
+            return Some(if json {
+                Intent::Direct(json!({
+                    "status": report.status,
+                    "kind": "task_preview",
+                    "id": report.id,
+                    "title": first.title,
+                    "command": report.command,
+                    "witness": report.witness,
+                    "answer": text,
+                }))
+            } else {
+                Intent::Observed(text)
+            });
+        }
+        None
     }
 
     fn writing_answer(
@@ -5981,7 +6087,10 @@ impl Server {
                         .and_then(Value::as_str)
                         .ok_or_else(|| (-32602, "path is required with `sections`".to_string()))?;
                     let arr = sections_val.as_array().ok_or_else(|| {
-                        (-32602, "`sections` must be an array of slice objects".to_string())
+                        (
+                            -32602,
+                            "`sections` must be an array of slice objects".to_string(),
+                        )
                     })?;
                     let mut items = Vec::with_capacity(arr.len());
                     for row in arr {
@@ -6068,12 +6177,12 @@ impl Server {
                     })?;
                     let mut items = Vec::with_capacity(arr.len());
                     for row in arr {
-                        let pat = row
-                            .as_str()
-                            .filter(|s| !s.is_empty())
-                            .ok_or_else(|| {
-                                (-32602, "`patterns` entries must be non-empty strings".to_string())
-                            })?;
+                        let pat = row.as_str().filter(|s| !s.is_empty()).ok_or_else(|| {
+                            (
+                                -32602,
+                                "`patterns` entries must be non-empty strings".to_string(),
+                            )
+                        })?;
                         items.push(rheo_host::insight::GrepBatchItem {
                             pattern: pat.to_string(),
                             path: default_path.clone(),
@@ -6087,12 +6196,12 @@ impl Server {
                     rheo_host::insight::grep_batch_report(self.host.root(), &items)
                         .map_err(|error| (-32602, error))
                 } else {
-                    let pattern = args
-                        .get("pattern")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| {
-                            (-32602, "pattern (or patterns/greps) is required".to_string())
-                        })?;
+                    let pattern = args.get("pattern").and_then(Value::as_str).ok_or_else(|| {
+                        (
+                            -32602,
+                            "pattern (or patterns/greps) is required".to_string(),
+                        )
+                    })?;
                     let options = GrepOptions {
                         path: default_path,
                         regex: default_regex,
@@ -6217,7 +6326,10 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
     } else {
         None
     };
-    let (text, source_name) = match documents.iter().find(|document| !is_code_document(document)) {
+    let (text, source_name) = match documents
+        .iter()
+        .find(|document| !is_code_document(document))
+    {
         Some(document) => (document.text.as_str(), document.name.as_str()),
         None => (inline_premises.as_deref()?, "prompt"),
     };
@@ -6225,84 +6337,82 @@ fn truth_query_intent(prompt: &str, documents: &[Document], json_mode: bool) -> 
         && let Ok(outcome) = rheo_reason::first_order::evaluate_document(text, &statement)
     {
         return Some({
-                    let label = outcome.truth.label();
-                    let explanation = match outcome.truth {
-                        rheo_reason::propositional::Truth::True => {
-                            "the premises entail the statement"
-                        }
-                        rheo_reason::propositional::Truth::False => {
-                            "the premises entail the negation of the statement"
-                        }
-                        rheo_reason::propositional::Truth::Uncertain => {
-                            "the premises entail neither the statement nor its negation; models exist for both sides"
-                        }
-                    };
-                    let mut lines: Vec<usize> = outcome.premises.clone();
-                    lines.sort_unstable();
-                    lines.dedup();
-                    let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
-                    if json_mode {
-                        let row = json!({
-                            "label": "answer",
-                            "detail": label,
-                            "answer": label,
-                            "basis": "first_order_tableau",
-                            "explanation": explanation,
-                            "proof_kind": outcome.proof_kind,
-                            "predicates": outcome.predicates,
-                            "terms": outcome.terms,
-                            "steps": outcome.steps,
-                            "branches": outcome.branches,
-                            "readings": outcome.readings,
-                            "model_terms": outcome.model_terms,
-                            "spans": spans,
-                            "missing_links": outcome.missing_links.iter().map(|link| json!({
-                                "kind": link.kind.code(),
-                                "detail": link.detail,
-                                "frames": link.frame_keys,
-                            })).collect::<Vec<_>>(),
-                            "abductive_probes": outcome.probes.probes.iter().map(|probe| probe.to_json()).collect::<Vec<_>>(),
-                            "reading_digest": outcome.reading_digest,
-                        });
-                        Intent::Direct(json!({
-                            "status": "ok",
-                            "reason_code": "answered",
-                            "rows": [row],
-                            "source": {"kind": "explicit", "target": source_name},
-                        }))
-                    } else {
-                        let mut text = format!(
-                            "answer: {label}\nbasis: first-order {} over {} predicate(s), {} constant(s); {explanation}",
-                            outcome.proof_kind, outcome.predicates, outcome.terms
-                        );
-                        if outcome.proof_kind == "model-pair" {
-                            text.push_str(&format!(
-                                "\nmodels: both sides satisfiable with {} and {} term(s)",
-                                outcome.model_terms.first().copied().unwrap_or(0),
-                                outcome.model_terms.get(1).copied().unwrap_or(0)
-                            ));
-                        }
-                        if outcome.readings > 1 {
-                            text.push_str(&format!(
-                                "\nreadings: {} agreeing reading(s)",
-                                outcome.readings
-                            ));
-                        }
-                        for link in &outcome.missing_links {
-                            text.push_str(&format!("\nmissing: {}", link.detail));
-                        }
-                        for probe in &outcome.probes.probes {
-                            text.push_str(&format!(
-                                "\nprobe: {} · {} · hypothetical",
-                                probe.kind.label(),
-                                probe.gap
-                            ));
-                        }
-                        if !spans.is_empty() {
-                            text.push_str(&format!("\nspans: {}", spans.join(", ")));
-                        }
-                        Intent::Observed(text)
-                    }
+            let label = outcome.truth.label();
+            let explanation = match outcome.truth {
+                rheo_reason::propositional::Truth::True => "the premises entail the statement",
+                rheo_reason::propositional::Truth::False => {
+                    "the premises entail the negation of the statement"
+                }
+                rheo_reason::propositional::Truth::Uncertain => {
+                    "the premises entail neither the statement nor its negation; models exist for both sides"
+                }
+            };
+            let mut lines: Vec<usize> = outcome.premises.clone();
+            lines.sort_unstable();
+            lines.dedup();
+            let spans: Vec<String> = lines.iter().map(|line| format!("p{line}")).collect();
+            if json_mode {
+                let row = json!({
+                    "label": "answer",
+                    "detail": label,
+                    "answer": label,
+                    "basis": "first_order_tableau",
+                    "explanation": explanation,
+                    "proof_kind": outcome.proof_kind,
+                    "predicates": outcome.predicates,
+                    "terms": outcome.terms,
+                    "steps": outcome.steps,
+                    "branches": outcome.branches,
+                    "readings": outcome.readings,
+                    "model_terms": outcome.model_terms,
+                    "spans": spans,
+                    "missing_links": outcome.missing_links.iter().map(|link| json!({
+                        "kind": link.kind.code(),
+                        "detail": link.detail,
+                        "frames": link.frame_keys,
+                    })).collect::<Vec<_>>(),
+                    "abductive_probes": outcome.probes.probes.iter().map(|probe| probe.to_json()).collect::<Vec<_>>(),
+                    "reading_digest": outcome.reading_digest,
+                });
+                Intent::Direct(json!({
+                    "status": "ok",
+                    "reason_code": "answered",
+                    "rows": [row],
+                    "source": {"kind": "explicit", "target": source_name},
+                }))
+            } else {
+                let mut text = format!(
+                    "answer: {label}\nbasis: first-order {} over {} predicate(s), {} constant(s); {explanation}",
+                    outcome.proof_kind, outcome.predicates, outcome.terms
+                );
+                if outcome.proof_kind == "model-pair" {
+                    text.push_str(&format!(
+                        "\nmodels: both sides satisfiable with {} and {} term(s)",
+                        outcome.model_terms.first().copied().unwrap_or(0),
+                        outcome.model_terms.get(1).copied().unwrap_or(0)
+                    ));
+                }
+                if outcome.readings > 1 {
+                    text.push_str(&format!(
+                        "\nreadings: {} agreeing reading(s)",
+                        outcome.readings
+                    ));
+                }
+                for link in &outcome.missing_links {
+                    text.push_str(&format!("\nmissing: {}", link.detail));
+                }
+                for probe in &outcome.probes.probes {
+                    text.push_str(&format!(
+                        "\nprobe: {} · {} · hypothetical",
+                        probe.kind.label(),
+                        probe.gap
+                    ));
+                }
+                if !spans.is_empty() {
+                    text.push_str(&format!("\nspans: {}", spans.join(", ")));
+                }
+                Intent::Observed(text)
+            }
         });
     }
     Some(
@@ -8800,11 +8910,7 @@ fn split_clause_key_value(sentence: &str) -> Option<(String, String, bool)> {
                 continue;
             }
             let polarity = !pivot.contains("not");
-            let pred_base = pivot
-                .trim()
-                .trim_end_matches(" not")
-                .trim()
-                .to_string();
+            let pred_base = pivot.trim().trim_end_matches(" not").trim().to_string();
             // Include a trailing passive participle (`is entered` vs `is governed`)
             // so distinct passive predicates never collide under `{subject}|is`.
             let first_rest = rest
@@ -8830,10 +8936,15 @@ fn extract_numbers(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
-        if ch.is_ascii_digit() || (ch == '.' && !current.is_empty()) || (ch == ',' && !current.is_empty()) {
+        if ch.is_ascii_digit()
+            || (ch == '.' && !current.is_empty())
+            || (ch == ',' && !current.is_empty())
+        {
             current.push(ch);
         } else if !current.is_empty() {
-            let cleaned = current.trim_matches(|c| c == '.' || c == ',').replace(',', "");
+            let cleaned = current
+                .trim_matches(|c| c == '.' || c == ',')
+                .replace(',', "");
             if !cleaned.is_empty() {
                 out.push(cleaned);
             }
@@ -8841,7 +8952,9 @@ fn extract_numbers(text: &str) -> Vec<String> {
         }
     }
     if !current.is_empty() {
-        let cleaned = current.trim_matches(|c| c == '.' || c == ',').replace(',', "");
+        let cleaned = current
+            .trim_matches(|c| c == '.' || c == ',')
+            .replace(',', "");
         if !cleaned.is_empty() {
             out.push(cleaned);
         }
@@ -8859,11 +8972,7 @@ fn extract_diff_clauses(document: &Document) -> Vec<DiffClause> {
             }
             let (key, value, polarity) = match split_clause_key_value(&compact) {
                 Some(parts) => parts,
-                None => (
-                    compact.to_ascii_lowercase(),
-                    String::new(),
-                    true,
-                ),
+                None => (compact.to_ascii_lowercase(), String::new(), true),
             };
             let numbers = extract_numbers(&compact);
             clauses.push(DiffClause {
@@ -8909,7 +9018,18 @@ fn two_doc_structural_diff(documents: &[Document], json: bool) -> Intent {
                 w.len() >= 3
                     && !matches!(
                         *w,
-                        "the" | "and" | "for" | "with" | "from" | "that" | "this" | "shall" | "must" | "are" | "was" | "were"
+                        "the"
+                            | "and"
+                            | "for"
+                            | "with"
+                            | "from"
+                            | "that"
+                            | "this"
+                            | "shall"
+                            | "must"
+                            | "are"
+                            | "was"
+                            | "were"
                     )
             })
             .map(str::to_string)
@@ -9001,6 +9121,9 @@ fn two_doc_structural_diff(documents: &[Document], json: bool) -> Intent {
         .collect();
 
     let differs = !revised.is_empty() || !removed.is_empty() || !added.is_empty();
+    let interference =
+        rheo_host::holon_router::compare_sources(&left.name, &left.text, &right.name, &right.text);
+    let interference_text = rheo_host::holon_router::render_interference(&interference);
     let mut lines = vec![format!(
         "comparison: {} vs {} (coverage 2/2)",
         left.name, right.name
@@ -9014,6 +9137,9 @@ fn two_doc_structural_diff(documents: &[Document], json: bool) -> Intent {
     }
     for line in &added {
         lines.push(format!("added: {line}"));
+    }
+    if !interference_text.is_empty() {
+        lines.push(format!("interference:\n{interference_text}"));
     }
     lines.push(format!(
         "verdict: {}",
@@ -9030,6 +9156,7 @@ fn two_doc_structural_diff(documents: &[Document], json: bool) -> Intent {
             "revised": revised.iter().map(|(o, n, r)| json!({"from": o, "to": n, "reason": r})).collect::<Vec<_>>(),
             "removed": removed,
             "added": added,
+            "interference": interference,
             "differs": differs,
             "cites": [left.name, right.name],
             "source": {"kind": "explicit", "target": format!("{} vs {}", left.name, right.name)},
@@ -9197,8 +9324,18 @@ fn extract_cross_check_claims(answer: &str) -> Vec<CrossCheckClaim> {
             if subject.len() >= 5
                 && !matches!(
                     subject,
-                    "there" | "these" | "those" | "their" | "study" | "trial" | "results"
-                        | "agreement" | "document" | "section" | "company" | "party"
+                    "there"
+                        | "these"
+                        | "those"
+                        | "their"
+                        | "study"
+                        | "trial"
+                        | "results"
+                        | "agreement"
+                        | "document"
+                        | "section"
+                        | "company"
+                        | "party"
                 )
                 && predicate.len() >= 2
                 && !value.is_empty()
@@ -10663,7 +10800,10 @@ mod tests {
                 rheo_effect::response::render::check_data_register(text).is_ok(),
                 "{text}"
             );
-            assert!(!text.contains("I'm") && !text.contains("certainly"), "{text}");
+            assert!(
+                !text.contains("I'm") && !text.contains("certainly"),
+                "{text}"
+            );
         }
         let second = chat("bob-session", "what is a closure?");
         let second_text = serde_json::to_string(&second).unwrap();
@@ -10671,8 +10811,8 @@ mod tests {
             !second_text.contains("ALICE_ZEPHYR_SECRET"),
             "other session leaked private fact: {second_text}"
         );
-        let episodes = std::fs::read_to_string(dir.join("models/episodes.jsonl"))
-            .expect("episode stream");
+        let episodes =
+            std::fs::read_to_string(dir.join("models/episodes.jsonl")).expect("episode stream");
         assert!(!episodes.contains("ALICE_ZEPHYR_SECRET"), "{episodes}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -12290,7 +12430,8 @@ mod tests {
                 text: "b".to_string(),
             },
         ];
-        let raw = "unknown: /home/u/.local/state/rheo/cache/reader/doc0.pdf vs cache/reader/doc1.pdf";
+        let raw =
+            "unknown: /home/u/.local/state/rheo/cache/reader/doc0.pdf vs cache/reader/doc1.pdf";
         assert_eq!(
             mask_upload_paths(raw, &docs, cache),
             "unknown: mutual_nda.pdf vs nda_amendment.pdf"
@@ -12319,9 +12460,75 @@ mod tests {
         assert!(text.contains("base.pdf vs amendment.pdf"), "{text}");
         assert!(text.contains("shared: 1"), "{text}");
         assert!(text.contains("revised"), "{text}");
-        assert!(text.contains("3 years") && text.contains("5 years"), "{text}");
-        assert!(text.contains("removed:") && text.contains("added:"), "{text}");
+        assert!(
+            text.contains("3 years") && text.contains("5 years"),
+            "{text}"
+        );
+        assert!(
+            text.contains("removed:") && text.contains("added:"),
+            "{text}"
+        );
+        assert!(
+            text.contains("interference:") && text.contains("constructive:"),
+            "{text}"
+        );
         assert!(!text.contains("/cache/"), "{text}");
+
+        let Intent::Direct(payload) = two_doc_structural_diff(&docs, true) else {
+            panic!("expected direct json diff");
+        };
+        assert!(
+            payload["interference"]["constructive"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty()),
+            "{payload}"
+        );
+    }
+
+    #[test]
+    fn serve_routes_distill_and_inline_task_preview() {
+        let dir = rheo_host::test_support::temp_crate("serve-holon", &[]);
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+
+        let distilled = service
+            .holon_task_or_distill_answer(
+                "distill: code=E0425, target=secret_file.rs, action=snapshot_files, arg=overlay(secret_file.rs), party=serve_a",
+                true,
+            )
+            .expect("distill intent");
+        let Intent::Direct(payload) = distilled else {
+            panic!("expected direct distill payload");
+        };
+        assert_eq!(payload["action_template"], "overlay(?file)", "{payload}");
+        assert!(!payload.to_string().contains("secret_file"), "{payload}");
+
+        let task = service
+            .holon_task_or_distill_answer(
+                "- `[ ]` **S1 — Check.** Run check. Falsifier: `true`.",
+                true,
+            )
+            .expect("task intent");
+        let Intent::Direct(task_payload) = task else {
+            panic!("expected direct task payload");
+        };
+        assert_eq!(task_payload["status"], "preview", "{task_payload}");
+        assert_eq!(task_payload["id"], "S1", "{task_payload}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -12330,7 +12537,9 @@ mod tests {
             uri: "upload://notes.md".to_string(),
             name: "notes.md".to_string(),
             mime: "text/markdown",
-            text: "Bob claimed that the service is down. Alice observed that the service is not down.".to_string(),
+            text:
+                "Bob claimed that the service is down. Alice observed that the service is not down."
+                    .to_string(),
         };
         let Some(Intent::Observed(text)) =
             attribution_tier_answer("Is there a contradiction in what happened?", &doc, false)
@@ -12338,7 +12547,10 @@ mod tests {
             panic!("expected attribution tier answer");
         };
         assert!(text.contains("observed (notes.md p1)"), "{text}");
-        assert!(text.contains("attributed (notes.md p1, unverified report)"), "{text}");
+        assert!(
+            text.contains("attributed (notes.md p1, unverified report)"),
+            "{text}"
+        );
         assert!(text.contains("observed overrides attributed"), "{text}");
     }
 

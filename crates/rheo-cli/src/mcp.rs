@@ -49,6 +49,7 @@ struct SessionCache {
     views: BTreeMap<PathBuf, WorkspaceView>,
     conversations: BTreeMap<String, ConversationState>,
     recent_acts: BTreeMap<String, Vec<String>>,
+    pending_failures: BTreeMap<String, rheo_host::holon_router::FailureSignature>,
 }
 
 fn record_mcp_chain(
@@ -61,6 +62,42 @@ fn record_mcp_chain(
     structured: &mut Value,
 ) {
     let key = conversation_key(root, party);
+    if is_error {
+        if let Some(failure) =
+            rheo_host::holon_router::extract_failure_signature(canonical, content)
+        {
+            let recalled_rules =
+                rheo_host::holon_router::recall_causal_rules(root, party).unwrap_or_default();
+            if let Some(proposal) =
+                rheo_host::holon_router::plan_self_heal(&failure, &recalled_rules)
+            {
+                if let Some(object) = structured.as_object_mut() {
+                    object.insert(
+                        "self_heal".to_string(),
+                        serde_json::to_value(&proposal).unwrap_or(Value::Null),
+                    );
+                }
+                if !content.ends_with('\n') {
+                    content.push('\n');
+                }
+                content.push_str(&format!(
+                    "self-heal: {}({}) — {}\n",
+                    proposal.action_kind, proposal.argument, proposal.rationale
+                ));
+            }
+            sessions.pending_failures.insert(key.clone(), failure);
+        }
+    } else if let Some(failure) = sessions.pending_failures.remove(&key) {
+        let rule = rheo_host::holon_router::compile_causal_rule(
+            &failure,
+            canonical,
+            &failure.target,
+            "verified",
+        );
+        let model_dir = rheo_host::privacy::model_dir_for(Some(root));
+        let _ =
+            rheo_host::holon_router::record_causal_rule(root, model_dir.as_deref(), party, &rule);
+    }
     let history = sessions.recent_acts.entry(key).or_default();
     let refused_tag = format!("{canonical}:refused");
     if is_error {
@@ -81,14 +118,16 @@ fn record_mcp_chain(
         history.push(refused_tag);
     } else {
         let verified_tag = format!("{canonical}:verified");
-        if history.last().is_some_and(|last| last.ends_with(":refused")) {
+        if history
+            .last()
+            .is_some_and(|last| last.ends_with(":refused"))
+        {
             let mut steps = history.clone();
             steps.push(verified_tag.clone());
             let chain = rheo_host::holon_router::OperatorChain::new(steps, "verified");
             if let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root)) {
-                let _ = rheo_host::holon_router::record_operator_chain(
-                    root, &model_dir, party, &chain,
-                );
+                let _ =
+                    rheo_host::holon_router::record_operator_chain(root, &model_dir, party, &chain);
             } else if let Ok(store) = rheo_host::privacy::PrivateStore::open(root, party) {
                 let _ = store.record(rheo_host::privacy::PrivateEpisode {
                     id: chain.key(),
@@ -249,10 +288,13 @@ fn operation_mutates(operation: &crate::operations::Operation) -> bool {
         | crate::operations::Operation::InspectVideo(_)
         | crate::operations::Operation::Verify(_)
         | crate::operations::Operation::Gate(_)
+        | crate::operations::Operation::Compare(_)
         | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
         crate::operations::Operation::Undo(_) => true,
+        crate::operations::Operation::Distill(_) => true,
+        crate::operations::Operation::RunTask(args) => args.write,
         crate::operations::Operation::Optimize(args) => args.write,
         crate::operations::Operation::GenerateCode(args) => args.write,
         crate::operations::Operation::Move(_) => true,
@@ -270,6 +312,9 @@ fn operation_attaches_snapshot(operation: &crate::operations::Operation) -> bool
         | crate::operations::Operation::Review(_)
         | crate::operations::Operation::InspectImage(_)
         | crate::operations::Operation::InspectVideo(_)
+        | crate::operations::Operation::RunTask(_)
+        | crate::operations::Operation::Distill(_)
+        | crate::operations::Operation::Compare(_)
         | crate::operations::Operation::Help { .. }
         | crate::operations::Operation::Demo { .. } => false,
         crate::operations::Operation::Edit(args) => args.write,
@@ -2136,7 +2181,9 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         });
     rheo_host::guidance::attach(&mut structured, guidance_question);
     let mut content = attach_uniform_report(content, &structured);
-    let chain_root = root.map(PathBuf::from).unwrap_or_else(|| operation_root(&operation));
+    let chain_root = root
+        .map(PathBuf::from)
+        .unwrap_or_else(|| operation_root(&operation));
     let chain_party = pending_conversation
         .as_ref()
         .map(|pending| pending.session.as_str())

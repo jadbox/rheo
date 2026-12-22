@@ -34,6 +34,7 @@ mod fix;
 mod gate;
 mod gc;
 mod generate;
+mod holon_cmd;
 mod image;
 mod insight;
 mod json_out;
@@ -176,7 +177,15 @@ fn emit_cli_episode(method: &str, error: bool, message: &str, ms: u128) {
     if std::env::var_os("RHEO_EPISODE_CHILD").is_some()
         || matches!(
             method,
-            "mcp" | "serve" | "logs" | "vision-reaper" | "help" | "version" | "--version" | "--help" | "-h"
+            "mcp"
+                | "serve"
+                | "logs"
+                | "vision-reaper"
+                | "help"
+                | "version"
+                | "--version"
+                | "--help"
+                | "-h"
         )
     {
         return;
@@ -374,6 +383,9 @@ fn run() -> Result<ExitCode, String> {
         Some("receipt") => return receipt::receipt_command(&raw[1..]),
         Some("heal") => return receipt::heal_command(&raw[1..]),
         Some("gate") => return gate::gate_command(&raw[1..]),
+        Some("task") => return holon_cmd::task_command(&raw[1..]),
+        Some("distill") => return holon_cmd::distill_command(&raw[1..]),
+        Some("compare") => return holon_cmd::compare_command(&raw[1..]),
         Some("gc") => return gc::gc_command(&raw[1..]),
         Some("optimize") => return optimize::optimize_command(&raw[1..]),
         Some("generate") => return generate::command(&raw[1..]),

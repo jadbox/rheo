@@ -377,10 +377,7 @@ pub fn check_mechanism_fit(question: &str, answer: &str) -> Result<(), Mechanism
     };
     let has_mechanism = haystack.iter().any(|line| {
         let lower = line.to_ascii_lowercase();
-        lower.contains(&subject)
-            && MECHANISM_VERBS
-                .iter()
-                .any(|verb| lower.contains(verb))
+        lower.contains(&subject) && MECHANISM_VERBS.iter().any(|verb| lower.contains(verb))
     });
     if has_mechanism {
         Ok(())
@@ -495,6 +492,638 @@ pub fn project_interference(
     report
 }
 
+// ---- Parametric 1-shot causal rules (V16.2) --------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailureSignature {
+    pub code: String,
+    pub target: String,
+    pub detail: String,
+}
+
+impl FailureSignature {
+    pub fn new(code: &str, target: &str, detail: &str) -> Self {
+        Self {
+            code: code.trim().to_ascii_lowercase(),
+            target: target.trim().to_string(),
+            detail: detail.trim().to_string(),
+        }
+    }
+}
+
+/// Parametric 1-shot rule with typed holes (`?file`, `?sym`, `?subject`).
+/// Generalizes one verified recovery so turn 2 fires on renamed inputs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CausalRule {
+    pub code: String,
+    pub action_kind: String,
+    pub action_template: String,
+    pub postcondition: String,
+    pub hits: usize,
+}
+
+impl CausalRule {
+    pub fn key(&self) -> String {
+        format!(
+            "rule:{}",
+            crate::learn::short_digest(&format!(
+                "{}|{}|{}|{}",
+                self.code, self.action_kind, self.action_template, self.postcondition
+            ))
+        )
+    }
+
+    pub fn to_candidate(&self) -> BlindedCandidate {
+        BlindedCandidate {
+            kind: "causal_rule".to_string(),
+            pattern: json!({
+                "kind": "causal_rule",
+                "code": self.code,
+                "action_kind": self.action_kind,
+                "action_template": self.action_template,
+                "postcondition": self.postcondition,
+            }),
+            tags: BTreeSet::from(["causal_rule".to_string(), self.postcondition.clone()]),
+        }
+    }
+
+    pub fn instantiate(&self, failure: &FailureSignature) -> Option<String> {
+        if self.code != failure.code {
+            return None;
+        }
+        let target = if failure.target.trim().is_empty() {
+            return None;
+        } else {
+            failure.target.trim()
+        };
+        Some(
+            self.action_template
+                .replace("?file", target)
+                .replace("?sym", target)
+                .replace("?subject", target),
+        )
+    }
+}
+
+/// Compile one verified failure→fix episode into a parametric `CausalRule`.
+/// Replaces concrete file paths, symbols, or subjects with typed holes.
+pub fn compile_causal_rule(
+    failure: &FailureSignature,
+    action_kind: &str,
+    action_arg: &str,
+    postcondition: &str,
+) -> CausalRule {
+    let hole = if action_arg.contains('/')
+        || action_arg.contains(".rs")
+        || action_arg.contains(".wgsl")
+        || action_arg.contains(".md")
+        || failure.target.contains('/')
+        || failure.target.ends_with(".rs")
+        || failure.target.ends_with(".wgsl")
+        || failure.target.ends_with(".md")
+    {
+        "?file"
+    } else if failure.code.contains("mechanism") || failure.code.contains("definition") {
+        "?subject"
+    } else {
+        "?sym"
+    };
+    let template = if !failure.target.is_empty() && action_arg.contains(&failure.target) {
+        action_arg.replace(&failure.target, hole)
+    } else {
+        hole.to_string()
+    };
+    CausalRule {
+        code: failure.code.clone(),
+        action_kind: action_kind.trim().to_ascii_lowercase(),
+        action_template: template,
+        postcondition: postcondition.trim().to_ascii_lowercase(),
+        hits: 1,
+    }
+}
+
+pub fn match_causal_rule(
+    failure: &FailureSignature,
+    rules: &[CausalRule],
+) -> Option<(CausalRule, String)> {
+    rules
+        .iter()
+        .find_map(|rule| rule.instantiate(failure).map(|arg| (rule.clone(), arg)))
+}
+
+/// Persist a 1-shot `CausalRule` in the party's private store immediately and
+/// stage a blinded copy for `k >= 2` shared promotion.
+pub fn record_causal_rule(
+    root: &Path,
+    model_dir: Option<&Path>,
+    party: &str,
+    rule: &CausalRule,
+) -> Result<Option<StageOutcome>, String> {
+    let store = PrivateStore::open(root, party)?;
+    store.record(PrivateEpisode {
+        id: rule.key(),
+        party: party.to_string(),
+        session: party.to_string(),
+        act: "causal_rule".to_string(),
+        raw_facts: vec![format!("{} -> {}", rule.code, rule.action_kind)],
+        claims: Vec::new(),
+        prompts: Vec::new(),
+        paths: Vec::new(),
+        symbols: Vec::new(),
+        quotes: Vec::new(),
+        proofs: Vec::new(),
+        outcome: rule.postcondition.clone(),
+        structure: serde_json::to_value(rule).unwrap_or(Value::Null),
+    })?;
+    if let Some(model_dir) = model_dir {
+        Ok(Some(privacy::stage_candidate(
+            model_dir,
+            party,
+            &rule.to_candidate(),
+        )?))
+    } else {
+        Ok(None)
+    }
+}
+
+pub fn recall_causal_rules(root: &Path, party: &str) -> Result<Vec<CausalRule>, String> {
+    let store = PrivateStore::open(root, party)?;
+    let mut out = Vec::new();
+    for episode in store.load()? {
+        if episode.act != "causal_rule" {
+            continue;
+        }
+        if let Ok(rule) = serde_json::from_value::<CausalRule>(episode.structure) {
+            out.push(rule);
+        }
+    }
+    Ok(out)
+}
+
+// ---- Live cross-source comparison (V16.3) ----------------------------------
+
+pub fn extract_claims(source: &str, text: &str) -> Vec<InterferenceClaim> {
+    let mut claims = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim().trim_start_matches(['-', '*']).trim();
+        if trimmed.len() < 8
+            || trimmed.starts_with('#')
+            || trimmed.starts_with("```")
+            || trimmed.starts_with('|')
+        {
+            continue;
+        }
+        let span = format!("line:{}", idx + 1);
+        for part in trimmed.split(['.', ';']) {
+            let sentence = part.trim();
+            if sentence.len() < 8 {
+                continue;
+            }
+            claims.push(InterferenceClaim {
+                source: source.to_string(),
+                span: span.clone(),
+                text: sentence.to_string(),
+            });
+        }
+    }
+    claims
+}
+
+/// Shared text rendering for two-slit cross-source interference reports.
+pub fn render_interference(report: &InterferenceReport) -> String {
+    let mut lines = Vec::new();
+    for (left, right) in &report.constructive {
+        lines.push(format!(
+            "constructive: {} ({}:{}) == {} ({}:{})",
+            left.text, left.source, left.span, right.text, right.source, right.span
+        ));
+    }
+    for pair in &report.destructive {
+        lines.push(format!(
+            "destructive: {} ({}:{}) vs {} ({}:{})",
+            pair.left.text,
+            pair.left.source,
+            pair.left.span,
+            pair.right.text,
+            pair.right.source,
+            pair.right.span
+        ));
+    }
+    for gap in &report.left_only {
+        lines.push(format!(
+            "left_only: {} ({}:{})",
+            gap.text, gap.source, gap.span
+        ));
+    }
+    for gap in &report.right_only {
+        lines.push(format!(
+            "right_only: {} ({}:{})",
+            gap.text, gap.source, gap.span
+        ));
+    }
+    lines.join("\n")
+}
+
+/// Extract a structured `FailureSignature` from tool refusal text so MCP,
+/// `run_task`, and `rheo-serve` share one self-heal classification path.
+pub fn extract_failure_signature(canonical: &str, text: &str) -> Option<FailureSignature> {
+    let lower = text.to_ascii_lowercase();
+    let code = if lower.contains("missing_mechanism") {
+        "missing_mechanism"
+    } else if lower.contains("missing_definition") {
+        "missing_definition"
+    } else if lower.contains("snapshot_files") || lower.contains("unresolved import") {
+        "missing_snapshot_files"
+    } else if lower.contains("e0425") {
+        "e0425"
+    } else if lower.contains("ambiguous") || lower.contains("multiple matches") {
+        "ambiguous_match"
+    } else {
+        return None;
+    };
+    let target = text
+        .split('`')
+        .nth(1)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| canonical.to_string());
+    let detail = text.lines().next().unwrap_or(text).trim().to_string();
+    Some(FailureSignature::new(code, &target, &detail))
+}
+
+pub fn compare_sources(
+    left_source: &str,
+    left_text: &str,
+    right_source: &str,
+    right_text: &str,
+) -> InterferenceReport {
+    let left = extract_claims(left_source, left_text);
+    let right = extract_claims(right_source, right_text);
+    project_interference(&left, &right)
+}
+
+// ---- 1-step CEGIS self-heal planner (V16.4) --------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelfHealProposal {
+    pub action_kind: String,
+    pub argument: String,
+    pub rationale: String,
+    pub rule_key: Option<String>,
+}
+
+/// Propose one concrete recovery action for a structured failure. Recalled
+/// 1-shot `CausalRule`s take precedence over built-in recovery heuristics.
+pub fn plan_self_heal(
+    failure: &FailureSignature,
+    recalled_rules: &[CausalRule],
+) -> Option<SelfHealProposal> {
+    if let Some((rule, arg)) = match_causal_rule(failure, recalled_rules) {
+        return Some(SelfHealProposal {
+            action_kind: rule.action_kind.clone(),
+            argument: arg,
+            rationale: format!("recalled 1-shot rule for `{}`", failure.code),
+            rule_key: Some(rule.key()),
+        });
+    }
+    match failure.code.as_str() {
+        "missing_snapshot_files" | "e0425" => Some(SelfHealProposal {
+            action_kind: "snapshot_files".to_string(),
+            argument: failure.target.clone(),
+            rationale: "overlay missing dirty sibling file into gate worktree".to_string(),
+            rule_key: None,
+        }),
+        "ambiguous_match" => Some(SelfHealProposal {
+            action_kind: "symbol_scope".to_string(),
+            argument: failure.target.clone(),
+            rationale: "scope old_string inside its enclosing symbol".to_string(),
+            rule_key: None,
+        }),
+        "missing_mechanism" => rewrite_for_suspension(&format!("What does {} do?", failure.target))
+            .map(|reframed| SelfHealProposal {
+                action_kind: "reframe_query".to_string(),
+                argument: reframed,
+                rationale: "reframe mechanism question into definition probe".to_string(),
+                rule_key: None,
+            }),
+        "missing_definition" => Some(SelfHealProposal {
+            action_kind: "request_source".to_string(),
+            argument: failure.target.clone(),
+            rationale: "no defining source is attested; suspend and request one".to_string(),
+            rule_key: None,
+        }),
+        _ => None,
+    }
+}
+
+// ---- Re-read-gated doc generation (V16.5) ----------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundedSpan {
+    pub slot: String,
+    pub source: String,
+    pub span: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroundedDocReport {
+    pub markdown: String,
+    pub filled_slots: Vec<String>,
+    pub unfilled_slots: Vec<String>,
+    pub dropped_contradictions: Vec<ContradictionPair>,
+    pub dropped_unspanned: usize,
+    pub unspanned_claims: usize,
+}
+
+/// Closed-loop doc generator: outline -> ground (attested spans only) ->
+/// audit via `project_interference` -> revise (drop contradicting claims).
+pub fn generate_grounded_doc(
+    title: &str,
+    outline: &[&str],
+    spans: &[GroundedSpan],
+    reference_claims: &[InterferenceClaim],
+) -> GroundedDocReport {
+    let mut lines = vec![format!("# {title}")];
+    let mut filled_slots = Vec::new();
+    let mut unfilled_slots = Vec::new();
+    let mut dropped_contradictions = Vec::new();
+    let mut dropped_unspanned = 0usize;
+    for slot in outline {
+        let mut accepted = Vec::new();
+        for span in spans.iter().filter(|item| item.slot == *slot) {
+            if span.source.trim().is_empty()
+                || span.span.trim().is_empty()
+                || span.text.trim().is_empty()
+            {
+                dropped_unspanned += 1;
+                continue;
+            }
+            let claim = InterferenceClaim {
+                source: span.source.clone(),
+                span: span.span.clone(),
+                text: span.text.clone(),
+            };
+            let report = project_interference(&[claim], reference_claims);
+            if !report.destructive.is_empty() {
+                dropped_contradictions.extend(report.destructive);
+                continue;
+            }
+            accepted.push(span);
+        }
+        if accepted.is_empty() {
+            unfilled_slots.push((*slot).to_string());
+            continue;
+        }
+        filled_slots.push((*slot).to_string());
+        lines.push(String::new());
+        lines.push(format!("## {}", title_case(slot)));
+        for span in accepted {
+            lines.push(format!(
+                "- {} ({}:{})",
+                span.text.trim(),
+                span.source,
+                span.span
+            ));
+        }
+    }
+    if !unfilled_slots.is_empty() {
+        lines.push(String::new());
+        lines.push("## Unknown / Unfilled".to_string());
+        for slot in &unfilled_slots {
+            lines.push(format!("- `{slot}`: no attested span available"));
+        }
+    }
+    GroundedDocReport {
+        markdown: format!("{}\n", lines.join("\n")),
+        filled_slots,
+        unfilled_slots,
+        dropped_contradictions,
+        dropped_unspanned,
+        unspanned_claims: 0,
+    }
+}
+
+fn title_case(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+// ---- Task-outline parser & executor (V16.6) --------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskItem {
+    pub id: String,
+    pub status: String,
+    pub title: String,
+    pub body: String,
+    pub falsifier: Option<String>,
+    pub line: usize,
+}
+
+/// Parse `- [ ] **ID — Title.** ... Falsifier: ...` items from markdown text.
+pub fn parse_tasks_md(text: &str) -> Vec<TaskItem> {
+    let mut items = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let trimmed = lines[index].trim_start();
+        let (status, rest) = if let Some(rest) = trimmed.strip_prefix("- `[ ]` ") {
+            ("open", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("- `[~]` ") {
+            ("partial", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("- `[x]` ") {
+            ("done", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
+            ("open", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("- [~] ") {
+            ("partial", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("- [x] ") {
+            ("done", rest)
+        } else {
+            index += 1;
+            continue;
+        };
+        let mut block = rest.to_string();
+        let start_line = index + 1;
+        index += 1;
+        while index < lines.len() {
+            let next = lines[index];
+            let next_trim = next.trim_start();
+            if next_trim.is_empty() || next_trim.starts_with("- ") || next_trim.starts_with("## ") {
+                break;
+            }
+            block.push(' ');
+            block.push_str(next_trim);
+            index += 1;
+        }
+        let header = block
+            .strip_prefix("**")
+            .and_then(|s| s.split_once("**"))
+            .map(|(head, tail)| (head.trim(), tail.trim()))
+            .unwrap_or(("", block.trim()));
+        let (id, title) = header
+            .0
+            .split_once(" — ")
+            .or_else(|| header.0.split_once(" - "))
+            .map(|(id, title)| {
+                (
+                    id.trim().to_string(),
+                    title.trim().trim_end_matches('.').to_string(),
+                )
+            })
+            .unwrap_or_else(|| (format!("task_{start_line}"), header.0.to_string()));
+        let body = header.1.to_string();
+        let falsifier = body
+            .split_once("Falsifier:")
+            .map(|(_, check)| check.trim().trim_end_matches('.').to_string())
+            .or_else(|| {
+                body.split_once("Falsifiers:")
+                    .map(|(_, check)| check.trim().trim_end_matches('.').to_string())
+            });
+        items.push(TaskItem {
+            id,
+            status: status.to_string(),
+            title,
+            body,
+            falsifier,
+            line: start_line,
+        });
+    }
+    items
+}
+
+/// Update one task checkbox marker (`[ ]`, `[~]`, or `[x]`) by `id` in place.
+pub fn update_task_marker(path: &Path, id: &str, marker: char) -> Result<bool, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let needle = format!("**{id} ");
+    let mut changed = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.contains(&needle)
+            && (line.trim_start().starts_with("- `[ ]`")
+                || line.trim_start().starts_with("- `[~]`")
+                || line.trim_start().starts_with("- `[x]`")
+                || line.trim_start().starts_with("- [ ]")
+                || line.trim_start().starts_with("- [~]")
+                || line.trim_start().starts_with("- [x]"))
+        {
+            let updated = line
+                .replacen("- `[ ]`", &format!("- `[{marker}]`"), 1)
+                .replacen("- `[~]`", &format!("- `[{marker}]`"), 1)
+                .replacen("- `[x]`", &format!("- `[{marker}]`"), 1)
+                .replacen("- [ ]", &format!("- [{marker}]"), 1)
+                .replacen("- [~]", &format!("- [{marker}]"), 1)
+                .replacen("- [x]", &format!("- [{marker}]"), 1);
+            changed = updated != line;
+            out.push(updated);
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    if changed {
+        std::fs::write(path, format!("{}\n", out.join("\n")))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(changed)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskRunReport {
+    pub id: String,
+    pub status: String,
+    pub command: Option<String>,
+    pub witness: String,
+    pub updated_file: bool,
+}
+
+/// Extract a backticked verification command from a task's `Falsifier:` clause.
+pub fn extract_falsifier_command(task: &TaskItem) -> Option<String> {
+    let falsifier = task.falsifier.as_deref()?;
+    let start = falsifier.find('`')?;
+    let rest = &falsifier[start + 1..];
+    let end = rest.find('`')?;
+    let cmd = rest[..end].trim();
+    let allowed = ["cargo ", "true", "false", "test ", "git diff --check"];
+    allowed
+        .iter()
+        .any(|prefix| cmd == *prefix || cmd.starts_with(prefix))
+        .then(|| cmd.to_string())
+}
+
+/// Preview or execute one parsed task's falsifier command under `root`.
+/// When `write` is true and `tasks_path` is provided, updates `[x]` on pass
+/// and `[~]` on failure (never silently marks an unverified task done).
+pub fn run_task_item(
+    root: &Path,
+    tasks_path: Option<&Path>,
+    task: &TaskItem,
+    write: bool,
+) -> Result<TaskRunReport, String> {
+    let command = extract_falsifier_command(task);
+    let Some(cmd) = command.clone() else {
+        return Ok(TaskRunReport {
+            id: task.id.clone(),
+            status: "preview".to_string(),
+            command: None,
+            witness: "no executable falsifier command declared".to_string(),
+            updated_file: false,
+        });
+    };
+    if !write {
+        return Ok(TaskRunReport {
+            id: task.id.clone(),
+            status: "preview".to_string(),
+            command: Some(cmd),
+            witness: "preview only; pass write:true to run falsifier and update checkbox"
+                .to_string(),
+            updated_file: false,
+        });
+    }
+    let output = std::process::Command::new("bash")
+        .arg("-o")
+        .arg("pipefail")
+        .arg("-c")
+        .arg(&cmd)
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("run_task `{}`: {error}", task.id))?;
+    let passed = output.status.success();
+    let updated_file = match tasks_path {
+        Some(path) => update_task_marker(path, &task.id, if passed { 'x' } else { '~' })?,
+        None => false,
+    };
+    let tail: String = String::from_utf8_lossy(if passed {
+        &output.stdout
+    } else {
+        &output.stderr
+    })
+    .lines()
+    .rev()
+    .take(3)
+    .collect::<Vec<_>>()
+    .into_iter()
+    .rev()
+    .collect::<Vec<_>>()
+    .join(" | ");
+    Ok(TaskRunReport {
+        id: task.id.clone(),
+        status: if passed { "passed" } else { "failed" }.to_string(),
+        command: Some(cmd),
+        witness: if tail.is_empty() {
+            format!("exit {}", output.status.code().unwrap_or(-1))
+        } else {
+            tail
+        },
+        updated_file,
+    })
+}
+
 // ---- Non-commuting 1-shot operator chains (§15.7) --------------------------
 
 /// Ordered transformation sequence where `A -> B != B -> A`.
@@ -607,7 +1236,8 @@ mod tests {
 
     #[test]
     fn normalized_prompt_strips_trailing_shape_and_json_directive() {
-        let prompt = NormalizedPrompt::parse("What does a kidney do in 3 paragraphs? respond in json");
+        let prompt =
+            NormalizedPrompt::parse("What does a kidney do in 3 paragraphs? respond in json");
         assert_eq!(prompt.canonical, "What does a kidney do?");
         assert_eq!(prompt.requested_shape.as_deref(), Some("paragraph"));
         assert_eq!(prompt.requested_count, Some(3));
@@ -658,8 +1288,7 @@ mod tests {
         assert_eq!(gap.subject, "kidney");
         assert!(gap.reason.contains("missing_mechanism"), "{gap:?}");
 
-        let noun_process =
-            "yes: 1 witness(es)\n  - Stedman p684 — a progressive degenerative process in the kidneys. [Observed]";
+        let noun_process = "yes: 1 witness(es)\n  - Stedman p684 — a progressive degenerative process in the kidneys. [Observed]";
         assert!(
             check_mechanism_fit("What does a kidney do?", noun_process).is_err(),
             "noun `process` must not satisfy mechanism verb"
@@ -748,6 +1377,185 @@ mod tests {
 
         let second = record_operator_chain(&dir, &models, "bob", &verify_then_heal).unwrap();
         assert!(matches!(second, StageOutcome::Promoted(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v16_benchmark_one_shot_causal_rule_recall_and_privacy_isolation() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v16-rule-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+
+        let fail_a =
+            FailureSignature::new("E0425", "dirty_alpha.rs", "cannot find symbol in repo A");
+        let rule = compile_causal_rule(
+            &fail_a,
+            "snapshot_files",
+            "overlay(dirty_alpha.rs)",
+            "compile_green",
+        );
+        assert_eq!(rule.action_template, "overlay(?file)");
+        assert!(
+            !serde_json::to_string(&rule)
+                .unwrap()
+                .contains("dirty_alpha")
+        );
+
+        let first = record_causal_rule(&dir, Some(&models), "party_alpha", &rule)
+            .unwrap()
+            .expect("stage outcome");
+        assert!(matches!(first, StageOutcome::Staged));
+
+        let fail_b =
+            FailureSignature::new("E0425", "dirty_beta.rs", "cannot find symbol in repo B");
+        let alice_rules = recall_causal_rules(&dir, "party_alpha").unwrap();
+        let (_, instantiated) = match_causal_rule(&fail_b, &alice_rules).expect("1-shot recall");
+        assert_eq!(instantiated, "overlay(dirty_beta.rs)");
+        assert!(recall_causal_rules(&dir, "party_beta").unwrap().is_empty());
+
+        let second = record_causal_rule(&dir, Some(&models), "party_beta", &rule)
+            .unwrap()
+            .expect("stage outcome");
+        assert!(matches!(second, StageOutcome::Promoted(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v16_benchmark_interference_agreement_contradiction_and_gaps() {
+        let report = compare_sources(
+            "spec.md",
+            "The cache is bounded. The gate is enabled. The salt is external.",
+            "code.rs",
+            "The cache is bounded. The gate is not enabled. The hash is deterministic.",
+        );
+        assert_eq!(report.constructive.len(), 1);
+        assert_eq!(report.destructive.len(), 1);
+        assert_eq!(report.left_only.len(), 1);
+        assert_eq!(report.right_only.len(), 1);
+        let rendered = render_interference(&report);
+        assert!(rendered.contains("constructive:") && rendered.contains("spec.md:line:1"));
+        assert!(rendered.contains("destructive:") && rendered.contains("code.rs:line:1"));
+        assert!(rendered.contains("left_only:") && rendered.contains("right_only:"));
+    }
+
+    #[test]
+    fn v16_benchmark_self_heal_planner_prefers_recalled_rule() {
+        let snap = FailureSignature::new("missing_snapshot_files", "lib.rs", "unresolved import");
+        let prop = plan_self_heal(&snap, &[]).expect("built-in snapshot proposal");
+        assert_eq!(prop.action_kind, "snapshot_files");
+        assert_eq!(prop.argument, "lib.rs");
+        assert!(prop.rule_key.is_none());
+
+        let mech = FailureSignature::new("missing_mechanism", "kidney", "no verb clause");
+        let mech_prop = plan_self_heal(&mech, &[]).expect("built-in mechanism proposal");
+        assert_eq!(mech_prop.action_kind, "reframe_query");
+        assert_eq!(mech_prop.argument, "What is kidney?");
+
+        let custom = compile_causal_rule(&snap, "overlay_sibling", "?file", "compile_green");
+        let recalled = plan_self_heal(&snap, &[custom]).expect("recalled rule proposal");
+        assert_eq!(recalled.action_kind, "overlay_sibling");
+        assert!(recalled.rule_key.is_some());
+
+        let parsed = extract_failure_signature("read", "unknown: missing_mechanism on `liver`")
+            .expect("failure sig");
+        assert_eq!(parsed.code, "missing_mechanism");
+        assert_eq!(parsed.target, "liver");
+    }
+
+    #[test]
+    fn v16_benchmark_grounded_doc_drops_unspanned_and_contradictions() {
+        let reference = vec![InterferenceClaim {
+            source: "code.rs".to_string(),
+            span: "line:42".to_string(),
+            text: "The cache is bounded.".to_string(),
+        }];
+        let spans = vec![
+            GroundedSpan {
+                slot: "definition".to_string(),
+                source: "spec.md".to_string(),
+                span: "line:1".to_string(),
+                text: "The cache is bounded.".to_string(),
+            },
+            GroundedSpan {
+                slot: "mechanism".to_string(),
+                source: "".to_string(),
+                span: "line:2".to_string(),
+                text: "Unspanned hallucinated claim.".to_string(),
+            },
+            GroundedSpan {
+                slot: "constraints".to_string(),
+                source: "draft.md".to_string(),
+                span: "line:3".to_string(),
+                text: "The cache is not bounded.".to_string(),
+            },
+        ];
+        let report = generate_grounded_doc(
+            "Cache",
+            &["definition", "mechanism", "constraints", "examples"],
+            &spans,
+            &reference,
+        );
+        assert_eq!(report.filled_slots, vec!["definition"]);
+        assert_eq!(
+            report.unfilled_slots,
+            vec!["mechanism", "constraints", "examples"]
+        );
+        assert_eq!(report.dropped_unspanned, 1);
+        assert_eq!(report.dropped_contradictions.len(), 1);
+        assert_eq!(report.unspanned_claims, 0);
+        assert!(!report.markdown.contains("Unspanned hallucinated"));
+        assert!(!report.markdown.contains("is not bounded"));
+        assert!(report.markdown.contains("spec.md:line:1"));
+    }
+
+    #[test]
+    fn v16_benchmark_task_outline_parser_and_executor_checkbox_gating() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v16-task-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tasks_file = dir.join("tasks.md");
+        std::fs::write(
+            &tasks_file,
+            "# Tasks\n\n- `[ ]` **T1 — Pass check.** Run check. Falsifier: `true`.\n- `[ ]` **T2 — Fail check.** Run fail. Falsifier: `false`.\n",
+        )
+        .unwrap();
+        let items = parse_tasks_md(&std::fs::read_to_string(&tasks_file).unwrap());
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, "T1");
+        assert_eq!(
+            extract_falsifier_command(&items[0]).as_deref(),
+            Some("true")
+        );
+
+        let preview = run_task_item(&dir, Some(&tasks_file), &items[0], false).unwrap();
+        assert_eq!(preview.status, "preview");
+        assert!(!preview.updated_file);
+
+        let pass = run_task_item(&dir, Some(&tasks_file), &items[0], true).unwrap();
+        assert_eq!(pass.status, "passed");
+        assert!(pass.updated_file);
+
+        let fail = run_task_item(&dir, Some(&tasks_file), &items[1], true).unwrap();
+        assert_eq!(fail.status, "failed");
+        assert!(fail.updated_file);
+
+        let updated = std::fs::read_to_string(&tasks_file).unwrap();
+        assert!(updated.contains("- `[x]` **T1"), "{updated}");
+        assert!(updated.contains("- `[~]` **T2"), "{updated}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
