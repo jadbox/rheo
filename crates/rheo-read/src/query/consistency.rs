@@ -3433,11 +3433,38 @@ fn states_agree(wordnet: &WordNet, left: &str, right: &str) -> bool {
 /// throughout. Disjoint years are a state change, not a contradiction. Duplicate
 /// readings of one sentence (copula and projection) collapse to one pair.
 fn polarity_pairs(
-    facts: &[Fact],
+    all_facts: &[Fact],
     wordnet: &WordNet,
     groups: &[crate::exclusive::ExclusiveGroup],
     functional: &std::collections::BTreeSet<String>,
 ) -> Vec<Inconsistency> {
+    // A repeated sentence yields the same fact on every occurrence; comparing
+    // every copy is quadratic and can never add a new pair because the output
+    // keys are already deduplicated. Keep the first occurrence of each fact.
+    let mut seen = BTreeSet::new();
+    let mut facts: Vec<&Fact> = Vec::new();
+    for fact in all_facts {
+        let measurement = fact.measurement.as_ref().map(|measurement| {
+            (
+                rheo_math::exact::format_exact(&measurement.value),
+                measurement.unit.clone(),
+                measurement.property.clone(),
+            )
+        });
+        let key = (
+            fact.subject.clone(),
+            fact.state.clone(),
+            fact.polarity,
+            fact.year,
+            fact.scope.clone(),
+            fact.quantifier.clone(),
+            fact.class_scope.clone(),
+            measurement,
+        );
+        if seen.insert(key) {
+            facts.push(fact);
+        }
+    }
     let overlap =
         |left: Option<u32>, right: Option<u32>| left.is_none() || right.is_none() || left == right;
     let mut by_subject: BTreeMap<&str, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
@@ -3580,9 +3607,24 @@ fn polarity_pairs(
     // Australia` cannot be both Sydney and Canberra. Complementary/group
     // states were already emitted above; measurements have their own law.
     let mut relations: BTreeSet<(String, String, String)> = BTreeSet::new();
-    for left in 0..facts.len() {
-        for right in left + 1..facts.len() {
-            let (first, second) = (&facts[left], &facts[right]);
+    let mut by_subject_all: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, fact) in facts.iter().enumerate() {
+        by_subject_all
+            .entry(fact.subject.as_str())
+            .or_default()
+            .push(index);
+    }
+    let mut functional_candidates = Vec::new();
+    for group in by_subject_all.values() {
+        for left in 0..group.len() {
+            for right in left + 1..group.len() {
+                functional_candidates.push((group[left], group[right]));
+            }
+        }
+    }
+    functional_candidates.sort_unstable();
+    for &(left, right) in &functional_candidates {
+            let (first, second) = (facts[left], facts[right]);
             if !first.polarity
                 || !second.polarity
                 || first.subject != second.subject
@@ -3625,7 +3667,6 @@ fn polarity_pairs(
                     revision: true,
                 });
             }
-        }
     }
 
     if profile {
@@ -3638,9 +3679,26 @@ fn polarity_pairs(
     // Two positive measurements of one subject, in the same unit and of the
     // same property, cannot hold different values.
     let mut measured: BTreeSet<(String, String, String, String, String)> = BTreeSet::new();
-    for left in 0..facts.len() {
-        for right in left + 1..facts.len() {
-            let (first, second) = (&facts[left], &facts[right]);
+    let mut measured_groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, fact) in facts.iter().enumerate() {
+        if fact.polarity && fact.measurement.is_some() {
+            measured_groups
+                .entry(fact.subject.as_str())
+                .or_default()
+                .push(index);
+        }
+    }
+    let mut measured_candidates = Vec::new();
+    for group in measured_groups.values() {
+        for left in 0..group.len() {
+            for right in left + 1..group.len() {
+                measured_candidates.push((group[left], group[right]));
+            }
+        }
+    }
+    measured_candidates.sort_unstable();
+    for &(left, right) in &measured_candidates {
+            let (first, second) = (facts[left], facts[right]);
             if !first.polarity || !second.polarity || first.subject != second.subject {
                 continue;
             }
@@ -3671,7 +3729,6 @@ fn polarity_pairs(
                     revision: true,
                 });
             }
-        }
     }
     if profile {
         eprintln!(
@@ -4902,6 +4959,36 @@ mod tests {
             pairs[0].revision,
             "a cross-page action is a revision candidate"
         );
+    }
+
+    #[test]
+    fn repeated_identical_facts_collapse_to_one_polarity_pair() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../training/lexicons/wordnet-3.1/dict");
+        if !dir.is_dir() {
+            return;
+        }
+        let wordnet =
+            WordNet::load_cached(&dir, Some(&crate::wordnet::shared_cache_dir())).expect("wordnet");
+        let mut facts = Vec::new();
+        for _ in 0..100 {
+            facts.push(fact(
+                "door",
+                "open",
+                true,
+                1,
+                "The door is open.",
+            ));
+            facts.push(fact(
+                "door",
+                "open",
+                false,
+                1,
+                "The door is not open.",
+            ));
+        }
+        let pairs = polarity_pairs(&facts, &wordnet, &[], &BTreeSet::new());
+        assert_eq!(pairs.len(), 1);
     }
 
     #[test]

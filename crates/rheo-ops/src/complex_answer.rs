@@ -11,12 +11,13 @@ use rheo_reason::logic_question::{
     LogicAnswer, LogicQuestion, answer_deduction, answer_knights, answer_order,
     parse_logic_question,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn question_and_json(args: &[String]) -> Option<(String, bool)> {
     let mut json = false;
     let mut parts = Vec::new();
+    let mut root: Option<PathBuf> = None;
     let mut index = 0usize;
     while index < args.len() {
         let arg = args[index].as_str();
@@ -29,7 +30,11 @@ fn question_and_json(args: &[String]) -> Option<(String, bool)> {
                 parts.push(args.get(index + 1)?.clone());
                 index += 2;
             }
-            "--root" | "--profile" | "--limit" | "--cache-dir" | "--lexicon" | "--through-page"
+            "--root" => {
+                root = Some(PathBuf::from(args.get(index + 1)?));
+                index += 2;
+            }
+            "--profile" | "--limit" | "--cache-dir" | "--lexicon" | "--through-page"
             | "--through-scope" | "--as-of" | "--chapter" | "--section" | "--pages"
             | "--against" | "--cert" | "--what-if" | "--roster" | "--states" | "--scope-tag"
             | "--retract" | "--query-atom" | "--test" | "--answer-cert" | "--constants"
@@ -46,6 +51,10 @@ fn question_and_json(args: &[String]) -> Option<(String, bool)> {
     if parts.is_empty() {
         return None;
     }
+    let exists = |path: &str| {
+        let path = Path::new(path);
+        path.exists() || root.as_deref().is_some_and(|root| root.join(path).exists())
+    };
     // A prompt that names an existing file or directory is the document
     // route's, whether the path is the whole prompt or embedded after the
     // question. A prompt-only riddle never cites a real path.
@@ -54,20 +63,16 @@ fn question_and_json(args: &[String]) -> Option<(String, bool)> {
             let token = token.trim_matches(|ch: char| {
                 !ch.is_ascii_alphanumeric() && !matches!(ch, '/' | '.' | '_' | '-' | '~')
             });
-            !token.is_empty() && Path::new(token).exists()
+            !token.is_empty() && exists(token)
         })
     };
     if parts.iter().any(|part| names_existing_path(part)) {
         return None;
     }
-    if parts.len() > 1
-        && parts
-            .iter()
-            .any(|part| Path::new(part).exists() || part.contains('/'))
-    {
+    if parts.len() > 1 && parts.iter().any(|part| exists(part) || part.contains('/')) {
         return None;
     }
-    if parts.len() == 1 && Path::new(&parts[0]).exists() {
+    if parts.len() == 1 && exists(&parts[0]) {
         return None;
     }
     Some((parts.join(" "), json))

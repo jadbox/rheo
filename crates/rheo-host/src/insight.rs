@@ -257,8 +257,23 @@ fn impact_path_is_doc(path: &Path) -> bool {
 }
 
 fn line_has_identifier(line: &str, token: &str) -> bool {
-    line.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .any(|word| word == token)
+    if token.is_empty() {
+        return false;
+    }
+    let bytes = line.as_bytes();
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let mut from = 0usize;
+    while let Some(offset) = line[from..].find(token) {
+        let start = from + offset;
+        let end = start + token.len();
+        let before = start == 0 || !is_word(bytes[start - 1]);
+        let after = end == bytes.len() || !is_word(bytes[end]);
+        if before && after {
+            return true;
+        }
+        from = start + token.len().max(1);
+    }
+    false
 }
 
 fn push_impact_location(
@@ -780,16 +795,40 @@ fn read_report_with_cache(
             );
             let audit = if adapter.has(Verb::Read) {
                 if let Some(function) = &options.function {
-                    let sentence = code_reader::explain(language, &source, function);
-                    let outcome = match &sentence {
-                        Ok(text) => Ok(code_reader::contract_line(
-                            language, &source, function, text,
-                        )),
-                        Err(reason) => Err(reason.clone()),
+                    let slice = slice_ranges
+                        .get(function)
+                        .and_then(|(at, end_at)| source.get(*at..*end_at));
+                    let local = function.rsplit(['.', ':']).next().unwrap_or(function);
+                    let (sentence, outcome) = match slice {
+                        Some(slice) => {
+                            let sentence = code_reader::explain(language, slice, local);
+                            let outcome = match &sentence {
+                                Ok(text) => {
+                                    Ok(code_reader::contract_line(language, slice, local, text))
+                                }
+                                Err(reason) => Err(reason.clone()),
+                            };
+                            (sentence, outcome)
+                        }
+                        None => {
+                            let sentence = code_reader::explain(language, &source, function);
+                            let outcome = match &sentence {
+                                Ok(text) => Ok(code_reader::contract_line(
+                                    language, &source, function, text,
+                                )),
+                                Err(reason) => Err(reason.clone()),
+                            };
+                            (sentence, outcome)
+                        }
                     };
+                    let line = slice_ranges
+                        .get(function)
+                        .map(|(at, _)| line_at(&line_index, *at))
+                        .or_else(|| code_reader::function_line(language, &source, function))
+                        .unwrap_or(0);
                     vec![code_reader::FunctionAudit {
                         name: function.clone(),
-                        line: code_reader::function_line(language, &source, function).unwrap_or(0),
+                        line,
                         sentence,
                         outcome,
                     }]
@@ -801,10 +840,12 @@ fn read_report_with_cache(
                         if first > end || last < start {
                             continue;
                         }
-                        let sentence = code_reader::explain(language, &source, &name);
+                        let slice = source.get(at..end_at).unwrap_or("");
+                        let local = name.rsplit(['.', ':']).next().unwrap_or(&name);
+                        let sentence = code_reader::explain(language, slice, local);
                         let outcome = match &sentence {
                             Ok(text) => {
-                                Ok(code_reader::contract_line(language, &source, &name, text))
+                                Ok(code_reader::contract_line(language, slice, local, text))
                             }
                             Err(reason) => Err(reason.clone()),
                         };
@@ -1158,10 +1199,7 @@ fn read_report_with_cache(
                     .lines()
                     .enumerate()
                     .filter(|(index, text_line)| {
-                        *index + 1 != line
-                            && text_line
-                                .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-                                .any(|word| word == bare)
+                        *index + 1 != line && line_has_identifier(text_line, bare)
                     })
                     .map(|(index, _)| index + 1)
                     .collect();

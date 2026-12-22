@@ -10,10 +10,28 @@ use plugin_api::SandboxPolicy;
 pub(crate) use rheo_effect::request::unquote;
 use std::path::{Path, PathBuf};
 
-#[allow(unused_imports)]
-pub(crate) use rheo_effect::request::{
-    missing_target as missing_at_path, strip_targets as strip_at_paths,
-};
+fn root_from_args(args: &[String]) -> Option<PathBuf> {
+    args.iter()
+        .position(|arg| arg == "--root")
+        .and_then(|at| args.get(at + 1))
+        .map(PathBuf::from)
+}
+
+fn exists_under(root: &Option<PathBuf>, path: &Path) -> bool {
+    path.exists() || root.as_ref().is_some_and(|root| root.join(path).exists())
+}
+
+/// `@path` missing relative to `--root` when a root was named.
+pub(crate) fn missing_at_path(args: &[String]) -> Option<String> {
+    let root = root_from_args(args);
+    rheo_effect::request::missing_target_with(args, |path| exists_under(&root, path))
+}
+
+/// Strip resolved `@path` markers relative to `--root` when one was named.
+pub(crate) fn strip_at_paths(args: &[String]) -> Vec<String> {
+    let root = root_from_args(args);
+    rheo_effect::request::strip_targets_with(args, |path| exists_under(&root, path))
+}
 
 /// A bare path-like target (absolute, `./`/`../`, `~`, or a known document/code
 /// extension) that does not exist. `@path` is handled by `missing_at_path`; a

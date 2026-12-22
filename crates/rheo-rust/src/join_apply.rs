@@ -313,8 +313,11 @@ fn emit_lookup(source: &str, site: &LookupSite, indent: &str) -> Result<String, 
 /// first-match lookup, or `None`. A named function restricts the search; after
 /// a rewrite the shape is gone, so a caller can loop until this returns `None`.
 pub fn apply_join_first(source: &str, only: Option<&str>) -> Option<JoinApply> {
-    for name in rheo_reason::adapter::library_function_names(source) {
+    for (name, start, end) in rheo_reason::adapter::library_function_slices(source) {
         if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        if !source[start..end].contains("for ") {
             continue;
         }
         if let Ok(applied) = apply_join(source, &name) {

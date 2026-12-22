@@ -433,15 +433,25 @@ fn check_wgsl(
     Ok(report)
 }
 
-fn line_of(source: &str, at: usize) -> usize {
-    source[..at].bytes().filter(|byte| *byte == b'\n').count() + 1
+fn line_starts(source: &str) -> Vec<usize> {
+    let mut starts = vec![0usize];
+    for (offset, byte) in source.bytes().enumerate() {
+        if byte == b'\n' {
+            starts.push(offset + 1);
+        }
+    }
+    starts
 }
 
-fn in_scope(source: &str, start: usize, end: usize, lines: Option<&[(usize, usize)]>) -> bool {
+fn line_at(starts: &[usize], at: usize) -> usize {
+    starts.partition_point(|start| *start <= at).max(1)
+}
+
+fn in_scope(starts: &[usize], start: usize, end: usize, lines: Option<&[(usize, usize)]>) -> bool {
     let Some(lines) = lines else {
         return true;
     };
-    let (first, last) = (line_of(source, start), line_of(source, end));
+    let (first, last) = (line_at(starts, start), line_at(starts, end));
     lines.iter().any(|(from, to)| first <= *to && last >= *from)
 }
 
@@ -536,12 +546,13 @@ fn check_rust_one(name: &str, slice: &str) -> Option<RustBodyVerdict> {
 
 fn check_rust(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
+    let starts = line_starts(source);
     let slices = rheo_reason::code_source::library_function_slices(source);
     let selected: Vec<(&str, usize, usize)> = slices
         .iter()
         .filter(|(_, start, end)| match lines {
             Some(lines) => in_scope(
-                source,
+                &starts,
                 *start,
                 end.saturating_sub(1).max(*start),
                 Some(lines),
@@ -633,7 +644,12 @@ pub fn check_rust_symbol(
         .find(|(printed, _, _)| printed == name)?;
     let mut report = CheckReport::default();
     if let Some(lines) = lines
-        && !in_scope(source, start, end.saturating_sub(1).max(start), Some(lines))
+        && !in_scope(
+            &line_starts(source),
+            start,
+            end.saturating_sub(1).max(start),
+            Some(lines),
+        )
     {
         return Some(report);
     }
@@ -657,6 +673,7 @@ fn sentence_body(sentence: &str) -> &str {
 
 fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
+    let starts = line_starts(source);
     let names = rheo_py::function_names(source);
     // A file that spells functions but yields no body is a refusal, not a
     // clean pass: a scan that reads nothing is not a pass (law 19).
@@ -675,7 +692,7 @@ fn check_py(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
             ));
             continue;
         };
-        if !in_scope(source, start, end, lines) {
+        if !in_scope(&starts, start, end, lines) {
             continue;
         }
         // The printed name carries its owner and decorator; the writer emits
@@ -793,6 +810,7 @@ fn same_claim(source: &str, made: &str, name: &str) -> bool {
 
 fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckReport, String> {
     let mut report = CheckReport::default();
+    let starts = line_starts(source);
     let names = rheo_ts::function_names(source);
     // A file that spells functions but yields no body is a refusal, not a
     // clean pass: a scan that reads nothing is not a pass (law 19).
@@ -819,7 +837,7 @@ fn check_ts(source: &str, lines: Option<&[(usize, usize)]>) -> Result<CheckRepor
         let Some((start, end)) = rheo_ts::function_range(source, &name) else {
             continue;
         };
-        if !in_scope(source, start, end, lines) {
+        if !in_scope(&starts, start, end, lines) {
             continue;
         }
         let slice = &source[start..end];
@@ -1558,13 +1576,8 @@ fn imported_rust_names(source: &str) -> Vec<(String, String)> {
 
 fn declared_rust_classes(source: &str) -> rheo_reason::effect::Declared {
     let mut classes = rheo_reason::effect::Declared::new();
-    for name in rheo_reason::code_source::library_function_names(source) {
-        let Some(slice) = rheo_reason::code_source::function_slice(source, &name) else {
-            continue;
-        };
-        let Some(at) = source.find(slice) else {
-            continue;
-        };
+    for (name, at, end) in rheo_reason::code_source::library_function_slices(source) {
+        let slice = &source[at..end];
         let class = declared_class(&source[..at]).unwrap_or_else(|| {
             if body_of_rust(slice).is_some_and(rheo_reason::effect::closed_body_is_pure) {
                 rheo_reason::effect::Class::PURE
@@ -2009,12 +2022,13 @@ fn cascade_arms(
     let mut edits = Vec::new();
     let mut rewritten = Vec::new();
     let mut uncovered = Vec::new();
-    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
-        .into_iter()
-        .map(|(name, _, _)| name)
-        .collect();
-    for name in names {
+    let entries = rheo_reason::code_source::library_function_slices(&source);
+    let mut changed = false;
+    for (name, start, end) in entries {
         if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        if !changed && !source[start..end].contains("if ") {
             continue;
         }
         let Ok(applied) = rheo_rust::core_ast::apply_cascade(&source, &name) else {
@@ -2043,6 +2057,7 @@ fn cascade_arms(
             applies: true,
         });
         source = applied.source;
+        changed = true;
         rewritten.push(name);
     }
     CascadeArms {
@@ -2068,12 +2083,14 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
     let mut edits = Vec::new();
     let mut rewritten = Vec::new();
     let mut uncovered = Vec::new();
-    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
-        .into_iter()
-        .map(|(name, _, _)| name)
-        .collect();
-    for name in names {
+    let entries = rheo_reason::code_source::library_function_slices(&source);
+    let mut changed = false;
+    for (name, start, end) in entries {
         if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        let text = &source[start..end];
+        if !changed && !(text.contains(" && ") || text.contains(" || ")) {
             continue;
         }
         let Ok((applied, removed)) = rheo_rust::core_ast::apply_math_guard(&source, &name) else {
@@ -2102,6 +2119,7 @@ fn math_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
             applies: true,
         });
         source = applied.source;
+        changed = true;
         rewritten.push(name);
     }
     MathArms {
@@ -2118,12 +2136,13 @@ fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
     let mut folded = Vec::new();
     let mut uncovered = Vec::new();
     let mut refused = Vec::new();
-    let names: Vec<String> = rheo_reason::code_source::library_function_slices(&source)
-        .into_iter()
-        .map(|(name, _, _)| name)
-        .collect();
-    for name in names {
+    let entries = rheo_reason::code_source::library_function_slices(&source);
+    let mut changed = false;
+    for (name, start, end) in entries {
         if only.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        if !changed && !source[start..end].contains("match ") {
             continue;
         }
         let groups = rheo_rust::arm_table::find(&source, &name);
@@ -2196,6 +2215,7 @@ fn fold_arms(source: &str, only: Option<&str>, preview: bool, context: &CrateCon
         });
         folded.push(name);
         source = rewritten;
+        changed = true;
     }
     ArmFold {
         source,

@@ -66,6 +66,47 @@ fn a_document_summary_is_a_labelled_lossy_reading() {
 }
 
 #[test]
+fn overview_question_and_rooted_at_path_resolve() {
+    let dir = rheo_host::test_support::temp_crate(
+        "summary-overview",
+        &[(
+            "docs/guide.md",
+            "# Guide\n\n## Setup\n\nThe cache is bounded by configuration.\n",
+        )],
+    );
+    let reader = fake_reader(&dir);
+    let output = Command::new(binary())
+        .args(["ask", "what is in docs/guide.md?", "--root"])
+        .arg(&dir)
+        .env("RHEO_READ_BIN", &reader)
+        .output()
+        .expect("overview");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("condensed prose"), "{stdout}");
+    assert!(stdout.contains("folded prose"), "{stdout}");
+
+    let output = Command::new(binary())
+        .args(["read", "@docs/guide.md", "--root"])
+        .arg(&dir)
+        .args(["--json"])
+        .output()
+        .expect("read at path");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    let value: serde_json::Value =
+        serde_json::from_str(stdout.trim()).unwrap_or_else(|_| panic!("not json: {stdout}"));
+    assert_eq!(value["path"], "docs/guide.md", "{value}");
+    assert!(
+        value["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("cache is bounded")),
+        "{value}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_code_summary_is_the_contract_prose() {
     let dir = rheo_host::test_support::temp_crate(
         "summary-code",

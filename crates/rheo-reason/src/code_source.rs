@@ -85,6 +85,33 @@ struct OwnerBlock {
     trait_impl: bool,
 }
 
+/// The `impl`/`trait` blocks of one source, parsed once so a per-body scan
+/// does not re-mask the whole file for every function.
+pub struct OwnerIndex {
+    blocks: Vec<OwnerBlock>,
+}
+
+impl OwnerIndex {
+    pub fn new(source: &str) -> Self {
+        Self {
+            blocks: owner_blocks(source),
+        }
+    }
+
+    /// The innermost owner and whether it is a trait impl (or trait block).
+    pub fn enclosing_owner_and_trait_at(&self, at: usize) -> (Option<String>, bool) {
+        match self
+            .blocks
+            .iter()
+            .filter(|block| block.open < at && at < block.close)
+            .max_by_key(|block| block.open)
+        {
+            Some(block) => (Some(block.name.clone()), block.trait_impl),
+            None => (None, false),
+        }
+    }
+}
+
 /// The innermost `impl`/`trait` owner containing `at`: the type a method
 /// belongs to, so two constructors of different types never share a key.
 pub fn enclosing_owner_at(source: &str, at: usize) -> Option<String> {
@@ -95,15 +122,7 @@ pub fn enclosing_owner_at(source: &str, at: usize) -> Option<String> {
 /// one parse: the owner types a body, the flag says whether the body is the
 /// required scaffolding of a trait rather than a hoistable operation.
 pub fn enclosing_owner_and_trait_at(source: &str, at: usize) -> (Option<String>, bool) {
-    let blocks = owner_blocks(source);
-    match blocks
-        .iter()
-        .filter(|block| block.open < at && at < block.close)
-        .max_by_key(|block| block.open)
-    {
-        Some(block) => (Some(block.name.clone()), block.trait_impl),
-        None => (None, false),
-    }
+    OwnerIndex::new(source).enclosing_owner_and_trait_at(at)
 }
 
 /// The innermost `impl`/`trait` block containing `at`.
@@ -988,41 +1007,56 @@ pub fn identity(source: &str, name: &str) -> Option<Identity> {
     None
 }
 
-/// The item's removal range: from the start of its own line through its
-/// closing brace and one trailing newline.
-fn item_range(source: &str, name: &str) -> Option<(usize, usize)> {
-    let at = function_entries(source)
-        .into_iter()
-        .find(|(printed, _)| printed == name)?
-        .1;
-    let slice = cut_function(source, at)?;
-    let start = source[..at].rfind('\n').map(|index| index + 1).unwrap_or(0);
-    let mut end = at + slice.len();
-    if source[end..].starts_with('\n') {
-        end += 1;
-    }
-    Some((start, end))
-}
-
 /// Elide every private forwarding wrapper and identity in one pass: remove
 /// their definitions, then substitute each call with the resolved callee (a
 /// forwarder) or its argument (an identity). A name that remains referenced
 /// somewhere other than a call is left in place, so a function pointer is
 /// never silently broken.
 pub fn reduce_forwarders(source: &str) -> (String, Vec<String>) {
-    let names = library_function_names(source);
+    let slices = library_function_slices(source);
+    let names: Vec<String> = slices.iter().map(|(name, _, _)| name.clone()).collect();
+    let known: std::collections::BTreeSet<&str> = names.iter().map(String::as_str).collect();
+    let mut ranges_by_name: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
     let mut forwarders = std::collections::BTreeMap::new();
-    for name in &names {
-        if let Some(found) = forwarder(source, name)
-            && names.iter().any(|known| known == &found.callee)
-        {
-            forwarders.insert(name.clone(), found.callee);
-        }
-    }
     let mut identities = std::collections::BTreeMap::new();
-    for name in &names {
-        if identity(source, name).is_some() {
-            identities.insert(name.clone(), ());
+    for (name, at, end) in &slices {
+        let start = source[..*at]
+            .rfind('\n')
+            .map(|index| index + 1)
+            .unwrap_or(0);
+        let mut item_end = *end;
+        if source[item_end..].starts_with('\n') {
+            item_end += 1;
+        }
+        ranges_by_name.insert(name.clone(), (start, item_end));
+        if name.contains('.') || name == "main" || !private_free(source, *at) {
+            continue;
+        }
+        let slice = &source[*at..*end];
+        let Some(open) = slice.find('{') else {
+            continue;
+        };
+        let Some(close) = slice.rfind('}') else {
+            continue;
+        };
+        let body = &slice[open + 1..close];
+        if let Some((callee, args)) = tail_call(body)
+            && callee != *name
+        {
+            let params = parameter_names(slice);
+            if args.len() == params.len() && args.iter().zip(&params).all(|(a, p)| a == p) {
+                if known.contains(callee.as_str()) {
+                    forwarders.insert(name.clone(), callee);
+                }
+            } else if params.len() == 1 && crate::prose::flatten(body).trim() == params[0] {
+                identities.insert(name.clone(), ());
+            }
+        } else if parameter_names(slice).len() == 1 {
+            let params = parameter_names(slice);
+            if crate::prose::flatten(body).trim() == params[0] {
+                identities.insert(name.clone(), ());
+            }
         }
     }
     // A forwarder whose callee is itself a forwarder resolves to the final
@@ -1060,7 +1094,7 @@ pub fn reduce_forwarders(source: &str) -> (String, Vec<String>) {
     let mut reduced = source.to_string();
     let mut ranges: Vec<(usize, usize)> = remove
         .iter()
-        .filter_map(|name| item_range(source, name))
+        .filter_map(|name| ranges_by_name.get(name).copied())
         .collect();
     ranges.sort_unstable();
     for (start, end) in ranges.iter().rev() {

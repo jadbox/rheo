@@ -1955,84 +1955,99 @@ impl rheo_simplify::ProseRunner for CliProseRunner {
         doc_path: &str,
         rest: &[String],
     ) -> Result<(u8, String, String), String> {
-        let rest_flag = |flag: &str| {
-            rest.windows(2)
-                .find(|pair| pair[0] == flag)
-                .map(|pair| pair[1].as_str())
-        };
-        let cache = rest_flag("--cache-dir").or_else(|| rest_flag("--cache"));
-        // The library read is a cache by default: the second render is a graph
-        // and derived-knowledge hit, not a rebuild.
-        let reader_cache = cache
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
-        let refresh = rest.iter().any(|a| a == "--refresh");
-        let text_path = if doc_path.to_lowercase().ends_with(".pdf") {
-            let progress = rheo_host::DocProgress::detect(
-                rest.iter().any(|arg| arg == "--quiet"),
-                rest.iter().any(|arg| arg == "--json"),
-            );
-            let text = load_document_with_progress(doc_path, cache, refresh, progress)?;
-            discovery_text(&text, cache)?
-        } else {
-            doc_path.to_string()
-        };
-        let reader = reader_binary().ok_or_else(|| {
-            "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
-        })?;
-        let lossy = rest.iter().any(|arg| arg == "--lossy");
-        let build_cmd = |json_mode: bool| {
-            let mut cmd = Command::new(&reader);
-            rheo_effect::reader_contract(&mut cmd);
-            cmd.arg(if lossy { "--condense" } else { "--compact" })
-                .arg("--text")
-                .arg(&text_path);
-            for flag in ["--chapter", "--pages", "--roster"] {
-                if let Some(val) = rest_flag(flag) {
-                    cmd.arg(flag).arg(val);
-                }
-            }
-            if let Some(wn) = rest_flag("--wordnet") {
-                cmd.arg("--wordnet").arg(wn);
-            } else if let Some((wordnet, _)) = find_lexicons() {
-                cmd.arg("--wordnet").arg(wordnet);
-            }
-            cmd.arg("--cache").arg(&reader_cache);
-            if json_mode {
-                cmd.arg("--json");
-            }
-            cmd
-        };
-        let json_out = build_cmd(true)
-            .output()
-            .map_err(|error| format!("rheo-read: {error}"))?;
-        if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr))
-        {
-            return Err(problem);
-        }
-        if !json_out.status.success() && json_out.stdout.is_empty() {
-            let stderr = String::from_utf8_lossy(&json_out.stderr);
-            return Err(format!("rheo-read --compact failed: {}", stderr.trim()));
-        }
-        let text_out = build_cmd(false)
-            .output()
-            .map_err(|error| format!("rheo-read: {error}"))?;
-        Ok((
-            json_out.status.code().unwrap_or(3) as u8,
-            String::from_utf8_lossy(&json_out.stdout).into_owned(),
-            String::from_utf8_lossy(&text_out.stdout).into_owned(),
-        ))
+        compact_prose_output(doc_path, rest, true)
     }
 }
 
+fn compact_prose_output(
+    doc_path: &str,
+    rest: &[String],
+    want_text: bool,
+) -> Result<(u8, String, String), String> {
+    let rest_flag = |flag: &str| {
+        rest.windows(2)
+            .find(|pair| pair[0] == flag)
+            .map(|pair| pair[1].as_str())
+    };
+    let cache = rest_flag("--cache-dir").or_else(|| rest_flag("--cache"));
+    // The library read is a cache by default: the second render is a graph
+    // and derived-knowledge hit, not a rebuild.
+    let reader_cache = cache
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(rheo_read::knowledge::default_cache_dir);
+    let refresh = rest.iter().any(|a| a == "--refresh");
+    let text_path = if doc_path.to_lowercase().ends_with(".pdf") {
+        let progress = rheo_host::DocProgress::detect(
+            rest.iter().any(|arg| arg == "--quiet"),
+            rest.iter().any(|arg| arg == "--json"),
+        );
+        let text = load_document_with_progress(doc_path, cache, refresh, progress)?;
+        discovery_text(&text, cache)?
+    } else {
+        doc_path.to_string()
+    };
+    let reader = reader_binary().ok_or_else(|| {
+        "cannot find `rheo-read`; set RHEO_READ_BIN or build the workspace".to_string()
+    })?;
+    let lossy = rest.iter().any(|arg| arg == "--lossy");
+    let build_cmd = |json_mode: bool| {
+        let mut cmd = Command::new(&reader);
+        rheo_effect::reader_contract(&mut cmd);
+        cmd.arg(if lossy { "--condense" } else { "--compact" })
+            .arg("--text")
+            .arg(&text_path);
+        for flag in ["--chapter", "--pages", "--roster"] {
+            if let Some(val) = rest_flag(flag) {
+                cmd.arg(flag).arg(val);
+            }
+        }
+        if let Some(wn) = rest_flag("--wordnet") {
+            cmd.arg("--wordnet").arg(wn);
+        } else if let Some((wordnet, _)) = find_lexicons() {
+            cmd.arg("--wordnet").arg(wordnet);
+        }
+        cmd.arg("--cache").arg(&reader_cache);
+        if json_mode {
+            cmd.arg("--json");
+        }
+        cmd
+    };
+    let json_out = build_cmd(true)
+        .output()
+        .map_err(|error| format!("rheo-read: {error}"))?;
+    if let Some(problem) = rheo_effect::stale_reader(&String::from_utf8_lossy(&json_out.stderr)) {
+        return Err(problem);
+    }
+    if !json_out.status.success() && json_out.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&json_out.stderr);
+        return Err(format!("rheo-read --compact failed: {}", stderr.trim()));
+    }
+    let text_out = if want_text {
+        build_cmd(false)
+            .output()
+            .map_err(|error| format!("rheo-read: {error}"))?
+    } else {
+        return Ok((
+            json_out.status.code().unwrap_or(3) as u8,
+            String::from_utf8_lossy(&json_out.stdout).into_owned(),
+            String::new(),
+        ));
+    };
+    Ok((
+        json_out.status.code().unwrap_or(3) as u8,
+        String::from_utf8_lossy(&json_out.stdout).into_owned(),
+        String::from_utf8_lossy(&text_out.stdout).into_owned(),
+    ))
+}
+
 /// One prose condensation through the same reader the optimize route uses.
-/// It is public inside the crate so summarize/overview do not grow a second
-/// reader invocation with a different cache or lexicon.
-pub(crate) fn condense_prose(
+/// Summary reads only the claim ledger, so it must not pay for a second
+/// reader render of the same document.
+pub(crate) fn condense_prose_json(
     doc_path: &str,
     rest: &[String],
 ) -> Result<(u8, String, String), String> {
-    rheo_simplify::ProseRunner::compact_prose(&CliProseRunner, doc_path, rest)
+    compact_prose_output(doc_path, rest, false)
 }
 
 fn maybe_route_target(args: &[String]) -> Result<Option<ExitCode>, String> {
@@ -8439,7 +8454,9 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             if token.is_empty() {
                 return;
             }
-            let marked = token.strip_prefix('@').unwrap_or(token.as_str());
+            let trimmed = token.trim_end_matches(['?', '!', ',', ';', ':', '.', ')', ']', '}']);
+            let suffix = &token[trimmed.len()..];
+            let marked = trimmed.strip_prefix('@').unwrap_or(trimmed);
             let path = root.join(marked);
             // A source (a document or a code file) named relative to `--root`
             // is resolved there, so the audit/ask form does not depend on the
@@ -8447,14 +8464,16 @@ pub(crate) fn absolutize_documents(args: &[String]) -> Vec<String> {
             // mention like `observed_level.rs` in a question is not the root
             // path by accident. A path that already exists from the cwd is
             // left alone, and a non-source token is never rewritten.
-            let source = path.is_file()
+            let source = !marked.is_empty()
+                && path.is_file()
                 && (is_document_file(&path) || rheo_code::code_reader::is_code_path(&path));
-            if source && !marked.is_empty() && !Path::new(marked).exists() {
+            if source && !Path::new(marked).exists() {
                 *changed = true;
-                if token.starts_with('@') {
+                if trimmed.starts_with('@') {
                     rewritten.push('@');
                 }
                 rewritten.push_str(&path.display().to_string());
+                rewritten.push_str(suffix);
             } else {
                 rewritten.push_str(token);
             }

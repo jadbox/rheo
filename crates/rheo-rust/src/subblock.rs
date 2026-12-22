@@ -171,7 +171,7 @@ fn dispatch(cmd: &str) -> Result<String, String> {
         let mut total_saved = 0usize;
         let mut total_clusters = 0usize;
         for rel in [
-            "crates/rheo-cli/src/ask.rs",
+            "crates/rheo-ops/src/ask.rs",
             "crates/rheo-serve/src/lib.rs",
             "crates/rheo-read/src/ops.rs",
         ] {

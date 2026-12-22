@@ -464,6 +464,12 @@ pub fn strip_targets_with(args: &[String], exists: impl Fn(&Path) -> bool) -> Ve
 /// `@word` or a `@user.name` mention is not a document and stays prose; only a
 /// separator or a document extension makes the token a target.
 pub fn missing_target(args: &[String]) -> Option<String> {
+    missing_target_with(args, |path| path.exists())
+}
+
+/// The same missing-target check with an injected filesystem predicate, so a
+/// relative `@path` can be resolved under `--root`.
+pub fn missing_target_with(args: &[String], exists: impl Fn(&Path) -> bool) -> Option<String> {
     for arg in args {
         for token in arg.split_whitespace() {
             let Some(rest) = token.strip_prefix('@') else {
@@ -482,7 +488,7 @@ pub fn missing_target(args: &[String]) -> Option<String> {
             if !(rest.contains('/') || document) {
                 continue;
             }
-            if !Path::new(rest).exists() {
+            if !exists(Path::new(rest)) {
                 return Some(format!("@{rest}"));
             }
         }

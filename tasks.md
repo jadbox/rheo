@@ -222,3 +222,37 @@ Critical remaining debt:
   (`RpcError`), and `rheo-serve`. Evidence:
   `kernel_error_maps_to_distinct_jsonrpc_codes` and live `/mcp` `-32001` check
   in `v24_service_mcp_executes_shared_operations_in_process`.
+
+## V25 — Public-release user testing and profiling
+
+- `[x]` **V25.1 — Cross-surface user testing in `tmpagents/usertest-polish-2026-12-22`.**
+  Exercised CLI (document Q&A, overview, `@path`, read/meta/function, grep,
+  summarize, audit/review, replace preview/write + undo, optimize,
+  generate preview/write), stdio MCP (`read`, `grep`, `ask`, `review`,
+  `summarize`, `change` preview/write + `undo`, `optimize`, `generate_code`
+  preview/write, `rheo_*` aliases), and OpenAI service (`/v1/models`,
+  `/v1/chat/completions`, `/mcp` tools + resources, uploaded-document Q&A,
+  confined-path `-32001` refusals). Fixed rooted `@path` resolution under
+  `--root`, bare document overview questions (`what is in docs/guide.md?`),
+  and the `audit`/`review` CLI hint. Covered by
+  `overview_question_and_rooted_at_path_resolve`.
+- `[x]` **V25.2 — 100 KB performance fixes.**
+  Debug-binary timings on the fixture (`sizes/*-100k.*`): `audit` code
+  13.2s -> 0.17s (precomputed function slices in `law_advisories`); `optimize`
+  code >120s timeout -> 1.08s (linear forwarder reduction, prefiltered
+  cascade/math/fold/join passes); `read --function` code 2.5s -> 0.285s
+  (precomputed slices, linear identifier scan, indexed test-module/owner and
+  check-range lookups); prose `summarize` 100 KB markdown 14.1s -> 3.26s
+  (deduplicated consistency facts, subject-grouped polarity passes, one reader
+  render instead of two). Full before/after table in
+  `/tmp/opencode/prof_cli.txt` and `/tmp/opencode/prof_cli_after.txt`.
+  Other measured 100 KB results: `read` md 25ms / rs 164ms, `grep` md 32ms /
+  rs 72ms, `summarize` rs 385ms, `ask read` md 327ms / rs 470ms,
+  `optimize` 100 KB 1.08s, `generate_code` preview 1.2s, write 12.8s (runs
+  the generated crate suite).
+- `[x]` **V25.3 — Regression coverage and stale path fix.**
+  Added `repeated_identical_facts_collapse_to_one_polarity_pair`,
+  `overview_question_and_rooted_at_path_resolve`; updated the large-file
+  subblock test to the moved `crates/rheo-ops/src/ask.rs`. Existing unrelated
+  `rheo-read` reply support-gate failures remain (2 tests; untouched by this
+  slice).

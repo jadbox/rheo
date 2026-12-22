@@ -300,11 +300,11 @@ fn run() -> Result<ExitCode, String> {
         Some("grep") => return ops::grep_command(&raw[1..]),
         Some("inspect-media") => return ops::inspect_media_command(&raw[1..]),
         Some("tool") => return ops::tool_command(&raw[1..]),
-        Some("audit") => {
-            return Err(
-                "`rheo audit` is a question now: `rheo ask \"audit <path>\"`                  (or `review <path>`)"
-                    .to_string(),
-            );
+        Some("audit" | "review") => {
+            let name = raw.first().map(String::as_str).unwrap_or("audit");
+            return Err(format!(
+                "`rheo {name}` is a question now: `rheo ask \"{name} <path>\"`"
+            ));
         }
         Some("add") => return ops::add_command(&raw[1..]),
         Some("rm") => return ops::rm_command(&raw[1..]),

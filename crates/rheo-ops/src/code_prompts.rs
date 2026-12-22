@@ -2455,31 +2455,22 @@ fn law_advisories(path: &Path) -> Vec<String> {
         return Vec::new();
     };
     let rel = path.to_string_lossy();
-    let mut names = Vec::new();
-    for line in source.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("//") {
-            continue;
-        }
-        if let Some(pos) = trimmed.find("fn ") {
-            let rest = &trimmed[pos + 3..];
-            let name: String = rest
-                .chars()
-                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-                .collect();
-            if !name.is_empty() && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
     let mut advisories = Vec::new();
-    for name in names {
-        let Some(sig) = rheo_host::holon_router::parse_rust_signature(&rel, &source, &name) else {
+    for (name, start, end) in rheo_code::code_reader::function_slices(language, &source) {
+        let slice = &source[start..end];
+        let Some(sig) = rheo_host::holon_router::parse_rust_signature(&rel, slice, &name) else {
             continue;
         };
-        let Some(body) = rheo_code::code_reader::function_source(language, &source, &name) else {
+        let Some(open) = slice.find('{') else {
             continue;
         };
+        let Some(close) = slice.rfind('}') else {
+            continue;
+        };
+        if close <= open {
+            continue;
+        }
+        let body = &slice[open + 1..close];
         let mut lines = Vec::new();
         if matches!(
             sig.return_effect,

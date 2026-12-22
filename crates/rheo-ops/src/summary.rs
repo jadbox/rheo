@@ -26,8 +26,35 @@ pub(crate) fn maybe_summary(args: &[String]) -> Result<Option<ExitCode>, String>
             )
         })
     };
+    let overview = |text: &str| {
+        let trimmed = text
+            .trim()
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '\'')
+            .to_lowercase();
+        matches!(
+            trimmed.as_str(),
+            "what is"
+                | "what is in"
+                | "what is inside"
+                | "what's in"
+                | "what does it contain"
+                | "what does this contain"
+                | "what does contain"
+                | "what is this about"
+                | "what is it about"
+        )
+    };
     if !asked(&question) && !asked(&prompt) {
-        return Ok(None);
+        let cleaned = crate::ask::document_in_question(&common.prompt).map(|(_, q)| q);
+        let names_document = common.request.targets.iter().any(|target| {
+            matches!(
+                target,
+                rheo_effect::Target::Document(_) | rheo_effect::Target::File(_)
+            )
+        }) || cleaned.is_some();
+        if !names_document || !cleaned.as_deref().is_some_and(overview) {
+            return Ok(None);
+        }
     }
     let target = common
         .request
@@ -115,7 +142,8 @@ fn prose_summary(
     json: bool,
 ) -> Result<(ExitCode, String, String), String> {
     let rest = vec!["--lossy".to_string()];
-    let (code, json_out, _text_out) = crate::ask::condense_prose(&path.to_string_lossy(), &rest)?;
+    let (code, json_out, _text_out) =
+        crate::ask::condense_prose_json(&path.to_string_lossy(), &rest)?;
     let parsed: Value =
         serde_json::from_str(&json_out).map_err(|error| format!("reader json: {error}"))?;
     let condensation = parsed

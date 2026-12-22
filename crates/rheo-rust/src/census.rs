@@ -92,6 +92,8 @@ fn bodies_with(root: &Path, ast: bool) -> Vec<BodyFact> {
 fn bodies_in_text(file: &Path, text: &str, ast: bool) -> Vec<BodyFact> {
     let mut out = Vec::new();
     let mask = code_mask(text);
+    let owners = rheo_reason::adapter::OwnerIndex::new(text);
+    let test_ranges = test_module_ranges(text, &mask);
     let mut from = 0usize;
     while let Some(at) = text[from..].find("fn ") {
         let at = from + at;
@@ -124,7 +126,10 @@ fn bodies_in_text(file: &Path, text: &str, ast: bool) -> Vec<BodyFact> {
         if has_test_attribute(text, at) {
             continue;
         }
-        if in_test_module(text, &mask, at) {
+        if test_ranges
+            .iter()
+            .any(|&(open, close)| open < at && at < close)
+        {
             continue;
         }
         let slice = &text[at..=close];
@@ -194,7 +199,7 @@ fn bodies_in_text(file: &Path, text: &str, ast: bool) -> Vec<BodyFact> {
         // The owner types every built body, not only an operation: two
         // `new` constructors of different types must not merge.
         let (owner, trait_impl) = if core.is_some() {
-            rheo_reason::adapter::enclosing_owner_and_trait_at(text, at)
+            owners.enclosing_owner_and_trait_at(at)
         } else {
             (None, false)
         };
@@ -234,7 +239,7 @@ fn bodies_in_text(file: &Path, text: &str, ast: bool) -> Vec<BodyFact> {
             callees: called_names(slice),
         });
     }
-out
+    out
 }
 
 /// The reduction receipt the sketch scan owes: a cluster is a reusable-function
@@ -974,18 +979,14 @@ fn touches_private_state(source: &str) -> bool {
     source.contains("Self {") || source.contains("Self{") || source.contains("Self(")
 }
 
-/// A body inside a `#[cfg(test)]` module is test scaffolding, not user code.
-/// The census previously counted `mod tests` helpers (three byte-identical
-/// `activate_all` bodies in `rheo-dzog-render`), inflating the denominator and
-/// inventing a cluster.
-fn in_test_module(text: &str, mask: &[bool], at: usize) -> bool {
+/// The byte ranges of `#[cfg(test)] mod` blocks. A body inside one is test
+/// scaffolding, not user code, so the census skips it.
+fn test_module_ranges(text: &str, mask: &[bool]) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
     let mut from = 0usize;
-    while from < at {
-        let Some(found) = text[from..at].find("#[cfg(test)]") else {
-            break;
-        };
+    while let Some(found) = text[from..].find("#[cfg(test)]") {
         let after = from + found + "#[cfg(test)]".len();
-        let Some(relative) = text[after..at].find("mod ") else {
+        let Some(relative) = text[after..].find("mod ") else {
             break;
         };
         let module = after + relative;
@@ -996,12 +997,10 @@ fn in_test_module(text: &str, mask: &[bool], at: usize) -> bool {
         let Some(close) = matching(text, mask, open) else {
             break;
         };
-        if open < at && at < close {
-            return true;
-        }
+        ranges.push((open, close));
         from = close + 1;
     }
-    false
+    ranges
 }
 
 /// Whether the item at `fn` has only a test attribute in its own contiguous
@@ -1132,8 +1131,10 @@ mod tests {
     fn a_test_module_helper_is_not_a_body() {
         let text = "#[cfg(test)]\nmod tests {\n    fn helper() {}\n}\nfn real() {}\n";
         let mask = code_mask(text);
-        assert!(in_test_module(text, &mask, text.find("helper").unwrap()));
-        assert!(!in_test_module(text, &mask, text.find("real").unwrap()));
+        let ranges = test_module_ranges(text, &mask);
+        let in_range = |at: usize| ranges.iter().any(|&(open, close)| open < at && at < close);
+        assert!(in_range(text.find("helper").unwrap()));
+        assert!(!in_range(text.find("real").unwrap()));
     }
 
     #[test]
