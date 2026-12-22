@@ -1,211 +1,74 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-21.** The previous list (V4–V12.16) is archived at
-> [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md).
-> Older V3 archive: [`docs/archive/tasks-2026-12-19-v3.md`](./docs/archive/tasks-2026-12-19-v3.md).
+> **Fresh list, 2026-12-21.** The previous completed V13 list is archived at
+> [`docs/archive/tasks-2026-12-21-v13.md`](./docs/archive/tasks-2026-12-21-v13.md).
+> Older archives: [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md),
+> [`docs/archive/tasks-2026-12-19-v3.md`](./docs/archive/tasks-2026-12-19-v3.md).
 >
-> **V12 summary.** V12 added VLM prompt hardening, WGSL `footguns` O(N) scan
-> fix, piped-suite `pipefail`, pure Rust `use`-only multi-file edits, dirty
-> tracked overlay hints, visible `write` alias for MCP `change`, warm sibling
-> worktrees for external relative path deps, bounded deep follow-up hints
-> (`HINT_DEEP_SOURCE_BUDGET = 64 KiB`), `grep` explain skip for >400-line
-> functions, scoped doc follow-up hints, outside-root path normalization with
-> target-repo hints, higher-order form folding (41 higher-order forms, max level
-> 3), `--skip-existing` incremental library training, 8 CC BY / PD books, and
-> retrieval/boilerplate/linked-list fixes.
+> **V13 summary.** V13 landed the epistemic privacy membrane (hashed query
+> keys, abstract unresolved signatures, allowlisted shared surfaces, blind HMAC
+> provenance, typed `Scope`, `PrivateStore`, deterministic abstraction gate,
+> `k ≥ 2` LGG staging pool), blinded `episodes.jsonl` across MCP/serve/CLI,
+> structural `extract_usage()` deltas, stopword/copula-filtered demand cues,
+> counterfactual ablation/decay, bounded `rheo train promote`, Data-register
+> `insights`/`suggested_follow_ups`, legacy `covered_by` witness compat, and
+> trailing-shape fallback regressions (`bbd7ae17`, `22257782`, `7dbdc1a6`,
+> `7c096647`).
 >
-> **V13 premise — Commander Data intelligence (universal forms, private facts).**
-> Rheo learns *structural wisdom* from all MCP, OpenAI (`rheo-serve`), and CLI
-> usage while keeping party-specific facts strictly local to the session. One
-> typed epistemic membrane separates private episodes from shared shapes: raw
-> prompts, paths, symbols, quotes, and single-party structures never cross into
-> `shared`; only de-identified, allowlisted, `k ≥ 2`-corroborated (or public)
-> LGG forms promote under `Tier::Inferred` and remain subordinate to proof.
+> **V14 premise — One holomovement, tight unification (inspired by Bohm & Hiley, *The Undivided Universe*).**
+> V13 built the privacy and active-learning primitives, but the live engine
+> still has split plumbing:
+> - `privacy.rs` is a 2,060-line catch-all holding crypto, private episodes, `episodes.jsonl`, staging, and ablation.
+> - Live `models/episodes.jsonl` rows carry `"active_forms": []` and verb-only `demand_sig`.
+> - `load_snapshot` takes ~6.5s (and `ask` runs it twice: ~13s before reading a page); `learning-ledger.rheom` is 29 MB (16.4 MB embedded projection snapshots).
+> - `ask` and `rheo-serve` still dispatch through an `if/else` waterfall instead of one whole-context router guided by higher-order forms.
+> - `"What does a kidney do in 3 paragraphs?"` returned *Children of Dune* / *Sacred Mushroom* as `[Observed]` `yes` and echoed `"What does kidney paragraphs??"` in follow-ups.
 >
-> **Verified baseline leaks (2026-12-21 audit of code and live `./models/`):**
-> - `observe_prompt_participation()` (`crates/rheo-host/src/ledger.rs:903`) writes raw prompts into `query_key` (87 raw queries in live `learning-ledger.rheom`).
-> - `record_unresolved()` (`crates/rheo-host/src/ledger.rs:754`) writes raw query tokens (`["kidney"]`, `["physics"]`).
-> - `ShapeProvenance.source` stores full book paths/titles and `usage:<path>` (`crates/rheo-host/src/model.rs:1544`).
-> - `surface_bindings` stores 2,323 literal tokens including code identifiers (`File::open`, `TcpListener`, `ThreadPool`).
-> - Live `query` participation for `"what is a closure in Rust?"` extracted `demand_effects: ["in", "is", "rust"]` and activated unrelated prose forms (`bodies_are_either_in`, `individual_thing_in_nature`).
-> - `mcp.rs` only calls `log_usage()` (`~/.cache/rheo/mcp-usage.jsonl`); `rheo-serve` writes nothing back to the ledger; `agent.rs:1858`, `ask.rs:2631`, and `plan.rs:900` pass `model_dir = None` to `record_outcome`.
+> V14 turns those separate primitives into one fast, resident, self-revising
+> holomovement: enfoldment and unfoldment as one cycle (§15.3), higher-order
+> forms sweeping in lower choices (§15.11), active form over magnitude (§3.2),
+> non-commuting operator chains (§15.7), and `"inclinate"` suspension before
+> emitting weak or ungrounded answers (§15.12).
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
-## Phase 1 — Seal Existing Leaks
+## Phase 1 — Structural Unification & Resident Core (V14.1)
 
-- `[x]` **V13.1 — Hash-only `query_key` in `observe_prompt_participation`.**
-  Replace `format!("query:{}", prompt.trim())` in
-  `crates/rheo-host/src/ledger.rs:903` with `format!("query:{}", short_digest(normalized))`
-  so raw prompt text never enters `learning-ledger.rheom`. Keep query demand
-  signals strictly in typed abstract fields. Falsifier: unit test feeds sentinel
-  prompt `"PROJECT_ZEPHYR_SECRET_42"` through `observe_prompt_participation` and
-  asserts `0` occurrences in serialized ledger JSON; replay still deduplicates
-  identical prompts to the same event ID.
+- `[ ]` **V14.1a — Split `crates/rheo-host/src/privacy.rs` into focused submodules.**
+  Break the 2,060-line monolith into `crates/rheo-host/src/privacy/{mod.rs, crypto.rs, scope.rs, episode.rs, staging.rs, utility.rs, scrub.rs}` keeping the exact public facade re-exported from `rheo_host::privacy`. Falsifier: `cargo test -p rheo-host --lib privacy` passes with zero broken callers and clippy clean.
 
-- `[x]` **V13.2 — Structural `unresolved` events without raw tokens.**
-  Stop storing raw query tokens in `record_unresolved()`
-  (`crates/rheo-host/src/ledger.rs:742-773`). Record only `query_digest`,
-  `reason`, `model_id`, and abstract gap signature (e.g.,
-  `missing_definition(noun_phrase)`, `unparsed_clause(cue=auxiliary)`).
-  Update `rheo model ledger` display accordingly. Falsifier: unit test feeds
-  sentinel entity into `record_unresolved` and asserts neither raw token nor
-  substring appears in `learning-ledger.rheom`.
+- `[ ]` **V14.1b — Resident stamp-keyed `CompiledModelSnapshot` cache.**
+  Cache the verified snapshot in memory inside `crates/rheo-host/src/form_model.rs` keyed by canonical model dir + layer file `(present, len, mtime_nanos)` stamps. Invalidate automatically on any file change. Eliminates repeated multi-second ledger/holon verification inside a single `ask` and across `rheo-serve`/MCP requests. Falsifier: repeated `load_snapshot(Some(&dir))` calls in the same process run in `< 5ms` warm (measured with `time`/instant) and invalidate immediately when any layer file is mutated.
 
-- `[x]` **V13.3 — Closed-vocabulary allowlist for shared `surface_bindings`.**
-  Gate `ShapeModel::add_surface_binding()` (`crates/rheo-host/src/model.rs:171`)
-  and `ShapeModel::verify()` so `shared` models accept only allowlisted cues
-  (language keywords, grammar/logic connectives, operators, and declared public
-  stdlib symbols). Arbitrary repo identifiers and domain nouns are dropped at
-  enfold time. Falsifier: training on a synthetic private file containing
-  `AcmeSecretVault::unlock_token` produces `0` `surface_bindings` matching
-  `AcmeSecretVault` or `unlock_token`; connectives like `therefore`/`=` survive.
+- `[ ]` **V14.1c — Compact superseded projection snapshots in `learning-ledger.rheom`.**
+  Keep only the latest `Projection` event per layer when compacting/scrubbing (preserving full `fold_shape_model` / `fold_domain_model` / `fold_holon_projection` reconstruction invariants), and expose `rheo model compact`. Falsifier: live `learning-ledger.rheom` shrinks significantly while `rheo model verify` passes and reconstruction tests stay green.
 
-- `[x]` **V13.4 — Blind provenance digests (`source_ref`).**
-  Replace raw paths/titles in non-public `ShapeProvenance.source` (including
-  `usage:<path>` in `crates/rheo-host/src/model.rs:1544`) with a keyed digest
-  `blind:<HMAC-SHA256(local_salt, party_id || source_hash)>` while keeping
-  `public:<canon_id>` for verified CC BY / public-domain library entries.
-  Ensure local salt lives outside shared model artifacts and git. Falsifier:
-  training over `/private/acme/auth.rs` stores no path component, filename, or
-  repo name in `shape-model.rheom` or `learning-ledger.rheom`, while identical
-  re-runs still dedup by digest.
+## Phase 2 — Whole-Context Router (End the Waterfall) (V14.2)
 
-- `[x]` **V13.5 — Shared-store privacy verifier & migration cleanup.**
-  Add `rheo model verify --privacy` (and enforce in `ShapeModel::verify()` /
-  `LearningLedger::verify()`) to reject raw prompt prefixes, path separators in
-  non-public `source`, and non-allowlisted shared surface tokens. Add a
-  one-shot scrub/rebuild command or migration note for existing local
-  `./models/learning-ledger.rheom`. Falsifier: `rheo-host` test seeds each leak
-  class and asserts `verify()` refuses by named cause; clean migrated `./models/`
-  passes.
+- `[ ]` **V14.2a — Canonical prompt normalization once at entry.**
+  Strip trailing writing-shape suffixes (`in N paragraphs`, etc.) and directives (`respond in json`) into a typed `NormalizedPrompt { raw, canonical, requested_shape, requested_count, wants_json }` shared by CLI, MCP, and `rheo-serve`. Falsifier: `"What does a kidney do in 3 paragraphs?"` yields `canonical == "What does a kidney do?"`, `requested_shape == Some("paragraph")`, `requested_count == Some(3)`.
 
-## Phase 2 — Typed Epistemic Membrane (`Session` vs. `Shared`)
+- `[ ]` **V14.2b — Unified candidate surface scoring.**
+  Replace ad-hoc `writing_answer` → `discourse_answer` → `library` fallthrough with one whole-context scorer (`SurfaceProposal { surface, score, reason, active_forms }`) so domain/library questions never crash inside `writing` when no explicit write cue (`write`/`generate`/`draft`) or matching domain finding exists. Falsifier: `"What does a kidney do in 3 paragraphs?"` selects the question/library surface directly (never `writing`), with zero `writing:` error and fast warm serve latency.
 
-- `[x]` **V13.6 — Typed `Scope { Session(PartyId), Public, Shared }`.**
-  Introduce a first-class `Scope` enum across ledger events, shape records, and
-  domain records (`crates/rheo-host/src/ledger.rs`, `model.rs`,
-  `domain/store.rs`), and register the new stores in
-  [`docs/architecture-stores.md`](./docs/architecture-stores.md). Make the
-  shared ledger/model API reject `Session`-scoped payloads at compile or gate
-  time. Falsifier: unit test proves `Shared` admission refuses any
-  `Session`-scoped record and any `DomainModel` concept lacking `Public`
-  provenance.
+## Phase 3 — The `"inclinate"` Question-Act Fit Gate (V14.3)
 
-- `[x]` **V13.7 — Party-scoped private episode store.**
-  Give MCP (`root::session`), `rheo-serve` (`sessions/<id>`), and CLI sessions
-  an isolated, deletable private store holding raw facts, claims, prompts,
-  paths, symbol names, quotes, and proofs for that party only. Enforce
-  cross-session isolation in read/ask/follow-up paths. Add explicit forget/clear
-  support (`session forget`). Falsifier: session A records a private fact;
-  session B queries it and gets `Unknown` with `0` leakage; deleting session A
-  removes all raw bytes.
+- `[ ]` **V14.3a — Predicate/mechanism alignment for `what does X do` / `how does X work` / `what is X`.**
+  Before emitting `yes: N witness(es)` as `[Observed]`, check whether candidate passages actually carry a mechanism/function/definition clause about the subject `X` (not incidental mentions in fiction, etymology, or OCR noise). Suspend with `Unknown(missing_mechanism)` and suggest concrete next actions when none match. Falsifier: kidney query with only *Children of Dune* / *Sacred Mushroom* / unrelated fragments abstains with `Unknown` (never cites fiction as `yes`); with a physiology fixture it cites the exact mechanism clause.
 
-- `[x]` **V13.8 — Deterministic abstraction gate.**
-  Build one pure, typed enfold filter converting a private episode into a
-  blinded structural candidate: alpha-rename entities/symbols to typed slot
-  variables (`?entity_0`, `?fn_0`), strip string/numeric literals and quotes,
-  replace paths/titles with blind provenance digests, and drop non-allowlisted
-  surface tokens. Falsifier: property/unit test runs two lexically disjoint
-  private episodes with the same structure and asserts identical canonical
-  candidate hashes and `0` surviving source identifiers.
+## Phase 4 — Real Active Episodes & 1-Shot Operator Chains (V14.4)
 
-- `[x]` **V13.9 — Blinded staging pool & `k ≥ 2` LGG promotion.**
-  Hold single-party blinded candidates in a non-queryable staging bucket keyed
-  by canonical structural hash. Promote to `Shared` (`Tier::Inferred`) **only**
-  when `k ≥ 2` independent `party_id`s witness the shape (or `1` `Public`
-  corpus + `1` session), anti-unified via `rheo_reason::anti_unify::generalize`
-  (LGG) with a slot-count / pattern-depth cap to prevent structural
-  fingerprinting. Falsifier: one session emitting a unique 10-slot pattern stays
-  staged and invisible to other sessions; two independent sessions sharing a
-  sub-structure promote only the LGG common core.
+- `[ ]` **V14.4a — Populate real `active_forms`, `demand_slots`, and structured `demand_sig` on every episode.**
+  Stop emitting `"active_forms": []` and verb-only `demand_sig` in MCP, CLI, and `rheo-serve`. Derive demand from the canonical prompt / tool act and record active form IDs without leaking raw text, paths, or private identifiers. Falsifier: live `episodes.jsonl` records non-empty `active_forms` on relevant queries and distinct structural `demand_sig` values while leaking zero sentinel strings.
 
-## Phase 3 — Unified Active Episode Stream (MCP / OpenAI / CLI)
+- `[ ]` **V14.4b — Non-commuting 1-shot operator chains (`op₁ → op₂ → ...`).**
+  Represent learned procedures and repairs as ordered algebraic chains where order matters (`Verify → Heal ≠ Heal → Verify`). Store 1-shot chains immediately inside `Scope::Session(party)` (reusable on turn 2 by that party), and hold blinded operator chains in staging until `k ≥ 2` independent parties promote the LGG common core to `Shared`. Falsifier: session A records a 1-shot chain and reuses it on turn 2; session B cannot see it until a second independent party corroborates it, with zero identifier leakage.
 
-- `[x]` **V13.10 — One blinded episode emitter across all surfaces.**
-  Wire MCP (`crates/rheo-cli/src/mcp.rs`), `rheo-serve`
-  (`crates/rheo-serve/src/lib.rs`), and CLI (`ask`, `change`, `review`,
-  `generate_code`, `plan`, `agent`) into one episode emitter recording
-  `(act, demand_sig, active_form_ids, outcome_status, refusal_code, witness_kind, ms_bucket)`
-  with zero args, paths, diffs, or prompts. Resolve explicit `model_dir` in
-  `agent.rs:1858`, `ask.rs:2631`, and `plan.rs:900` instead of passing `None`.
-  Falsifier: integration tests across MCP, `rheo-serve`, and CLI verify each
-  emits one blinded episode with `0` sentinel strings and explicit model dir.
+## Phase 5 — Super-Implicate Guidance & Live Feedback Loop (V14.5)
 
-- `[x]` **V13.11 — Learn refusal→fix transition shapes.**
-  Pair consecutive same-session events where an act is refused
-  (`ambiguous_match`, `missing_snapshot_files`, `compile_red`,
-  `broken_link_outside_scope`, `unknown_missing_link`) and a subsequent act
-  passes. Encode them as typed repair shapes
-  `(precondition_failure, structural_action, postcondition_pass)` routed
-  through V13.8–V13.9 so shared wisdom learns *how to recover*, not just what
-  passed. Falsifier: replay a `dzog3d`-style trace fixture and verify refusal→fix
-  pairs extract cleanly with `0` paths/identifiers and survive `k ≥ 2` promotion.
+- `[ ]` **V14.5a — Super-implicate guidance without boilerplate.**
+  Update `crates/rheo-host/src/guidance.rs` to use the canonical normalized question (never raw trailing-shape text like `"What does kidney paragraphs??"`), prefer real `FormGraph`/latent gaps/`AbductiveProbes`/code-contract gaps, and **omit** generic fallback filler when no concrete insight or probe exists. Falsifier: guidance on `"What does a kidney do in 3 paragraphs?"` has zero `"paragraphs"` leakage and zero filler strings; guidance with real latent forms/hints emits exact grounded probes.
 
-- `[x]` **V13.12 — Upgrade `extract_usage()` to structural AST/IR deltas.**
-  Extend `extract_usage()` (`crates/rheo-host/src/model.rs:1574`) beyond coarse
-  `row_kinds` to record delexicalized structural change schemas (e.g.,
-  `add_import + symbol_replace(guard_added)`, `prose_section_edit_only`,
-  `multi_file_split`) paired with oracle outcome and witness scope. Feed into
-  `generalize_usage_shapes()` (`model.rs:1220`). Falsifier: two edits applying
-  the same guard-addition refactor on different types/files anti-unify into one
-  reusable `change_plan` shape with no surviving type or file names.
-
-## Phase 4 — Signal Quality & Causal Active Learning
-
-- `[x]` **V13.13 — Clean cue/demand extraction in `participation_from_prompt`.**
-  Strip stopwords, copulas, and function words from `demand_effects`; require
-  typed slots, relations, or content-word/domain cues before activating a form.
-  Falsifier: held-out test confirms `"what is a closure in Rust?"` activates
-  `0` unrelated philosophy/prose forms (`bodies_are_either_in`,
-  `individual_thing_in_nature`) while keeping relevant Rust/code forms active.
-
-- `[x]` **V13.14 — Counterfactual ablation utility & form decay.**
-  Credit a shared form only when ablating it changes an outcome, refusal hint,
-  or candidate ranking; track causal hit/miss/ablation counts per form in the
-  shared ledger and decay zero- or negative-impact forms to `latent`. Keep all
-  usage-learned forms `Tier::Inferred` and subordinate to `form_admission.rs`
-  and proof/oracle gates. Falsifier: seeded no-op/harmful form decays to
-  `latent` after negative ablation while a causal form remains active and
-  improves held-out ranking/hint precision.
-
-- `[x]` **V13.15 — Bounded incremental promotion loop.**
-  Run staging promotion and decay as a bounded, idempotent step (off the hot
-  read/write path or via `rheo train promote --budget-ms N`) with a receipt and
-  rollback digest so active learning never regresses MCP `read`/`grep`/`change`
-  latency budgets. Falsifier: benchmark confirms `< 5ms` hot-path overhead on
-  MCP `read`/`change` and idempotent repeated promotion runs.
-
-## Phase 5 — Commander Data Personality & Proactive Insight
-
-- `[x]` **V13.16 — Commander Data register, grounded insights, and follow-up probes.**
-  Extend the existing Data-register response layer
-  (`crates/rheo-effect/src/response/catalog.rs`, `frames.rs`, `render.rs`) and
-  attach structured optional `insights` and `suggested_follow_ups` fields across
-  `rheo-serve`, MCP (`ask`/`review`/`change`), and CLI envelopes:
-  - **Voice discipline:** preserve `CONTRACTION_ENABLE = FALSE`, zero filler,
-    calm precision, explicit `Observed` vs `Inferred` vs `Unknown` status (no
-    sycophancy, no speculation dressed as fact).
-  - **Grounded additional insight:** emit 0–2 concise, pertinent observations
-    directly related to the question—e.g., relevant structural trade-offs,
-    edge-case constraints, contradicting/revising spans, or applicable learned
-    shapes—each carrying a source span or `Inferred` form key. Omit when none
-    apply (no manufactured filler).
-  - **Suggested follow-up questions:** emit 2–3 concrete, falsifiable next
-    questions derived from `latent` forms, `AbductiveProbes`, unresolved gaps,
-    or neighboring symbols/sections (e.g., checking a boundary condition,
-    comparing an alternative law, or verifying an untested invariant).
-  - **Strict privacy & abstention:** insights and follow-ups derive solely from
-    the active party’s session scope, `Public` corpus, and `Shared` forms—never
-    another party’s private facts—and state `Unknown` plus the exact missing
-    link when evidence is absent.
-  Falsifiers:
-  - `rheo-effect --lib response::*` tests confirm Data-register token gate
-    rejects contractions/filler while allowing grounded `insight` and
-    `follow_up` blocks.
-  - `rheo-serve` and `rheo-cli` integration tests verify a technical question
-    emits cited/tier-labelled insights and 2–3 relevant follow-up probes, an
-    ungrounded question emits `Unknown` without fabricated insight, and a
-    sentinel fact from session A never appears in session B’s insights or
-    follow-ups.
+- `[ ]` **V14.5b — Higher-order constraint feedback & live decay.**
+  Wire verified lower failures directly into `FormGraph` retraction / `record_form_ablation` (off hot read path or bounded inline on write/verify failures) so negative outcomes actually decay ineffective forms without requiring manual `train promote`. Falsifier: ablating or failing a causal form updates the active set on the next call and records a witness in the ledger.
