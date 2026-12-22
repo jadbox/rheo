@@ -12642,6 +12642,65 @@ mod tests {
     }
 
     #[test]
+    fn v21_5_serve_and_kernel_parity_with_abductive_probe() {
+        let dir = rheo_host::test_support::temp_crate("serve-v21-5", &[]);
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        std::fs::write(dir.join("a.md"), "The cache is bounded.\n").unwrap();
+        std::fs::write(dir.join("b.md"), "The cache is not bounded.\n").unwrap();
+        let service = Server {
+            host: Host::new(HostOptions {
+                root: dir.clone(),
+                cache_dir: dir.join("cache"),
+                pdf_script: dir.join("pdf.sh"),
+                library: false,
+            }),
+            reader: None,
+            profile: None,
+            plain: true,
+            reader_lock: Mutex::new(()),
+            last_documents: Mutex::new(Vec::new()),
+            mcp: Mutex::new(Registry::new()),
+            counter: AtomicU64::new(1),
+        };
+        let model_dir = rheo_host::privacy::model_dir_for(Some(&dir));
+        for prompt in ["compare a.md b.md", "build a token bucket rate limiter"] {
+            let Intent::Direct(serve_payload) = service
+                .holon_task_or_distill_answer(prompt, true)
+                .expect("serve answer")
+            else {
+                panic!("expected direct payload for `{prompt}`");
+            };
+            let outcome = rheo_host::holon_kernel::evaluate(&rheo_host::holon_kernel::TurnInput {
+                prompt,
+                source: None,
+                root: &dir,
+                model_dir: model_dir.as_deref(),
+                party: "serve",
+                allow_write: false,
+            })
+            .expect("kernel outcome");
+            assert_eq!(serve_payload["status"], outcome.status, "{prompt}");
+            assert_eq!(serve_payload["kind"], outcome.kind, "{prompt}");
+            let kernel_payload = outcome.payload;
+            assert_eq!(
+                serve_payload["status"], kernel_payload["status"],
+                "{prompt}"
+            );
+            assert_eq!(serve_payload["kind"], kernel_payload["kind"], "{prompt}");
+            if prompt.starts_with("build ") {
+                assert_eq!(kernel_payload["reason_code"], "uninterpretable_task");
+                assert!(
+                    kernel_payload["abductive_probe"]["probe_question"]
+                        .as_str()
+                        .is_some_and(|q| !q.is_empty()),
+                    "{kernel_payload}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn attribution_tier_answer_separates_observed_and_attributed() {
         let doc = Document {
             uri: "upload://notes.md".to_string(),

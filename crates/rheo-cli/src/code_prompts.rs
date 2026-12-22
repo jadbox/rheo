@@ -2442,6 +2442,75 @@ fn where_used(name: &str, root: &Path, json: bool) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// V21.5: token-tight advisory law checks for Rust files (at most 2 lines per
+/// function). Advisory only; never changes the audit verdict or exit status.
+fn law_advisories(path: &Path) -> Vec<String> {
+    if !path.extension().is_some_and(|ext| ext == "rs") {
+        return Vec::new();
+    }
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Some(language) = rheo_code::code_reader::adapter_for(path).and_then(|a| a.language) else {
+        return Vec::new();
+    };
+    let rel = path.to_string_lossy();
+    let mut names = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some(pos) = trimmed.find("fn ") {
+            let rest = &trimmed[pos + 3..];
+            let name: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    let mut advisories = Vec::new();
+    for name in names {
+        let Some(sig) = rheo_host::holon_router::parse_rust_signature(&rel, &source, &name) else {
+            continue;
+        };
+        let Some(body) = rheo_code::code_reader::function_source(language, &source, &name) else {
+            continue;
+        };
+        let mut lines = Vec::new();
+        if matches!(
+            sig.return_effect,
+            rheo_host::holon_router::ReturnEffect::Fallible { .. }
+        ) && !body.contains("map_err(")
+            && !body.contains("Err(")
+            && !body.contains('?')
+        {
+            lines.push(format!(
+                "advisory {name}: fallible return lacks explicit error context (explicit_error_context)"
+            ));
+        }
+        if (body.contains("std::fs::write(") || body.contains("File::create("))
+            && !body.contains(".tmp")
+            && !body.contains("rename(")
+        {
+            lines.push(format!(
+                "advisory {name}: direct write lacks temp+rename atomic staging (atomic_or_revert)"
+            ));
+        }
+        if (body.contains("loop {") || body.contains("while true")) && !body.contains("break") {
+            lines.push(format!(
+                "advisory {name}: unbounded loop without break (bounded_budget)"
+            ));
+        }
+        lines.truncate(2);
+        advisories.extend(lines);
+    }
+    advisories
+}
+
 fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // A document's claims are judged by the prose law, a body's by the code
     // reader. `audit` is one verb; the file decides the reader.
@@ -2451,6 +2520,9 @@ fn audit_file(path: &Path) -> Result<ExitCode, String> {
     // One report, shared with the service, so `audit`, `explain`, and
     // `summarize` on a code file cannot drift.
     print!("{}", rheo_code::code_reader::audit_report(path)?);
+    for advisory in law_advisories(path) {
+        println!("{advisory}");
+    }
     note_emit(path);
     Ok(ExitCode::SUCCESS)
 }
@@ -5366,6 +5438,39 @@ mod tests {
         assert!(!super::is_line_stream_cli_request(
             "create a CLI that searches a file for a query"
         ));
+    }
+
+    #[test]
+    fn v21_5_law_advisories_flag_fallible_and_unbounded_forms() {
+        let dir = std::env::temp_dir().join(format!("rheo-v21-5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("lib.rs");
+        std::fs::write(
+            &file,
+            r#"
+pub fn run(path: &Path) -> Result<(), String> {
+    loop {
+        let _ = path;
+    }
+}
+"#,
+        )
+        .expect("file");
+        let advisories = super::law_advisories(&file);
+        assert!(
+            advisories
+                .iter()
+                .any(|line| line.contains("explicit_error_context")),
+            "{advisories:?}"
+        );
+        assert!(
+            advisories
+                .iter()
+                .any(|line| line.contains("bounded_budget")),
+            "{advisories:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
