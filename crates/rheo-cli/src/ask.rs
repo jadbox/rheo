@@ -1397,6 +1397,7 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                         "status": "refused",
                         "kind": "unknown",
                         "reason_code": diag.reason_code,
+                        "reason": diag.summary,
                         "task": diag.task,
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,
@@ -1406,10 +1407,7 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                     &root,
                 )?;
             } else {
-                println!(
-                    "refused ({}): cannot solve task logically without missing inputs:",
-                    diag.reason_code
-                );
+                println!("refused ({}): {}", diag.reason_code, diag.summary);
                 for item in &diag.missing {
                     println!("  - missing: {item}");
                 }

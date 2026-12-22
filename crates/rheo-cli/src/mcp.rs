@@ -1767,7 +1767,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                     &args.question,
                     model_dir.as_deref(),
                 );
-                let mut lines = vec![format!("refused ({}): {reason}", diag.reason_code)];
+                let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
                 for item in &diag.missing {
                     lines.push(format!("  - missing: {item}"));
                 }
@@ -1791,7 +1791,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                         "status": "refused",
                         "kind": "unknown",
                         "reason_code": diag.reason_code,
-                        "reason": reason,
+                        "reason": diag.summary,
                         "task": diag.task,
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,

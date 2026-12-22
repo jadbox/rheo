@@ -1148,6 +1148,7 @@ pub struct LearnDirReport {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnsolvedTaskDiagnosis {
     pub reason_code: String,
+    pub summary: String,
     pub task: String,
     pub missing: Vec<String>,
     pub matched_plans: Vec<MatchedCodePlan>,
@@ -1275,11 +1276,13 @@ pub fn looks_like_coding_task(text: &str) -> bool {
 pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedTaskDiagnosis {
     let lower = task.trim().to_ascii_lowercase();
     let mut missing = Vec::new();
+    let mut missing_keys: Vec<&str> = Vec::new();
     let has_path = task.contains(".rs")
         || task.contains(".md")
         || task.contains(".wgsl")
         || task.contains('/');
     if !has_path {
+        missing_keys.push("target_path");
         missing.push("target file or module path (e.g. `src/lib.rs`)".to_string());
     }
     let has_contract = lower.contains("inputs:")
@@ -1288,6 +1291,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         || lower.contains("returns ")
         || lower.contains("->");
     if !has_contract {
+        missing_keys.push("typed_contract");
         missing.push(
             "typed signature or explicit Inputs:/Outputs: contract for deterministic synthesis"
                 .to_string(),
@@ -1298,6 +1302,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         || lower.contains("assert")
         || lower.contains("acceptance:");
     if !has_falsifier {
+        missing_keys.push("falsifier");
         missing.push(
             "executable falsifier or acceptance check (e.g. `Falsifier: cargo test ...`)"
                 .to_string(),
@@ -1313,11 +1318,35 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
     let reason_code = if has_concrete_op || !matched_plans.is_empty() {
         "missing_knowledge".to_string()
     } else {
+        missing_keys.push("learned_template");
         missing.push(
             "no learned 1-shot CausalRule or deterministic template covers this task phrasing"
                 .to_string(),
         );
         "uninterpretable_task".to_string()
+    };
+    let mut unbound_slots = Vec::new();
+    for plan in &matched_plans {
+        for slot in &plan.slots {
+            if !unbound_slots.contains(slot) {
+                unbound_slots.push(slot.clone());
+            }
+        }
+    }
+    let missing_label = if missing_keys.is_empty() {
+        "unspecified gap".to_string()
+    } else {
+        missing_keys.join(", ")
+    };
+    let summary = if !matched_plans.is_empty() {
+        let names: Vec<&str> = matched_plans.iter().map(|p| p.shape.as_str()).collect();
+        format!(
+            "missing {missing_label} (matched [{}]; unbound slots: {})",
+            names.join(", "),
+            unbound_slots.join(", ")
+        )
+    } else {
+        format!("missing {missing_label}")
     };
     let field_summary = model_dir
         .map(render_field_summary)
@@ -1325,6 +1354,7 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         .unwrap_or_else(|| "field: empty".to_string());
     UnsolvedTaskDiagnosis {
         reason_code,
+        summary,
         task: task.trim().to_string(),
         missing,
         matched_plans,
@@ -3502,6 +3532,14 @@ mod tests {
         // 3. Task planning unfolds learned code_form + governing active laws hand-in-hand.
         let diag = diagnose_unsolved_task("build an atomic config loader", Some(&models));
         assert_eq!(diag.reason_code, "missing_knowledge", "{diag:?}");
+        assert!(
+            diag.summary.contains("target_path")
+                && diag.summary.contains("typed_contract")
+                && diag.summary.contains("falsifier")
+                && diag.summary.contains("unbound slots:"),
+            "{}",
+            diag.summary
+        );
         assert!(
             diag.matched_plans
                 .iter()
