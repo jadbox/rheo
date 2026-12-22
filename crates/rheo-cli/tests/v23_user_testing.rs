@@ -157,6 +157,19 @@ fn v23_mcp_fixes_escape_preview_and_structured_root() {
                 "mode": "check"
             }),
         ),
+        (
+            "review",
+            json!({
+                "path": "docs/guide.md",
+                "mode": "explain"
+            }),
+        ),
+        (
+            "ask",
+            json!({
+                "question": "read src/lib.rs"
+            }),
+        ),
     ];
     let responses = call_mcp(&dir, requests);
     let escape = &responses[&1];
@@ -217,6 +230,20 @@ fn v23_mcp_fixes_escape_preview_and_structured_root() {
     assert!(
         review_text.contains("exact") && !review_text.contains("exists:"),
         "{review_text}"
+    );
+    let prose_review = &responses[&6];
+    assert_eq!(prose_review["isError"], false, "{prose_review}");
+    let prose_text = text(prose_review);
+    assert!(
+        prose_text.contains("prose") && !prose_text.contains("no attested event kind"),
+        "{prose_text}"
+    );
+    let ask_read = &responses[&7];
+    assert_eq!(ask_read["isError"], false, "{ask_read}");
+    let ask_read_text = text(ask_read);
+    assert!(
+        ask_read_text.contains("pub fn total") && !ask_read_text.contains("code focus:"),
+        "{ask_read_text}"
     );
     let _ = std::fs::remove_file(&outside);
     let _ = std::fs::remove_dir_all(&dir);

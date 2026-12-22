@@ -2533,6 +2533,42 @@ pub fn parse_grep_prompt(prompt: &str) -> Option<(String, GrepOptions)> {
     }
 }
 
+/// Whether `raw` names an existing target or path-like target worth reading.
+pub fn looks_like_read_target(root: &Path, raw: &str) -> bool {
+    let path = raw.trim().trim_matches(['"', '\'']);
+    if path.is_empty() || path.starts_with("rheo://") || path.starts_with("library://") {
+        return false;
+    }
+    let candidate = Path::new(path);
+    let joined = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        root.join(candidate)
+    };
+    joined.exists() || path.contains('/') || path.contains('\\') || path.contains('.')
+}
+
+/// Parse `read|show|cat <path>` prompts into one workspace path shared by
+/// CLI `ask`, MCP `ask`, and the OpenAI service.
+pub fn parse_read_prompt(prompt: &str, root: &Path) -> Option<String> {
+    let trimmed = prompt.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let offset = if lower.starts_with("read ") || lower.starts_with("show ") {
+        5
+    } else if lower.starts_with("cat ") {
+        4
+    } else {
+        return None;
+    };
+    let rest = trimmed.get(offset..)?.trim();
+    let tokens = split_prompt_tokens(rest);
+    if tokens.len() != 1 {
+        return None;
+    }
+    let path = tokens[0].trim_matches(['`', '"', '\'']);
+    looks_like_read_target(root, path).then(|| path.to_string())
+}
+
 /// One-pass function byte ranges for grep. This deliberately avoids the full
 /// explainer/check pass: a grep only needs the enclosing name, span, and a
 /// cheap first-line summary, not a semantic contract for every function in

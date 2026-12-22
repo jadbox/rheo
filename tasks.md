@@ -114,3 +114,31 @@
   `produces outdoor sky`), and long/complex bodies fall back to name/effect
   purpose instead of echoing the signature summary. Covered by
   `v23_purpose_reuses_explain_intent_not_signature_echo`.
+
+## V24 — Foundation polish after V23
+
+- `[x]` **V24.1 — One shared `read/show/cat` prompt route.**
+  Added `insight::parse_read_prompt` + `looks_like_read_target`; routed CLI
+  `ask`, MCP `ask`, `agent_task`, and service chat through
+  `holon_kernel::evaluate`; deleted the service-only read branch and duplicate
+  helper. Natural prompts (`read the docs`) still abstain/fall through.
+  Covered by `v23_mcp_fixes_escape_preview_and_structured_root` and
+  `v23_service_chat_reads_grep_and_optimize_share_core`.
+
+- `[x]` **V24.2 — Prose `review explain/describe` no longer leaks reader refusal.**
+  `code_prompts::maybe_file_prompt` routes prose `explain`/`describe` to
+  `prose_report`; MCP regression covers it in `v23_user_testing`.
+
+- `[x]` **V24.3 — Stale plan-fixture expectation refreshed.**
+  `plan_selects_components_by_effect_signature` now expects `5 derived, 4 template`,
+  matching `inquiry.rs` and the `tick_loop` template already in the plan.
+
+- `[ ]` **V24.4 — Service `/mcp` catalog parity.**
+  `/mcp` still exposes the older native subset (`rheo_read`, `rheo_grep`,
+  `rheo_write`, ...), not the full stdio MCP catalog (`ask`, `review`,
+  `change`, `optimize`, `gate`, `undo`, ...). Requires one host-owned tool
+  dispatcher rather than a second hand-written surface.
+  Falsifier: the same tool call produces identical payloads through stdio MCP
+  and service `/mcp`, or names the adapter difference.
+
+Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/brainstorming/2026-12-22-foundation-polish.md).

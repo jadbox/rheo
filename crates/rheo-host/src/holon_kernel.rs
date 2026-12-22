@@ -584,6 +584,49 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
             }),
         };
     }
+    if input.source.is_none()
+        && let Some(path) = crate::insight::parse_read_prompt(input.prompt, input.root)
+    {
+        return match crate::insight::read_report(
+            input.root,
+            &path,
+            &crate::insight::ReadOptions::default(),
+        ) {
+            Ok(report) => {
+                let text = crate::insight::render_read(&report);
+                Some(TurnOutcome {
+                    kind: "read".to_string(),
+                    status: report
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("ok")
+                        .to_string(),
+                    payload: json!({
+                        "status": "ok",
+                        "kind": "read",
+                        "operation": "read",
+                        "path": path,
+                        "answer": text,
+                        "report": report,
+                    }),
+                    text,
+                    exit_code: 0,
+                })
+            }
+            Err(error) => Some(TurnOutcome {
+                kind: "read".to_string(),
+                status: "refused".to_string(),
+                text: error.clone(),
+                payload: json!({
+                    "status": "refused",
+                    "kind": "read",
+                    "path": path,
+                    "reason": error,
+                }),
+                exit_code: 1,
+            }),
+        };
+    }
     if input.source.is_none() && looks_like_doc_generation_task(input.prompt) {
         let target = holon_router::extract_task_file_and_symbol(input.prompt)
             .0

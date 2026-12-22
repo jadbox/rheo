@@ -4662,6 +4662,10 @@ pub(crate) fn maybe_file_prompt(args: &[String]) -> Result<Option<ExitCode>, Str
                     reject_unknown_flags(&rest)?;
                     return Ok(Some(audit_path(&file.to_string_lossy(), true)?));
                 }
+                Ok(Target::File(file)) if rheo_code::code_reader::is_prose_path(&file) => {
+                    reject_unknown_flags(&rest)?;
+                    return Ok(Some(prose_report(&file)?));
+                }
                 Ok(Target::Function { file, name })
                     if rheo_code::code_reader::is_code_path(&file) =>
                 {

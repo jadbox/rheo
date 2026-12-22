@@ -2660,31 +2660,6 @@ impl Server {
         {
             documents = &[];
         }
-        if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "])
-            && looks_like_read_target(self.host.root(), &path)
-        {
-            let path = path.trim();
-            return match rheo_host::insight::read_report(
-                self.host.root(),
-                path,
-                &ReadOptions::default(),
-            ) {
-                Ok(report) => {
-                    let text = rheo_host::insight::render_read(&report);
-                    Ok(if json {
-                        Intent::Direct(json!({
-                            "status": "ok",
-                            "kind": "read",
-                            "answer": text,
-                            "report": report,
-                        }))
-                    } else {
-                        Intent::Observed(text)
-                    })
-                }
-                Err(error) => Ok(Intent::Refuse(error)),
-            };
-        }
         profile_mark("direct_query", &intent_t0);
         if let Some(value) = self.direct_query(&user, system_program.as_deref(), documents) {
             let value = value?;
@@ -3270,7 +3245,7 @@ impl Server {
         if let Some(path) = strip_prefix(text, &["read ", "show ", "cat "])
             && (path.starts_with("rheo://")
                 || path.starts_with("library://")
-                || looks_like_read_target(self.host.root(), &path))
+                || rheo_host::insight::looks_like_read_target(self.host.root(), &path))
         {
             let arguments = if path.starts_with("rheo://") {
                 json!({"uri": path})
@@ -3597,7 +3572,7 @@ impl Server {
         if let Some(path) = strip_prefix(user.trim(), &["read ", "show ", "cat "])
             && (path.starts_with("rheo://")
                 || path.starts_with("library://")
-                || looks_like_read_target(self.host.root(), &path))
+                || rheo_host::insight::looks_like_read_target(self.host.root(), &path))
         {
             return Some(
                 self.read_uri(path.trim())
@@ -8377,20 +8352,6 @@ fn is_document_name(value: &str) -> bool {
         path.extension().and_then(|extension| extension.to_str()),
         Some("rhl" | "rheom" | "txt" | "md" | "pdf" | "json" | "tsv" | "lex")
     )
-}
-
-fn looks_like_read_target(root: &Path, raw: &str) -> bool {
-    let path = raw.trim().trim_matches(['"', '\'']);
-    if path.is_empty() || path.starts_with("rheo://") || path.starts_with("library://") {
-        return false;
-    }
-    let candidate = Path::new(path);
-    let joined = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        root.join(candidate)
-    };
-    joined.exists() || path.contains('/') || path.contains('\\') || path.contains('.')
 }
 
 /// Whether a turn names a document. The cached last attachment is inherited
