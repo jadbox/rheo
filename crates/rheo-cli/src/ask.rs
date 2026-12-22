@@ -1402,7 +1402,7 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,
                         "field": diag.field_summary,
-                        "next": diag.missing,
+                        "next": [diag.suggested_next],
                     }),
                     &root,
                 )?;
@@ -1413,16 +1413,13 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
                 }
                 for plan in &diag.matched_plans {
                     println!(
-                        "  - learned code form [{}] `{}` ({})",
+                        "  - pattern [{}] `{}`: {}",
                         plan.activity,
                         plan.shape,
-                        plan.source_refs.join(", ")
+                        plan.skeleton.join(" -> ")
                     );
-                    println!("    steps: {}", plan.skeleton.join(" -> "));
-                    if !plan.governing_laws.is_empty() {
-                        println!("    laws: {}", plan.governing_laws.join("; "));
-                    }
                 }
+                println!("next: {}", diag.suggested_next);
                 println!("{}", diag.field_summary);
             }
             return Ok(Some(ExitCode::from(1)));

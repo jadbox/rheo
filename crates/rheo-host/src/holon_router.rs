@@ -1149,6 +1149,7 @@ pub struct LearnDirReport {
 pub struct UnsolvedTaskDiagnosis {
     pub reason_code: String,
     pub summary: String,
+    pub suggested_next: String,
     pub task: String,
     pub missing: Vec<String>,
     pub matched_plans: Vec<MatchedCodePlan>,
@@ -1276,14 +1277,12 @@ pub fn looks_like_coding_task(text: &str) -> bool {
 pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedTaskDiagnosis {
     let lower = task.trim().to_ascii_lowercase();
     let mut missing = Vec::new();
-    let mut missing_keys: Vec<&str> = Vec::new();
     let has_path = task.contains(".rs")
         || task.contains(".md")
         || task.contains(".wgsl")
         || task.contains('/');
     if !has_path {
-        missing_keys.push("target_path");
-        missing.push("target file or module path (e.g. `src/lib.rs`)".to_string());
+        missing.push("which file or module to write (e.g. `src/config.rs`)".to_string());
     }
     let has_contract = lower.contains("inputs:")
         || lower.contains("outputs:")
@@ -1291,9 +1290,8 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         || lower.contains("returns ")
         || lower.contains("->");
     if !has_contract {
-        missing_keys.push("typed_contract");
         missing.push(
-            "typed signature or explicit Inputs:/Outputs: contract for deterministic synthesis"
+            "inputs and return type (e.g. `Inputs: path: &Path`, `Outputs: Result<Config, String>`)"
                 .to_string(),
         );
     }
@@ -1302,9 +1300,8 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
         || lower.contains("assert")
         || lower.contains("acceptance:");
     if !has_falsifier {
-        missing_keys.push("falsifier");
         missing.push(
-            "executable falsifier or acceptance check (e.g. `Falsifier: cargo test ...`)"
+            "how to verify it (e.g. `Acceptance: missing file returns default; write is atomic`)"
                 .to_string(),
         );
     }
@@ -1318,44 +1315,38 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
     let reason_code = if has_concrete_op || !matched_plans.is_empty() {
         "missing_knowledge".to_string()
     } else {
-        missing_keys.push("learned_template");
-        missing.push(
-            "no learned 1-shot CausalRule or deterministic template covers this task phrasing"
-                .to_string(),
-        );
+        missing.push("a learned pattern or example covering this task phrasing".to_string());
         "uninterpretable_task".to_string()
     };
-    let mut unbound_slots = Vec::new();
-    for plan in &matched_plans {
-        for slot in &plan.slots {
-            if !unbound_slots.contains(slot) {
-                unbound_slots.push(slot.clone());
-            }
-        }
-    }
-    let missing_label = if missing_keys.is_empty() {
-        "unspecified gap".to_string()
-    } else {
-        missing_keys.join(", ")
-    };
+    let count = missing.len();
     let summary = if !matched_plans.is_empty() {
         let names: Vec<&str> = matched_plans.iter().map(|p| p.shape.as_str()).collect();
         format!(
-            "missing {missing_label} (matched [{}]; unbound slots: {})",
-            names.join(", "),
-            unbound_slots.join(", ")
+            "need {count} detail(s) before generating code (matched pattern(s): {})",
+            names.join(", ")
         )
     } else {
-        format!("missing {missing_label}")
+        format!("no matching pattern yet; need {count} detail(s) to proceed")
+    };
+    let clean_task = task.trim();
+    let suggested_next = if !matched_plans.is_empty() {
+        format!(
+            "call `generate_code` with a structured spec:\n  generate_code {{\"prompt\": \"Feature: {clean_task}\\nTarget: src/<file>.rs\\nInputs: <args and types>\\nOutputs: <return type>\\nAcceptance: <verifiable check>\"}}"
+        )
+    } else {
+        format!(
+            "teach Rheo from examples first (`ask \"train <dir>\"`), or call `generate_code` with:\n  generate_code {{\"prompt\": \"Feature: {clean_task}\\nTarget: src/<file>.rs\\nInputs: <args and types>\\nOutputs: <return type>\\nAcceptance: <verifiable check>\"}}"
+        )
     };
     let field_summary = model_dir
-        .map(render_field_summary)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "field: empty".to_string());
+        .and_then(|dir| privacy::field_counts(dir).ok())
+        .map(|(l, a, q)| format!("learned field: {l} latent, {a} active, {q} quiescent (run `rheo model forms` to inspect)"))
+        .unwrap_or_else(|| "learned field: empty".to_string());
     UnsolvedTaskDiagnosis {
         reason_code,
         summary,
-        task: task.trim().to_string(),
+        suggested_next,
+        task: clean_task.to_string(),
         missing,
         matched_plans,
         field_summary,
@@ -3533,12 +3524,12 @@ mod tests {
         let diag = diagnose_unsolved_task("build an atomic config loader", Some(&models));
         assert_eq!(diag.reason_code, "missing_knowledge", "{diag:?}");
         assert!(
-            diag.summary.contains("target_path")
-                && diag.summary.contains("typed_contract")
-                && diag.summary.contains("falsifier")
-                && diag.summary.contains("unbound slots:"),
-            "{}",
-            diag.summary
+            diag.summary.contains("need 3 detail(s)")
+                && diag.summary.contains("load_parse_validate_default")
+                && diag.suggested_next.contains("generate_code"),
+            "{}\n{}",
+            diag.summary,
+            diag.suggested_next
         );
         assert!(
             diag.matched_plans

@@ -1773,16 +1773,13 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 }
                 for plan in &diag.matched_plans {
                     lines.push(format!(
-                        "  - learned code form [{}] `{}` ({})",
+                        "  - pattern [{}] `{}`: {}",
                         plan.activity,
                         plan.shape,
-                        plan.source_refs.join(", ")
+                        plan.skeleton.join(" -> ")
                     ));
-                    lines.push(format!("    steps: {}", plan.skeleton.join(" -> ")));
-                    if !plan.governing_laws.is_empty() {
-                        lines.push(format!("    laws: {}", plan.governing_laws.join("; ")));
-                    }
                 }
+                lines.push(format!("next: {}", diag.suggested_next));
                 lines.push(diag.field_summary.clone());
                 log_usage(canonical, 0, true, args.root.as_deref());
                 return Ok(json!({
@@ -1796,7 +1793,7 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                         "missing": diag.missing,
                         "matched_plans": diag.matched_plans,
                         "field": diag.field_summary,
-                        "next": diag.missing,
+                        "next": [diag.suggested_next],
                     },
                     "isError": true
                 }));
