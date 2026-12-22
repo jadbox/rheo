@@ -67,7 +67,7 @@
 
 ## Phase 3 — Suspension Train-of-Thought & Tacit Assumptions
 
-- `[ ]` **V15.5 — Suspension → bounded second-pass search (§15.12).**
+- `[x]` **V15.5 — Suspension → bounded second-pass search (§15.12).**
   When `check_mechanism_fit` suspends an initial retrieval, run one bounded
   second pass (e.g., definition/function query against the next candidate
   source or session `OperatorChain` recall) within a strict ms budget before
@@ -75,7 +75,7 @@
   `X` incidentally and book 2 explains what `X` does resolves to book 2;
   neither explaining emits `Unknown`.
 
-- `[ ]` **V15.6 — Explicit tacit assumptions + pass `question` to MCP/CLI `guidance::attach`.**
+- `[x]` **V15.6 — Explicit tacit assumptions + pass `question` to MCP/CLI `guidance::attach`.**
   Surface `assumptions` / `constraints` strictly from `FormScope`, `obligations`,
   `falsifiers`, and missing predicates, and pass the real canonical question
   into `guidance::attach` on MCP and CLI paths. Falsifier: MCP `ask` and CLI
@@ -84,7 +84,7 @@
 
 ## Phase 4 — Fast Cold Verify & Two-Slit Interference
 
-- `[ ]` **V15.7 — Disposable `lattice-cache.json` sidecar.**
+- `[x]` **V15.7 — Disposable `lattice-cache.json` sidecar.**
   Cache derived `order_lattice()` / `higher_orders` digests keyed by
   `catalog_digest` (registered as a disposable derived cache in
   `docs/architecture-stores.md`) so cold `load_snapshot` skips recomputing the
@@ -92,7 +92,7 @@
   drops significantly while invalidating immediately when `catalog_digest`
   changes.
 
-- `[ ]` **V15.8 — Two-slit cross-source interference projection.**
+- `[x]` **V15.8 — Two-slit cross-source interference projection.**
   For multi-source queries (prose + code, or 2+ books), emit constructive
   agreements, destructive two-span contradictions, and one-sided gaps.
   Falsifier: paired fixture proves agreed claims, contradicting spans, and

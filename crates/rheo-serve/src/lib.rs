@@ -2865,10 +2865,15 @@ impl Server {
                             && let Err(gap) =
                                 rheo_host::holon_router::check_question_answer_fit(question, &text)
                         {
+                            let reason_code = if gap.reason.starts_with("missing_definition") {
+                                "missing_definition"
+                            } else {
+                                "missing_mechanism"
+                            };
                             return Ok(Intent::Direct(json!({
                                 "status": "refused",
                                 "kind": "unknown",
-                                "reason_code": "missing_mechanism",
+                                "reason_code": reason_code,
                                 "reason": gap.reason,
                                 "next": [gap.next],
                                 "answer": format!("unknown: {}", gap.reason),
@@ -2912,10 +2917,30 @@ impl Server {
                         } else if let Err(gap) =
                             rheo_host::holon_router::check_question_answer_fit(question, &answer)
                         {
-                            Ok(Intent::Refuse(format!(
-                                "unknown: {}\nnext: {}",
-                                gap.reason, gap.next
-                            )))
+                            // Bounded suspension second pass (§15.12): try one
+                            // definition probe before returning Unknown.
+                            if let Some(reframed) =
+                                rheo_host::holon_router::rewrite_for_suspension(question)
+                                && let Ok(retry) = self.reader_answer_paths(
+                                    &paths, &reframed, documents, false, None,
+                                )
+                                && !retry.trim().is_empty()
+                                && !retry.trim().starts_with("unknown:")
+                                && !retry.trim().starts_with("no:")
+                                && rheo_host::holon_router::check_question_answer_fit(
+                                    &reframed, &retry,
+                                )
+                                .is_ok()
+                            {
+                                Ok(Intent::Observed(format!(
+                                    "source: global library\n{retry}"
+                                )))
+                            } else {
+                                Ok(Intent::Refuse(format!(
+                                    "unknown: {}\nnext: {}",
+                                    gap.reason, gap.next
+                                )))
+                            }
                         } else {
                             Ok(Intent::Observed(format!(
                                 "source: global library\n{answer}"

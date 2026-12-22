@@ -9,10 +9,12 @@ use std::collections::BTreeSet;
 
 pub const MAX_INSIGHTS: usize = 2;
 pub const MAX_FOLLOW_UPS: usize = 3;
+pub const MAX_ASSUMPTIONS: usize = 2;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Guidance {
     pub insights: Vec<String>,
+    pub assumptions: Vec<String>,
     pub suggested_follow_ups: Vec<String>,
 }
 
@@ -101,8 +103,10 @@ fn gather_findings(value: &Value, out: &mut Vec<String>, depth: usize) {
 /// envelope. Uses only the current result; never reads another party's store.
 pub fn build(value: &Value, question: Option<&str>) -> Guidance {
     let mut insights = Vec::new();
+    let mut assumptions = Vec::new();
     let mut follow_ups = Vec::new();
     let mut insight_seen = BTreeSet::new();
+    let mut assumption_seen = BTreeSet::new();
     let mut follow_seen = BTreeSet::new();
 
     // 1. Tier-labelled active inferred forms from participation receipts.
@@ -279,11 +283,56 @@ pub fn build(value: &Value, question: Option<&str>) -> Guidance {
         }
     }
 
+    // Tacit assumptions surfaced strictly from declared falsifiers / gaps.
+    if let Some(falsifiers) = participation
+        .and_then(|p| p.get("falsifiers"))
+        .and_then(Value::as_array)
+    {
+        for item in falsifiers {
+            if assumptions.len() >= MAX_ASSUMPTIONS {
+                break;
+            }
+            if let Value::Array(pair) = item
+                && pair.len() >= 2
+                && let (Some(form), Some(falsifier)) = (pair[0].as_str(), pair[1].as_str())
+                && !falsifier.trim().is_empty()
+            {
+                push_unique(
+                    &mut assumptions,
+                    &mut assumption_seen,
+                    format!("Form `{form}` assumes no counterexample: {}.", clean_detail(falsifier)),
+                    MAX_ASSUMPTIONS,
+                );
+            }
+        }
+    }
+    if assumptions.len() < MAX_ASSUMPTIONS
+        && let Some(reason_code) = value.get("reason_code").and_then(Value::as_str)
+    {
+        match reason_code {
+            "missing_mechanism" => push_unique(
+                &mut assumptions,
+                &mut assumption_seen,
+                "Answer requires a function or causal clause, not an incidental mention."
+                    .to_string(),
+                MAX_ASSUMPTIONS,
+            ),
+            "missing_definition" => push_unique(
+                &mut assumptions,
+                &mut assumption_seen,
+                "Answer requires a definitional clause, not an incidental mention.".to_string(),
+                MAX_ASSUMPTIONS,
+            ),
+            _ => {}
+        }
+    }
+
     if follow_ups.len() > MAX_FOLLOW_UPS {
         follow_ups.truncate(MAX_FOLLOW_UPS);
     }
     Guidance {
         insights,
+        assumptions,
         suggested_follow_ups: follow_ups,
     }
 }
@@ -306,6 +355,11 @@ pub fn attach(value: &mut Value, question: Option<&str>) {
         // Unknown/unspanned results omit insights; status already names Unknown.
         object.insert("insights".to_string(), json!([]));
     }
+    if !guidance.assumptions.is_empty() {
+        object
+            .entry("assumptions".to_string())
+            .or_insert_with(|| json!(guidance.assumptions));
+    }
     if !guidance.suggested_follow_ups.is_empty() {
         object
             .entry("suggested_follow_ups".to_string())
@@ -324,6 +378,7 @@ mod tests {
             "source": "library:rust_book.pdf",
             "participation": {
                 "active_keys": [["claim", "claim:subject_predicate"]],
+                "falsifiers": [["claim", "a counterexample contradicting the claim"]],
                 "latent": [{
                     "id": "definition_form",
                     "cause": "missing effect(s): define"
@@ -345,6 +400,13 @@ mod tests {
                 .insights
                 .iter()
                 .any(|text| text.contains("Inferred form `claim`")),
+            "{guidance:?}"
+        );
+        assert!(
+            guidance
+                .assumptions
+                .iter()
+                .any(|text| text.contains("Form `claim` assumes no counterexample")),
             "{guidance:?}"
         );
         assert!(

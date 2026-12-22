@@ -5,7 +5,7 @@ One distinction decides whether a file is evidence or derived state:
 | Class | Authority | Examples |
 | --- | --- | --- |
 | **Evidence / learning ledger** | Authoritative history; verified, append-only or hash-chained; a proof or receipt cites rows | reasoner evidence ledger (`.rhl` + `--cert`), host learning ledger (`learning-ledger.rheom`), shape/domain models and manifests, form admissions |
-| **Derived cache / index** | Disposable; rebuilds from evidence; never cited as proof | reader ask/index/graph/knowledge caches, library `ledger.json` index, witness/cut certificates, compiled projections |
+| **Derived cache / index** | Disposable; rebuilds from evidence; never cited as proof | reader ask/index/graph/knowledge caches, library `ledger.json` index, witness/cut certificates, compiled projections, `lattice-cache.json` |
 | **Session / log** | Ephemeral conversation or diagnostic history; never an answer source | clarify JSONL, trace logs, service upload/state cache, soft facts (in-memory only), party-scoped private episode store (`.rheo/private/<party-digest>/episodes.json`), blinded `shape-staging.rheom` and `episodes.jsonl` |
 
 Rules:

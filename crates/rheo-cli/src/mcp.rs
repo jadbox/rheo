@@ -1975,7 +1975,14 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             None
         };
         let mut structured = attach_view(attach_snapshot(structured, snapshot), stats);
-        rheo_host::guidance::attach(&mut structured, None);
+        let guidance_question = pending_conversation
+            .as_ref()
+            .map(|pending| pending.question.as_str())
+            .or(match &operation {
+                crate::operations::Operation::Ask(args) => Some(args.question.as_str()),
+                _ => None,
+            });
+        rheo_host::guidance::attach(&mut structured, guidance_question);
         if edit_preview {
             content = rheo_host::write_report::render_value_text(&structured);
             if !filtered_stderr.is_empty() {
@@ -2120,7 +2127,14 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
     let structured = attach_edit_intent(structured, &operation);
     let structured = attach_receipt_fields(structured, &stdout_text);
     let mut structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
-    rheo_host::guidance::attach(&mut structured, None);
+    let guidance_question = pending_conversation
+        .as_ref()
+        .map(|pending| pending.question.as_str())
+        .or(match &operation {
+            crate::operations::Operation::Ask(args) => Some(args.question.as_str()),
+            _ => None,
+        });
+    rheo_host::guidance::attach(&mut structured, guidance_question);
     let mut content = attach_uniform_report(content, &structured);
     let chain_root = root.map(PathBuf::from).unwrap_or_else(|| operation_root(&operation));
     let chain_party = pending_conversation

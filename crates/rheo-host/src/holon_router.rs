@@ -272,7 +272,11 @@ pub fn definition_subject(question: &str) -> Option<String> {
         .strip_prefix("what is ")
         .or_else(|| cleaned.strip_prefix("what are "))?;
     let subject = subject
+        .split('?')
+        .next()
+        .unwrap_or(subject)
         .trim()
+        .trim_end_matches(['?', '.', '!'])
         .trim_start_matches("the ")
         .trim_start_matches("a ")
         .trim_start_matches("an ")
@@ -391,6 +395,104 @@ pub fn check_mechanism_fit(question: &str, answer: &str) -> Result<(), Mechanism
             subject,
         })
     }
+}
+
+/// Bounded suspension reformulation (§15.12): convert a mechanism/function
+/// question into one definition probe when the first pass returns only
+/// incidental mentions. Returns `None` when no distinct reformulation exists.
+pub fn rewrite_for_suspension(question: &str) -> Option<String> {
+    let subject = mechanism_subject(question)?;
+    Some(format!("What is {subject}?"))
+}
+
+// ---- Two-slit cross-source interference (§3.2, §15.11) ---------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterferenceClaim {
+    pub source: String,
+    pub span: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContradictionPair {
+    pub left: InterferenceClaim,
+    pub right: InterferenceClaim,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterferenceReport {
+    /// Claims attested in both sources (constructive interference).
+    pub constructive: Vec<(InterferenceClaim, InterferenceClaim)>,
+    /// Opposite-polarity claims over the same core predicate (destructive).
+    pub destructive: Vec<ContradictionPair>,
+    /// Claims present only in the left source.
+    pub left_only: Vec<InterferenceClaim>,
+    /// Claims present only in the right source.
+    pub right_only: Vec<InterferenceClaim>,
+}
+
+fn canonical_claim(text: &str) -> (bool, String) {
+    let mut lower = text
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let negated = if lower.contains(" is not ") {
+        lower = lower.replace(" is not ", " is ");
+        true
+    } else if lower.contains(" does not ") {
+        lower = lower.replace(" does not ", " does ");
+        true
+    } else if lower.contains(" cannot ") {
+        lower = lower.replace(" cannot ", " can ");
+        true
+    } else {
+        false
+    };
+    (negated, lower)
+}
+
+/// Project the interference pattern between two attested claim sets:
+/// constructive agreements, destructive opposite-polarity contradictions, and
+/// one-sided gaps.
+pub fn project_interference(
+    left: &[InterferenceClaim],
+    right: &[InterferenceClaim],
+) -> InterferenceReport {
+    let mut report = InterferenceReport::default();
+    let mut right_matched = vec![false; right.len()];
+    for l in left {
+        let (l_neg, l_core) = canonical_claim(&l.text);
+        let mut matched = false;
+        for (idx, r) in right.iter().enumerate() {
+            let (r_neg, r_core) = canonical_claim(&r.text);
+            if l_core.is_empty() || l_core != r_core {
+                continue;
+            }
+            matched = true;
+            right_matched[idx] = true;
+            if l_neg == r_neg {
+                report.constructive.push((l.clone(), r.clone()));
+            } else {
+                report.destructive.push(ContradictionPair {
+                    left: l.clone(),
+                    right: r.clone(),
+                });
+            }
+        }
+        if !matched {
+            report.left_only.push(l.clone());
+        }
+    }
+    for (idx, r) in right.iter().enumerate() {
+        if !right_matched[idx] {
+            report.right_only.push(r.clone());
+        }
+    }
+    report
 }
 
 // ---- Non-commuting 1-shot operator chains (§15.7) --------------------------
@@ -566,6 +668,60 @@ mod tests {
         let phys_reply = "yes: 1 witness(es)\n  - Physiology p42 — The kidney filters waste products from the blood and regulates fluid balance. [Observed]";
         check_mechanism_fit("What does a kidney do?", phys_reply)
             .expect("mechanism clause must pass");
+    }
+
+    #[test]
+    fn suspension_rewrites_mechanism_question_to_definition_probe() {
+        assert_eq!(
+            rewrite_for_suspension("What does a kidney do in 3 paragraphs?"),
+            Some("What is kidney?".to_string())
+        );
+        assert_eq!(rewrite_for_suspension("What is a kidney?"), None);
+    }
+
+    #[test]
+    fn interference_projection_separates_agreement_contradiction_and_gaps() {
+        let left = vec![
+            InterferenceClaim {
+                source: "spec.md".to_string(),
+                span: "line:1".to_string(),
+                text: "The cache is bounded.".to_string(),
+            },
+            InterferenceClaim {
+                source: "spec.md".to_string(),
+                span: "line:2".to_string(),
+                text: "The gate is enabled.".to_string(),
+            },
+            InterferenceClaim {
+                source: "spec.md".to_string(),
+                span: "line:3".to_string(),
+                text: "The salt is external.".to_string(),
+            },
+        ];
+        let right = vec![
+            InterferenceClaim {
+                source: "code.rs".to_string(),
+                span: "line:10".to_string(),
+                text: "The cache is bounded.".to_string(),
+            },
+            InterferenceClaim {
+                source: "code.rs".to_string(),
+                span: "line:20".to_string(),
+                text: "The gate is not enabled.".to_string(),
+            },
+            InterferenceClaim {
+                source: "code.rs".to_string(),
+                span: "line:30".to_string(),
+                text: "The hash is deterministic.".to_string(),
+            },
+        ];
+        let report = project_interference(&left, &right);
+        assert_eq!(report.constructive.len(), 1);
+        assert_eq!(report.destructive.len(), 1);
+        assert_eq!(report.destructive[0].left.span, "line:2");
+        assert_eq!(report.destructive[0].right.span, "line:20");
+        assert_eq!(report.left_only.len(), 1);
+        assert_eq!(report.right_only.len(), 1);
     }
 
     #[test]

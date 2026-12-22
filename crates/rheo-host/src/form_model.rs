@@ -385,10 +385,23 @@ impl CompiledModelSnapshot {
 
     /// Verify any holon projection events against the current snapshot views.
     /// A form or domain view that disagrees with the projected key refuses.
+    /// Uses a disposable `lattice-cache.json` sidecar keyed by
+    /// `(catalog_digest, ledger_id)` to skip recomputing the lattice when
+    /// unchanged.
     pub fn verify_holon_projections(&self) -> Result<(), String> {
         let Some(ledger) = &self.learning_ledger else {
             return Ok(());
         };
+        let catalog_digest = self.catalog_digest();
+        let cache_path = self.dir.join("lattice-cache.json");
+        if let Ok(text) = fs::read_to_string(&cache_path)
+            && let Ok(cached) = serde_json::from_str::<serde_json::Value>(&text)
+            && cached.get("catalog_digest").and_then(|v| v.as_str())
+                == Some(catalog_digest.as_str())
+            && cached.get("ledger_id").and_then(|v| v.as_str()) == Some(ledger.ledger_id.as_str())
+        {
+            return Ok(());
+        }
         if let Some((model_id, projection)) = ledger.fold_holon_projection("form-catalog") {
             let expected = format!("catalog:{}", self.catalog_digest());
             if model_id != expected
@@ -511,6 +524,11 @@ impl CompiledModelSnapshot {
                 ));
             }
         }
+        let cache_body = json!({
+            "catalog_digest": catalog_digest,
+            "ledger_id": ledger.ledger_id,
+        });
+        let _ = fs::write(&cache_path, format!("{cache_body}\n"));
         Ok(())
     }
 
