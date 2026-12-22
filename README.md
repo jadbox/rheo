@@ -1071,3 +1071,7 @@ derived oracle and suite, or the explicit `--test`/`suite` override. Use
 
 MIT OR Apache-2.0. See [LICENSE-MIT](./LICENSE-MIT),
 [LICENSE-APACHE](./LICENSE-APACHE), and [THIRD_PARTY.md](./THIRD_PARTY.md).
+
+## Author
+
+Research and development author: Jonathan Dunlap (jdunlap@outlook.com)
