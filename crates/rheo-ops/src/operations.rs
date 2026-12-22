@@ -4901,4 +4901,64 @@ mod tests {
         );
         assert!(parse("grep", &json!({})).is_err());
     }
+
+    #[test]
+    fn explicit_subdir_root_is_not_widened_to_parent_git_repo() {
+        let base = std::env::temp_dir().join(format!(
+            "rheo-explicit-root-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let nested = repo.join("tmpagents/test");
+        std::fs::create_dir_all(&nested).expect("nested");
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .status()
+            .expect("git init");
+        assert!(status.success(), "git init failed");
+        let expected = nested.canonicalize().expect("canonical nested");
+        let from_abs = canonical_workspace_root(&nested, Some(nested.to_str().unwrap())).unwrap();
+        assert_eq!(from_abs, expected, "absolute root stays nested");
+        let from_rel = canonical_workspace_root(&repo, Some("tmpagents/test")).unwrap();
+        assert_eq!(from_rel, expected, "relative root stays nested");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn code_workspace_ask_refusal_is_captured_in_stdout() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-ask-refusal-capture-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn total() {}\n").unwrap();
+        let op = parse(
+            "ask",
+            &json!({"question": "who is the main character?", "root": dir.to_string_lossy()}),
+        )
+        .expect("ask");
+        let result = execute_in_process_with_mode(&op, false).expect("in-process ask");
+        assert!(
+            result.stdout.contains("refused:"),
+            "captured stdout: {:?}, stderr: {:?}",
+            result.stdout,
+            result.stderr
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
