@@ -673,6 +673,47 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
                 .and_then(|sig| synthesize_preview_patch(sig, spec))
         });
         let probe = abductive_probe(&diag);
+        // Application feeds back into learning (Bohm & Hiley holomovement):
+        // a synthesized contract-preserving preview with derived tests is an
+        // `OracleGreen` witness for the matched code_form(s).
+        if let (Some(spec), Some(model_dir)) = (diag.inferred_spec.as_ref(), input.model_dir)
+            && spec.observed_signature.is_some()
+            && !spec.tests.is_empty()
+        {
+            let pool = crate::privacy::load_staging(model_dir).unwrap_or_default();
+            for plan in &diag.matched_plans {
+                let Some(rec) = pool
+                    .records
+                    .iter()
+                    .find(|r| r.candidate.kind == "code_form")
+                    .into_iter()
+                    .chain(pool.records.iter())
+                    .find(|r| {
+                        r.candidate.kind == "code_form"
+                            && r.candidate.pattern.get("shape").and_then(|v| v.as_str())
+                                == Some(plan.shape.as_str())
+                    })
+                else {
+                    continue;
+                };
+                let _ = crate::holon_router::fold(
+                    model_dir,
+                    input.party,
+                    &format!("session:{}", input.party),
+                    crate::holon_router::Fold::Source {
+                        kind: plan.shape.clone(),
+                        origin: format!("oracle:{}", spec.target),
+                        text: String::new(),
+                    },
+                );
+                let _ = crate::privacy::enfold_form(
+                    model_dir,
+                    input.party,
+                    &rec.candidate,
+                    Some(crate::privacy::CorroborationChannel::OracleGreen),
+                );
+            }
+        }
         let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
         if let Some(ref p) = preview {
             lines.push(format!("preview ({} via {}):", p.target, p.form));
@@ -844,6 +885,57 @@ impl Db {
                 .as_str()
                 .is_some_and(|s| s.contains("inputs and return type")),
             "{probe}"
+        );
+        // OracleGreen feedback: after previewing with derived tests, the
+        // matched `lookup_or_compute_cache` code_form is Active via OracleGreen.
+        let pool = crate::privacy::load_staging(&models).unwrap();
+        let cache_rec = pool
+            .records
+            .iter()
+            .find(|r| {
+                r.candidate.kind == "code_form"
+                    && r.candidate.pattern.get("shape").and_then(|v| v.as_str())
+                        == Some("lookup_or_compute_cache")
+            })
+            .expect("cache code_form");
+        assert_eq!(cache_rec.activity, crate::privacy::FormActivity::Active);
+        assert!(
+            cache_rec
+                .channels
+                .contains(&crate::privacy::CorroborationChannel::OracleGreen),
+            "{:?}",
+            cache_rec.channels
+        );
+        // Unified Fold/Unfold round-trip: enfold two unseen functions, unfold plans.
+        let induced = holon_router::fold(
+            &models,
+            "alice",
+            "session:alice",
+            holon_router::Fold::Induced {
+                source: r#"
+pub fn step_one(p: &Path) -> Result<String, String> {
+    if !p.exists() { return Err("missing".to_string()); }
+    let raw = std::fs::read_to_string(p).map_err(|e| format!("{e}"))?;
+    raw.parse::<String>().map_err(|e| format!("{e}"))
+}
+pub fn step_two(p: &Path) -> Result<usize, String> {
+    if !p.exists() { return Err("absent".to_string()); }
+    let bytes = std::fs::read_to_string(p).map_err(|e| format!("{e}"))?;
+    bytes.parse::<usize>().map_err(|e| format!("{e}"))
+}
+"#
+                .to_string(),
+            },
+        )
+        .unwrap();
+        assert!(!induced.is_empty());
+        let pool2 = crate::privacy::load_staging(&models).unwrap();
+        let plans = holon_router::unfold_pool(&pool2, Some("latent"));
+        assert!(
+            plans
+                .iter()
+                .any(|p| p.kind == "induced_code_form" && p.advance == "candidate_skeleton"),
+            "{plans:?}"
         );
         let tests_code = cache.payload["synthesized_preview"]["tests_code"]
             .as_str()

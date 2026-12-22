@@ -4089,6 +4089,253 @@ pub fn run_task_batch(
     })
 }
 
+/// One unified folding operation: every learning and field event enters the
+/// implicate whole through one enum instead of scattered parallel primitives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fold {
+    /// Enfold delexicalized forms/templates/frames from prose or code.
+    Source {
+        kind: String,
+        origin: String,
+        text: String,
+    },
+    /// Enfold purely in-memory into an already-loaded pool (batch scans).
+    Pool { kind: String, text: String },
+    /// Induce novel AST-LGG `induced_code_form` skeletons from Rust source.
+    Induced { source: String },
+    /// Materialize envelope from an observed signature + governing `code_form`.
+    Signature {
+        signature: ObservedSignature,
+        form: String,
+    },
+    /// Enfold a runtime seed catalog law.
+    Seed {
+        law: crate::holon_induction::SeedLaw,
+    },
+    /// Quiet an active/latent form with a blinded counterexample reference.
+    Quiet {
+        candidate: BlindedCandidate,
+        counterexample_ref: String,
+    },
+}
+
+/// One unified unfolding projection: every application/answer path projects
+/// the implicate whole outward into an explicit advancement plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnfoldPlan {
+    pub form: String,
+    pub kind: String,
+    pub activity: String,
+    pub principle: String,
+    pub steps: Vec<String>,
+    pub source_refs: Vec<String>,
+    pub governing_laws: Vec<String>,
+    pub advance: String,
+}
+
+/// Project one enfolded form record outward into an application plan, naming
+/// the exact advancement path (preview synthesis, reframing, or abstention).
+pub fn unfold_record(rec: &privacy::StagingRecord) -> UnfoldPlan {
+    let mut normalized = rec.clone();
+    normalized.recompute_activity();
+    let shape = normalized
+        .candidate
+        .pattern
+        .get("shape")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| normalized.candidate.kind.clone());
+    let principle = normalized
+        .candidate
+        .pattern
+        .get("principle")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let steps: Vec<String> = normalized
+        .candidate
+        .pattern
+        .get("skeleton")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let advance = match normalized.candidate.kind.as_str() {
+        "code_form" => match shape.as_str() {
+            "lookup_or_compute_cache"
+            | "bounded_retry_loop"
+            | "atomic_stage_commit"
+            | "load_parse_validate_default"
+            | "preview_gate_commit" => "synthesize_preview".to_string(),
+            "delexicalize_and_stage" => "privacy_membrane".to_string(),
+            other => format!("plan_from_skeleton:{other}"),
+        },
+        "epistemic_law" | "safety_law" | "durability_law" | "privacy_law" => {
+            "governance_constraint".to_string()
+        }
+        "process_law" | "learning_law" => "route_active_information".to_string(),
+        "book_principle" => "reasoning_frame".to_string(),
+        "causal_rule" => "one_shot_recovery".to_string(),
+        "induced_code_form" => "candidate_skeleton".to_string(),
+        _ => "observe".to_string(),
+    };
+    UnfoldPlan {
+        form: shape.clone(),
+        kind: normalized.candidate.kind,
+        activity: format!("{:?}", normalized.activity).to_ascii_lowercase(),
+        principle,
+        steps,
+        source_refs: normalized.source_refs.into_iter().collect(),
+        governing_laws: normalized
+            .candidate
+            .tags
+            .into_iter()
+            .filter(|t| t != &shape && t != "code_form" && t != "induced")
+            .collect(),
+        advance,
+    }
+}
+
+/// Pure Fold dispatcher: every learning path enters the implicate whole here.
+pub fn fold(model_dir: &Path, party: &str, origin: &str, op: Fold) -> Result<Vec<String>, String> {
+    let default_origin = if origin.trim().is_empty() {
+        format!("session:{party}")
+    } else {
+        origin.to_string()
+    };
+    match op {
+        Fold::Source { kind, origin, text } => {
+            let effective_origin = if origin.trim().is_empty() {
+                default_origin.clone()
+            } else {
+                origin
+            };
+            if kind == "code" {
+                let induced = crate::holon_induction::induce_code_forms_from_source(&text);
+                if !induced.is_empty() {
+                    let mut pool = privacy::load_staging(model_dir)?;
+                    let added = crate::holon_induction::enfold_induced_into_pool(
+                        &mut pool,
+                        party,
+                        &effective_origin,
+                        induced,
+                    );
+                    if added > 0 {
+                        privacy::save_staging(model_dir, &pool)?;
+                    }
+                }
+            }
+            Ok(
+                enfold_source(model_dir, party, &effective_origin, &kind, &text)?
+                    .into_iter()
+                    .map(|(s, _)| s)
+                    .collect(),
+            )
+        }
+        Fold::Pool { kind, text } => {
+            let mut pool = privacy::load_staging(model_dir)?;
+            let party_ref = privacy::blind_party(party);
+            let safe = privacy::safe_origin_label(&format!("session:{party}"));
+            let (outcomes, dirty) = enfold_into_pool(&mut pool, &party_ref, &safe, &kind, &text);
+            if dirty {
+                privacy::save_staging(model_dir, &pool)?;
+            }
+            Ok(outcomes.into_iter().map(|(s, _)| s).collect())
+        }
+        Fold::Induced { source } => {
+            let induced = crate::holon_induction::induce_code_forms_from_source(&source);
+            let mut pool = privacy::load_staging(model_dir)?;
+            let added = crate::holon_induction::enfold_induced_into_pool(
+                &mut pool,
+                party,
+                &format!("session:{party}"),
+                induced.clone(),
+            );
+            if added > 0 {
+                privacy::save_staging(model_dir, &pool)?;
+            }
+            Ok(crate::holon_induction::summarize_induced(&induced))
+        }
+        Fold::Signature { signature, form } => {
+            let matched = MatchedCodePlan {
+                shape: form,
+                activity: "active".to_string(),
+                slots: Vec::new(),
+                skeleton: Vec::new(),
+                principle: String::new(),
+                source_refs: Vec::new(),
+                governing_laws: Vec::new(),
+            };
+            let prompt_symbol = signature.symbol.clone();
+            let spec = infer_task_spec_from_plans_and_sig(
+                &prompt_symbol,
+                std::slice::from_ref(&matched),
+                Some(signature),
+            )
+            .ok_or_else(|| "fold: signature did not yield a task spec".to_string())?;
+            Ok(vec![spec.generate_code_prompt])
+        }
+        Fold::Seed { law } => {
+            let candidate = BlindedCandidate {
+                kind: law.kind,
+                pattern: json!({
+                    "shape": law.shape,
+                    "principle": law.principle,
+                    "source_kind": "seed",
+                }),
+                tags: BTreeSet::from([law.tag, law.shape.clone()]),
+            };
+            let _ = privacy::enfold_form_with_origin(
+                model_dir,
+                party,
+                &candidate,
+                None,
+                "library:seed-forms.json",
+            )?;
+            Ok(vec![law.shape])
+        }
+        Fold::Quiet {
+            candidate,
+            counterexample_ref,
+        } => {
+            let changed = privacy::quiet_form(model_dir, &candidate, &counterexample_ref)?;
+            Ok(if changed {
+                vec![counterexample_ref]
+            } else {
+                Vec::new()
+            })
+        }
+    }
+}
+
+/// Pure Unfold dispatcher: every application path projects the implicate whole
+/// outward through one call.
+pub fn unfold_pool(pool: &privacy::StagingPool, activity_filter: Option<&str>) -> Vec<UnfoldPlan> {
+    pool.records
+        .iter()
+        .map(unfold_record)
+        .filter(|plan| activity_filter.is_none_or(|want| plan.activity == want))
+        .collect()
+}
+
+/// Render compact text lines for a set of `UnfoldPlan`s (shared by CLI/MCP/HTTP).
+pub fn render_unfold_plans(plans: &[UnfoldPlan]) -> String {
+    plans
+        .iter()
+        .map(|p| {
+            format!(
+                "[{}] {} `{}` ({}) — {}",
+                p.activity, p.kind, p.form, p.advance, p.principle
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 // ---- Non-commuting 1-shot operator chains (§15.7) --------------------------
 
 /// Ordered transformation sequence where `A -> B != B -> A`.
