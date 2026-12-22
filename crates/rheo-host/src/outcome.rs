@@ -195,24 +195,20 @@ pub fn record_outcome(
     }) {
         return Ok(Some(existing.id.clone()));
     }
-    let (event_id, added) = ledger_model.append_once(LearningEvent::Outcome {
+    let (event_id, mut dirty) = ledger_model.append_once(LearningEvent::Outcome {
         outcome: record.clone(),
     });
-    if added {
-        ledger::save(&dir, &ledger_model)?;
-    }
     if !record.revision_targets.is_empty()
         && let Some(snapshot) = &snapshot
     {
         let mut graph =
             rheo_reason::holomovement::FormGraph::from_catalog(&snapshot.compiled.catalog);
-        let mut feedback_added = false;
         for target in &record.revision_targets {
             let removed: Vec<String> = graph.retract(target).into_iter().collect();
             if removed.is_empty() {
                 continue;
             }
-            let (_, added) = ledger_model.append_once(LearningEvent::Feedback {
+            let (_, feedback_added) = ledger_model.append_once(LearningEvent::Feedback {
                 feedback: ledger::FeedbackRecord {
                     target: target.clone(),
                     outcome: record.status.clone(),
@@ -220,11 +216,25 @@ pub fn record_outcome(
                     removed,
                 },
             });
-            feedback_added |= added;
+            let (_, ablation_added) = ledger_model.append_once(LearningEvent::Ablation {
+                ablation: crate::explore::Ablation {
+                    kind: "form_utility".to_string(),
+                    target: target.clone(),
+                    metric: "causal_ablation".to_string(),
+                    on: 0,
+                    off: 0,
+                    delta: -1,
+                    held_out_checked: 0,
+                    held_out_matched: 0,
+                    verdict: "decay".to_string(),
+                    witness: record.witness.clone(),
+                },
+            });
+            dirty |= feedback_added || ablation_added;
         }
-        if feedback_added {
-            ledger::save(&dir, &ledger_model)?;
-        }
+    }
+    if dirty {
+        ledger::save(&dir, &ledger_model)?;
     }
     Ok(Some(event_id))
 }
@@ -328,6 +338,8 @@ mod tests {
         let after = form_model::load_snapshot(Some(&dir)).unwrap();
         assert!(after.compiled.catalog.find("game_loop").is_none());
         assert!(after.compiled.catalog.find("maze").is_none());
+        assert!(ledger_model.decayed_forms().contains("game_loop"));
+        assert!(ledger_model.form_utility("game_loop").decayed);
         assert_ne!(before.snapshot_digest, after.snapshot_digest);
         let _ = std::fs::remove_dir_all(&dir);
     }

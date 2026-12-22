@@ -70,5 +70,5 @@
 - `[x]` **V14.5a — Super-implicate guidance without boilerplate.**
   Update `crates/rheo-host/src/guidance.rs` to use the canonical normalized question (never raw trailing-shape text like `"What does kidney paragraphs??"`), prefer real `FormGraph`/latent gaps/`AbductiveProbes`/code-contract gaps, and **omit** generic fallback filler when no concrete insight or probe exists. Falsifier: guidance on `"What does a kidney do in 3 paragraphs?"` has zero `"paragraphs"` leakage and zero filler strings; guidance with real latent forms/hints emits exact grounded probes.
 
-- `[ ]` **V14.5b — Higher-order constraint feedback & live decay.**
+- `[x]` **V14.5b — Higher-order constraint feedback & live decay.**
   Wire verified lower failures directly into `FormGraph` retraction / `record_form_ablation` (off hot read path or bounded inline on write/verify failures) so negative outcomes actually decay ineffective forms without requiring manual `train promote`. Falsifier: ablating or failing a causal form updates the active set on the next call and records a witness in the ledger.
