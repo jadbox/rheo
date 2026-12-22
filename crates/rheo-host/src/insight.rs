@@ -2549,6 +2549,61 @@ fn looks_like_grep_target(token: &str) -> bool {
 /// for natural-language prompts (e.g. `find an API to write a file`) so existing
 /// routing is preserved.
 pub fn parse_grep_prompt(prompt: &str) -> Option<(String, GrepOptions)> {
+    let (positionals, mut options) = grep_prompt_positionals(prompt)?;
+    let pattern = positionals.first()?.clone();
+    if pattern.trim().is_empty() {
+        return None;
+    }
+    match positionals.as_slice() {
+        [_] => Some((pattern, options)),
+        [_, middle, path] if middle.eq_ignore_ascii_case("in") => {
+            if !looks_like_grep_target(path) {
+                return None;
+            }
+            options.path = Some(path.clone());
+            Some((pattern, options))
+        }
+        [_, path] if !grep_prompt_stopword(&pattern) && looks_like_grep_target(path) => {
+            options.path = Some(path.clone());
+            Some((pattern, options))
+        }
+        _ => None,
+    }
+}
+
+/// Root-aware grep prompt parser: a two-word natural query whose last word is
+/// not an existing path under `root` is the search phrase, not a missing file
+/// (`find retry budget` searches for `retry budget`, while `find total in
+/// docs/guide.md` still targets the path).
+pub fn parse_grep_prompt_at(prompt: &str, root: &Path) -> Option<(String, GrepOptions)> {
+    let (positionals, mut options) = grep_prompt_positionals(prompt)?;
+    let pattern = positionals.first()?.clone();
+    if pattern.trim().is_empty() {
+        return None;
+    }
+    match positionals.as_slice() {
+        [_] => Some((pattern, options)),
+        [_, middle, path] if middle.eq_ignore_ascii_case("in") => {
+            if !looks_like_grep_target(path) {
+                return None;
+            }
+            options.path = Some(path.clone());
+            Some((pattern, options))
+        }
+        [pattern, path] if !grep_prompt_stopword(pattern) && looks_like_grep_target(path) => {
+            let path_like = looks_like_grep_path(path) || root.join(path).exists();
+            if path_like {
+                options.path = Some(path.clone());
+                Some((pattern.clone(), options))
+            } else {
+                Some((positionals.join(" "), options))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn grep_prompt_positionals(prompt: &str) -> Option<(Vec<String>, GrepOptions)> {
     let trimmed = prompt.trim();
     let lower = trimmed.to_ascii_lowercase();
     let offset = if lower.starts_with("grep ") {
@@ -2593,25 +2648,7 @@ pub fn parse_grep_prompt(prompt: &str) -> Option<(String, GrepOptions)> {
         }
         idx += 1;
     }
-    let pattern = positionals.first()?.clone();
-    if pattern.trim().is_empty() {
-        return None;
-    }
-    match positionals.as_slice() {
-        [_] => Some((pattern, options)),
-        [_, middle, path] if middle.eq_ignore_ascii_case("in") => {
-            if !looks_like_grep_target(path) {
-                return None;
-            }
-            options.path = Some(path.clone());
-            Some((pattern, options))
-        }
-        [_, path] if !grep_prompt_stopword(&pattern) && looks_like_grep_target(path) => {
-            options.path = Some(path.clone());
-            Some((pattern, options))
-        }
-        _ => None,
-    }
+    Some((positionals, options))
 }
 
 /// Whether `raw` names an existing target or path-like target worth reading.
@@ -4655,6 +4692,18 @@ pub fn save_it(path: &Path, data: &str) -> Result<(), String> {
         assert!(parse_grep_prompt("find an API to write a file").is_none());
         assert!(parse_grep_prompt("search the docs").is_none());
         assert!(parse_grep_prompt("what is a kidney?").is_none());
+    }
+
+    #[test]
+    fn v26_parse_grep_prompt_at_treats_missing_plain_path_as_phrase() {
+        let root = scratch("v26-grep-query-phrase");
+        std::fs::create_dir_all(root.join("docs")).expect("docs");
+        let (pattern, options) = parse_grep_prompt_at("find retry budget", &root).expect("phrase");
+        assert_eq!(pattern, "retry budget");
+        assert!(options.path.is_none());
+        let (pattern, options) = parse_grep_prompt_at("grep cache docs", &root).expect("path");
+        assert_eq!(pattern, "cache");
+        assert_eq!(options.path.as_deref(), Some("docs"));
     }
 
     #[test]

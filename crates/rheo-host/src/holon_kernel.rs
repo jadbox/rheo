@@ -554,7 +554,9 @@ pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, Strin
 pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
     // V22.4: `grep ...` / `search ...` / `find ...` route through the exact
     // same `grep_report` + `render_grep` core as `rheo grep`.
-    if let Some((pattern, options)) = crate::insight::parse_grep_prompt(input.prompt) {
+    if let Some((pattern, options)) =
+        crate::insight::parse_grep_prompt_at(input.prompt, input.root)
+    {
         return match crate::insight::grep_report(input.root, &pattern, &options) {
             Ok(report) => {
                 let text = crate::insight::render_grep(&report);
