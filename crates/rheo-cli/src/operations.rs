@@ -2804,7 +2804,7 @@ fn change_tool(name: &'static str, description: &'static str) -> ToolSpec {
                     "snapshot_files": {"type": "array", "items": {"type": "string"}, "description": "Working-tree files to overlay from a dirty tree into the gate worktree; the edited file itself is auto-included when dirty."},
                     "intent": {"type": "string", "description": "Short summary of what and why; recorded in output/receipt."},
                     "goal": {"type": "string", "description": "Optional checked claim in Rheo grammar (for example `returns the sum of values`); free-form prose may remain unread."},
-                    "suggest": {"type": "boolean", "description": "After a successful code write, append change-anchored read-only hints. Default true.", "default": true},
+                    "suggest": {"type": "boolean", "description": "After a successful write, append read-only follow-up hints. Default true.", "default": true},
                     "expect_hashes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional `path[:function]` / `path#section` / `path:claim@line` -> digest map; a changed hash refuses before writing."},
                     "base": {"type": "string", "description": "Patch base revision."},
                     "suite": {"type": "string", "description": "Optional verification command override; the derived command is used for code when omitted, and prose/structured writes run it as their oracle. Each red-before/after run over 180s is cancelled and the write still lands with a warning; the derived suite is uncapped."},

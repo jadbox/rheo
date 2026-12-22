@@ -36,7 +36,7 @@ pub fn sync_field_to_ledger(model_dir: &Path) -> Result<bool, String> {
         model_id: digest,
         projection,
     });
-    ledger::save(model_dir, &led)?;
+    ledger::save_verified(model_dir, &led)?;
     Ok(true)
 }
 

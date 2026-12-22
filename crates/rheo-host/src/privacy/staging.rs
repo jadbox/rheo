@@ -101,6 +101,12 @@ fn staging_path(dir: &Path) -> PathBuf {
     dir.join("shape-staging.rheom")
 }
 
+/// Raw staging bytes, or `None` when absent; lets resident adapters skip a
+/// ledger sync when folding left staging unchanged.
+pub fn staging_bytes(dir: &Path) -> Option<Vec<u8>> {
+    fs::read(staging_path(dir)).ok()
+}
+
 pub fn load_staging(dir: &Path) -> Result<StagingPool, String> {
     let path = staging_path(dir);
     if !path.exists() {

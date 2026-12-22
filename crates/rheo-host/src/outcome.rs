@@ -179,7 +179,15 @@ pub fn record_outcome(
         return Ok(None);
     }
     let mut ledger_model = ledger::load(&dir)?.unwrap_or_default();
-    let snapshot = crate::form_model::load_snapshot(Some(&dir)).ok();
+    let needs_snapshot = !draft.active_forms.is_empty()
+        || !draft.active_keys.is_empty()
+        || !draft.connectors.is_empty()
+        || !draft.revision_targets.is_empty();
+    let snapshot = if needs_snapshot {
+        crate::form_model::load_snapshot(Some(&dir)).ok()
+    } else {
+        None
+    };
     let record = draft.record(snapshot.as_ref());
     if let Some(existing) = ledger_model.events.iter().find(|entry| {
         matches!(
@@ -234,7 +242,7 @@ pub fn record_outcome(
         }
     }
     if dirty {
-        ledger::save(&dir, &ledger_model)?;
+        ledger::save_verified(&dir, &ledger_model)?;
     }
     Ok(Some(event_id))
 }

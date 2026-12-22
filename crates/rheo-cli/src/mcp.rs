@@ -53,6 +53,12 @@ pub struct SessionCache {
     folded_digests: BTreeSet<String>,
 }
 
+fn sync_staging_if_changed(model_dir: &Path, before: Option<Vec<u8>>) {
+    if rheo_host::privacy::staging_bytes(model_dir) != before {
+        let _ = rheo_host::holon_ledger::sync_field_to_ledger(model_dir);
+    }
+}
+
 fn apply_verified_edit_feedback(
     sessions: &mut SessionCache,
     root: &Path,
@@ -82,7 +88,9 @@ fn apply_verified_edit_feedback(
     paths.sort();
     paths.dedup();
     for rel in paths {
-        if !rel.ends_with(".rs") && !rel.ends_with(".md") {
+        // Verified edit feedback grants OracleGreen to code forms; prose is
+        // folded on read, so doc edits do not pay the ledger sync here.
+        if !rel.ends_with(".rs") {
             continue;
         }
         let full = if Path::new(&rel).is_absolute() {
@@ -93,11 +101,7 @@ fn apply_verified_edit_feedback(
         let Ok(raw) = std::fs::read_to_string(&full) else {
             continue;
         };
-        let kind = if rel.ends_with(".rs") {
-            "code"
-        } else {
-            "prose"
-        };
+        let kind = "code";
         let digest = format!(
             "{}|{:x}",
             full.display(),
@@ -106,6 +110,7 @@ fn apply_verified_edit_feedback(
         if !sessions.folded_digests.insert(digest) {
             continue;
         }
+        let staging_before = rheo_host::privacy::staging_bytes(&model_dir);
         let pool = rheo_host::privacy::load_staging(&model_dir).unwrap_or_default();
         let _ = rheo_host::holon_router::fold(
             &model_dir,
@@ -134,7 +139,7 @@ fn apply_verified_edit_feedback(
                 }
             }
         }
-        let _ = rheo_host::holon_ledger::sync_field_to_ledger(&model_dir);
+        sync_staging_if_changed(&model_dir, staging_before);
     }
 }
 
@@ -238,6 +243,7 @@ fn record_mcp_chain(
                     rheo_reason::canonical::fnv1a64(raw.as_bytes())
                 );
                 if sessions.folded_digests.insert(digest) {
+                    let staging_before = rheo_host::privacy::staging_bytes(&model_dir);
                     let _ = rheo_host::holon_router::fold(
                         &model_dir,
                         party,
@@ -248,7 +254,7 @@ fn record_mcp_chain(
                             text: raw,
                         },
                     );
-                    let _ = rheo_host::holon_ledger::sync_field_to_ledger(&model_dir);
+                    sync_staging_if_changed(&model_dir, staging_before);
                 }
             }
         }
@@ -2550,4 +2556,69 @@ fn live_exe(exe: PathBuf) -> PathBuf {
         }
     }
     exe
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_staging_skips_ledger_sync() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-mcp-staging-sync-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let staging = br#"{"semantics":"rheo-staging/v1","records":[]}"#;
+        std::fs::write(dir.join("shape-staging.rheom"), staging).unwrap();
+        sync_staging_if_changed(&dir, Some(staging.to_vec()));
+        assert!(
+            !dir.join("learning-ledger.rheom").exists(),
+            "unchanged staging must not sync the ledger"
+        );
+        sync_staging_if_changed(&dir, None);
+        assert!(
+            dir.join("learning-ledger.rheom").is_file(),
+            "changed staging must sync the ledger"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doc_edit_feedback_skips_model_folding() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-mcp-doc-feedback-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        std::fs::write(dir.join("README.md"), "append-only ledger\n").unwrap();
+        let operation = crate::operations::parse(
+            "change",
+            &json!({"path": "README.md", "old_string": "append-only", "new_string": "append only"}),
+        )
+        .unwrap();
+        let mut sessions = SessionCache::default();
+        apply_verified_edit_feedback(
+            &mut sessions,
+            &dir,
+            "default",
+            &operation,
+            &json!({"changed": [{"path": "README.md"}]}),
+        );
+        assert!(
+            !dir.join("models/shape-staging.rheom").exists(),
+            "doc edits must not fold a prose model snapshot"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

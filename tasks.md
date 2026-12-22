@@ -161,4 +161,46 @@
   `rheo-ops --test kernel`, `rheo-ops --lib`, and
   `mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools`.
 
+- `[x]` **V24.7 — README and document edit performance.**
+  Trace logs showed ~14s per README edit; `suggest` was ~0.3s (kept default
+  `true`). Hot spots were model-feedback ledger sync and outcome ledger
+  re-verification of the 15 MB `learning-ledger.rheom`. Verified edit feedback
+  now folds only `.rs` (doc prose is folded on read); unchanged staging skips
+  ledger sync; verified appends save without re-hashing the full chain; simple
+  outcomes skip snapshot compilation; `canonical_json` streams into one buffer.
+  Copied-model benchmark: README edit 13.5–16s -> 1.9–4.0s; `notes.txt` plan
+  write 7.8s -> 1.9s. Evidence:
+  `mcp::tests::unchanged_staging_skips_ledger_sync`,
+  `mcp::tests::doc_edit_feedback_skips_model_folding`.
+
 Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/brainstorming/2026-12-22-foundation-polish.md).
+
+## polish2
+
+Critical remaining debt:
+
+- `[ ]` **1. Native typed execution, not CLI emulation.** `Operation` parses into
+  typed args, then `execute_in_process` renders CLI argument vectors, changes
+  process cwd, redirects global fds, captures text, and parses output back.
+  `OPERATION_LOCK` makes concurrent operations safe with each other, but other
+  service threads (chat, background warmers, logging) can still observe a
+  temporary cwd/fd swap while an operation runs. The target is
+  `Operation::execute() -> typed report`, with CLI/MCP/service only rendering;
+  that removes `capture_io`, `CurrentDirGuard`, and most of `prepare_cli`.
+- `[ ]` **2. `rheo-ops` is a source-sharing shim.** It compiles
+  `../rheo-cli/src/lib.rs` via `[lib] path` and duplicates CLI dependencies,
+  while `lib.rs` needs `#![allow(dead_code)]` and test suppression. Move the
+  shared modules into `rheo-ops` as the owning crate and make `rheo-cli` depend
+  on it; the bin becomes dispatch/rendering only.
+- `[ ]` **3. Two service catalogs remain.** Shared operations and legacy native
+  tools are merged at `/mcp`; over time move `rheo_query`, `rheo_check`,
+  `rheo_contract_check`, `rheo_add_function`, etc. into the typed registry, or
+  explicitly archive the legacy surface.
+- `[ ]` **4. Read confinement is still permissive.** Writes are root-contained,
+  but read/grep can accept absolute paths outside the service root via the host
+  helper (`root.join(abs)`). If the service root is meant as a hard boundary,
+  add containment enforcement there and test it.
+- `[ ]` **5. Error types are coarse.** Kernel errors are plain `String`;
+  service maps all failures to JSON-RPC `-32602`, including internal/panic
+  failures. A small typed error (`InvalidArgs`, `Refused`, `Internal`) would
+  make parity and diagnostics cleaner.

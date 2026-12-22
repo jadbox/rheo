@@ -270,6 +270,14 @@ pub fn save(dir: &Path, ledger: &LearningLedger) -> Result<(), String> {
     learn::atomic_save(dir, LEDGER_FILE, &body)
 }
 
+/// Save a ledger whose chain was verified on load and appended in-process.
+/// Callers must pass only valid appended events; avoids re-hashing the full
+/// chain on every hot-path append.
+pub fn save_verified(dir: &Path, ledger: &LearningLedger) -> Result<(), String> {
+    let body = json_body(ledger)?;
+    learn::atomic_save(dir, LEDGER_FILE, &body)
+}
+
 pub fn remove(dir: &Path) -> Result<(), String> {
     let path = ledger_path(dir);
     match fs::remove_file(&path) {

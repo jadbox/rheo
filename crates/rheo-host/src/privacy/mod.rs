@@ -28,7 +28,7 @@ pub use staging::{
     CorroborationChannel, FormActivity, MAX_PROMOTION_DEPTH, MAX_PROMOTION_PARTIES,
     MAX_PROMOTION_SLOTS, StageOutcome, StagingPool, StagingRecord, enfold_form,
     enfold_form_with_origin, field_counts, load_staging, promote_candidate_to_model,
-    promote_staging, quiet_form, safe_origin_label, save_staging, stage_candidate,
+    promote_staging, quiet_form, safe_origin_label, save_staging, stage_candidate, staging_bytes,
 };
 pub use utility::{PromotionReport, ablate_form_causality, promote_bounded, record_form_ablation};
 
