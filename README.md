@@ -385,10 +385,9 @@ paired fixture table gates prose → spec → code and code → contract → pro
 ### Order, active information, and movement
 
 - **One order law.** Forms, terms, prose specs, and code bodies lower to one
-  distinction grid. `rheo ask "what do maze and collect have in common?"`,
-  `rheo model connect`, and MCP `rheo_connect` return the highest connector,
-  common core, differences, parents, and uncovered members, or a frontier or
-  named refusal. Cross-IR `rheo ask` compares a prose claim with a Rust body
+  distinction grid. `rheo ask "what do maze and collect have in common?"` and
+  `rheo model connect` return the highest connector, common core, differences,
+  parents, and uncovered members, or a frontier or named refusal. Cross-IR `rheo ask` compares a prose claim with a Rust body
   and cites `file:function`.
 - **Active information.** A connector is causal only when applying it changes
   emitted work: a generated plan and replayable `order_contract`, the real
@@ -905,8 +904,8 @@ Text and JSON carry one canonical `report` (`receipt`, `oracle`,
 
 The service `/mcp` endpoint projects the same registry under service names
 (`rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`, ...,
-`rheo-help`) plus legacy native tools (`rheo_query`, `rheo_check`, ...). Its
-root is fixed to the configured workspace; per-call `root` values are ignored.
+`rheo-help`) plus discovered operator MCP tools. Its root is fixed to the
+configured workspace; per-call `root` values are ignored.
 Calls share the same dispatcher and return `structuredContent` beside text.
 
 ```json

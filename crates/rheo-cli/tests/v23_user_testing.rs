@@ -374,16 +374,34 @@ fn v24_service_mcp_executes_shared_operations_in_process() {
         "rheo_read",
         "rheo_grep",
         "rheo_ask",
+        "rheo_agent_task",
         "rheo_review",
         "rheo_change",
+        "rheo_write",
         "rheo_optimize",
+        "rheo_generate_code",
         "rheo_gate",
         "rheo_undo",
-        "rheo_query",
-        "rheo_help",
+        "rheo_inspect_image",
+        "rheo_inspect_video",
         "rheo-help",
     ] {
         assert!(names.contains(&expected), "missing {expected}: {names:?}");
+    }
+    for legacy in [
+        "rheo_query",
+        "rheo_check",
+        "rheo_contract_check",
+        "rheo_add_function",
+        "rheo_modify_function",
+        "rheo_build",
+        "rheo_plan",
+        "rheo_join",
+        "rheo_connect",
+        "rheo_list_resources",
+        "rheo_read_resource",
+    ] {
+        assert!(!names.contains(&legacy), "legacy tool advertised: {legacy}");
     }
     assert_eq!(names.iter().filter(|name| **name == "rheo_read").count(), 1);
     let read_tool = list["tools"]
@@ -452,6 +470,31 @@ fn v24_service_mcp_executes_shared_operations_in_process() {
     assert!(
         !forged_read.to_string().contains("OUTSIDE_SECRET"),
         "{forged_read}"
+    );
+    let outside_secret = outside.join("secret.txt");
+    let mcp_raw = |method: &str, params: Value| -> Value {
+        let payload = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        let (status, body) = http(&bind, "POST", "/mcp", Some(&payload.to_string()));
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).expect("jsonrpc")
+    };
+    let abs_read = mcp_raw(
+        "tools/call",
+        json!({"name":"rheo_read","arguments":{"path":outside_secret}}),
+    );
+    assert_eq!(abs_read["error"]["code"], -32001, "{abs_read}");
+    assert!(
+        !abs_read.to_string().contains("OUTSIDE_SECRET"),
+        "{abs_read}"
+    );
+    let abs_grep = mcp_raw(
+        "tools/call",
+        json!({"name":"rheo_grep","arguments":{"pattern":"OUTSIDE_SECRET","path":outside}}),
+    );
+    assert_eq!(abs_grep["error"]["code"], -32001, "{abs_grep}");
+    assert!(
+        !abs_grep.to_string().contains("OUTSIDE_SECRET"),
+        "{abs_grep}"
     );
     let forged_change = mcp(
         "tools/call",

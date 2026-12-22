@@ -216,6 +216,107 @@ pub(crate) fn session_id(request: Option<&str>) -> String {
         .unwrap_or_else(|| "default".to_string())
 }
 
+pub(crate) fn execute_undo(
+    root: &Path,
+    session: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", root.display()))?;
+    let session = session_id(session);
+    let dir = root.join(".rheo/undo").join(&session);
+    let Some(plan) = latest(&dir)? else {
+        return Err(format!(
+            "no plan to undo in session `{session}`; run a gated write first, or use git for older changes"
+        ));
+    };
+    let manifest_path = plan.join("manifest.json");
+    let manifest = fs::read_to_string(&manifest_path)
+        .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    let parsed = parse(&manifest)?;
+    if parsed.session != session {
+        return Err(format!(
+            "plan belongs to session `{}`, not `{session}`",
+            parsed.session
+        ));
+    }
+    for file in &parsed.files {
+        let current = fs::read(root.join(&file.path)).unwrap_or_default();
+        if !file.after_hash.is_empty() && hash(&current) != file.after_hash {
+            return Err(format!(
+                "conflict: `{}` changed after {}; nothing restored",
+                file.path, parsed.plan_id
+            ));
+        }
+    }
+    for (index, file) in parsed.files.iter().enumerate() {
+        let target = root.join(&file.path);
+        if file.existed {
+            let bytes = fs::read(plan.join(format!("before-{index}")))
+                .map_err(|error| format!("{}: {error}", plan.display()))?;
+            if hash(&bytes) != file.before_hash {
+                return Err(format!("backup for `{}` is corrupt", file.path));
+            }
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("{}: {error}", parent.display()))?;
+            }
+            fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))?;
+        } else if target.exists() {
+            fs::remove_file(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+        }
+    }
+    let _ = fs::remove_dir_all(&plan);
+    let files: Vec<&str> = parsed.files.iter().map(|file| file.path.as_str()).collect();
+    Ok(serde_json::json!({
+        "status": "undone",
+        "plan_id": parsed.plan_id,
+        "session": session,
+        "files": parsed.files.len(),
+        "file_list": files,
+        "mode": if parsed.mode == "tree" {
+            "tree snapshot"
+        } else {
+            "file edits"
+        },
+    }))
+}
+
+pub(crate) fn render_undo(value: &serde_json::Value, json: bool) -> String {
+    let plan_id = value["plan_id"].as_str().unwrap_or("");
+    let session = value["session"].as_str().unwrap_or("");
+    let count = value["files"].as_u64().unwrap_or(0) as usize;
+    let mode = value["mode"].as_str().unwrap_or("file edits");
+    if json {
+        return format!(
+            "{}\n",
+            Json::object(vec![
+                ("status", Json::string("undone")),
+                ("plan_id", Json::string(plan_id)),
+                ("session", Json::string(session)),
+                ("files", Json::number(count)),
+                ("mode", Json::string(mode)),
+            ])
+            .render()
+        );
+    }
+    let mut out = format!("undo: restored {count} file(s) from {plan_id} (session {session})\n");
+    if let Some(files) = value["file_list"].as_array()
+        && !files.is_empty()
+    {
+        let joined = files
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("files: {joined}\n"));
+    }
+    if mode == "tree snapshot" {
+        out.push_str("note: shell steps restored from the tree snapshot\n");
+    }
+    out
+}
+
 pub(crate) fn undo_command(args: &[String]) -> Result<ExitCode, String> {
     let mut root = PathBuf::from(".");
     let mut session = None;
@@ -249,95 +350,8 @@ pub(crate) fn undo_command(args: &[String]) -> Result<ExitCode, String> {
             value => return Err(format!("unknown undo argument `{value}`")),
         }
     }
-    let root = root
-        .canonicalize()
-        .map_err(|error| format!("{}: {error}", root.display()))?;
-    let session = session_id(session.as_deref());
-    let dir = root.join(".rheo/undo").join(&session);
-    let Some(plan) = latest(&dir)? else {
-        return Err(format!(
-            "no plan to undo in session `{session}`; run a gated write first, or use git for older changes"
-        ));
-    };
-    let manifest_path = plan.join("manifest.json");
-    let manifest = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-    let parsed = parse(&manifest)?;
-    if parsed.session != session {
-        return Err(format!(
-            "plan belongs to session `{}`, not `{session}`",
-            parsed.session
-        ));
-    }
-    for (index, file) in parsed.files.iter().enumerate() {
-        let current = fs::read(root.join(&file.path)).unwrap_or_default();
-        if !file.after_hash.is_empty() && hash(&current) != file.after_hash {
-            return Err(format!(
-                "conflict: `{}` changed after {}; nothing restored",
-                file.path, parsed.plan_id
-            ));
-        }
-        let _ = index;
-    }
-    for (index, file) in parsed.files.iter().enumerate() {
-        let target = root.join(&file.path);
-        if file.existed {
-            let bytes = fs::read(plan.join(format!("before-{index}")))
-                .map_err(|error| format!("{}: {error}", plan.display()))?;
-            if hash(&bytes) != file.before_hash {
-                return Err(format!("backup for `{}` is corrupt", file.path));
-            }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|error| format!("{}: {error}", parent.display()))?;
-            }
-            fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))?;
-        } else if target.exists() {
-            fs::remove_file(&target).map_err(|error| format!("{}: {error}", target.display()))?;
-        }
-    }
-    let _ = fs::remove_dir_all(&plan);
-    if json {
-        println!(
-            "{}",
-            Json::object(vec![
-                ("status", Json::string("undone")),
-                ("plan_id", Json::string(&parsed.plan_id)),
-                ("session", Json::string(&session)),
-                ("files", Json::number(parsed.files.len())),
-                (
-                    "mode",
-                    Json::string(if parsed.mode == "tree" {
-                        "tree snapshot"
-                    } else {
-                        "file edits"
-                    }),
-                ),
-            ])
-            .render()
-        );
-    } else {
-        println!(
-            "undo: restored {} file(s) from {} (session {})",
-            parsed.files.len(),
-            parsed.plan_id,
-            session
-        );
-        if !parsed.files.is_empty() {
-            println!(
-                "files: {}",
-                parsed
-                    .files
-                    .iter()
-                    .map(|file| file.path.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-        if parsed.mode == "tree" {
-            println!("note: shell steps restored from the tree snapshot");
-        }
-    }
+    let value = execute_undo(&root, session.as_deref())?;
+    print!("{}", render_undo(&value, json));
     Ok(ExitCode::SUCCESS)
 }
 

@@ -137,6 +137,7 @@ fn the_mcp_server_lists_and_calls_rheo_tools() {
             "read",
             "grep",
             "ask",
+            "agent_task",
             "review",
             "change",
             "write",
@@ -3644,17 +3645,17 @@ fn read_only_ask_refuses_build_and_publishes_tool_annotations() {
             "readOnlyHint for {name}: {tool}"
         );
     }
-    for id in [2, 3] {
+    for (id, reason) in [(2, "uninterpretable_task"), (3, "read_only_tool")] {
         let result = &responses
             .iter()
             .find(|response| response["id"] == id)
             .unwrap_or_else(|| panic!("missing response {id}"))["result"];
         assert_eq!(result["isError"], true, "{result}");
-        assert_eq!(result["structuredContent"]["reason_code"], "read_only_tool");
+        assert_eq!(result["structuredContent"]["reason_code"], reason);
         assert!(
             result["content"][0]["text"]
                 .as_str()
-                .is_some_and(|text| text.contains("refused:")),
+                .is_some_and(|text| text.contains("refused")),
             "{result}"
         );
     }

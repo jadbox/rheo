@@ -546,7 +546,11 @@ fn handle_stdin_request(line: &str, sessions: &mut SessionCache, stdout: &mut io
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
-        "tools/call" => call(&request["params"], sessions).map_err(RpcError::Params),
+        "tools/call" => call(&request["params"], sessions).map_err(|error| match error {
+            crate::kernel::KernelError::InvalidArgs(message) => RpcError::Params(message),
+            crate::kernel::KernelError::Refused(message) => RpcError::Refused(message),
+            crate::kernel::KernelError::Internal(message) => RpcError::Internal(message),
+        }),
         other => Err(RpcError::Method(format!("unknown method `{other}`"))),
     };
     let trace_sample = match &response {
@@ -674,10 +678,13 @@ fn install_stdio_shutdown() {
 }
 
 /// A JSON-RPC error carries its class: an unknown method is `-32601`, a
-/// missing or malformed tool argument is `-32602`.
+/// missing or malformed tool argument is `-32602`, a policy refusal is
+/// `-32001`, and an internal/panic error is `-32603`.
 enum RpcError {
     Method(String),
     Params(String),
+    Refused(String),
+    Internal(String),
 }
 
 impl RpcError {
@@ -685,12 +692,17 @@ impl RpcError {
         match self {
             Self::Method(_) => -32601,
             Self::Params(_) => -32602,
+            Self::Refused(_) => -32001,
+            Self::Internal(_) => -32603,
         }
     }
 
     fn message(&self) -> &str {
         match self {
-            Self::Method(message) | Self::Params(message) => message,
+            Self::Method(message)
+            | Self::Params(message)
+            | Self::Refused(message)
+            | Self::Internal(message) => message,
         }
     }
 }
@@ -1806,16 +1818,28 @@ fn read_only_ask_refusal(canonical: &str, reason: &str, root: Option<&str>) -> V
     })
 }
 
-pub(crate) fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
+pub(crate) fn call(
+    params: &Value,
+    sessions: &mut SessionCache,
+) -> Result<Value, crate::kernel::KernelError> {
+    call_with_options(params, sessions, None)
+}
+
+pub(crate) fn call_with_options(
+    params: &Value,
+    sessions: &mut SessionCache,
+    confined_root: Option<&Path>,
+) -> Result<Value, crate::kernel::KernelError> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
-        .ok_or("missing tool name")?;
+        .ok_or_else(|| crate::kernel::KernelError::InvalidArgs("missing tool name".to_string()))?;
     let arguments = params
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let mut operation = crate::operations::parse(name, &arguments)?;
+    let mut operation = crate::operations::parse(name, &arguments)
+        .map_err(crate::kernel::KernelError::InvalidArgs)?;
     let canonical = operation.canonical_name();
     let mut pending_conversation: Option<PendingConversation> = None;
     if matches!(operation, crate::operations::Operation::Ask(_))
@@ -1980,9 +2004,9 @@ pub(crate) fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value,
         let cwd = std::env::current_dir()
             .map(|dir| dir.display().to_string())
             .unwrap_or_else(|_| ".".to_string());
-        return Err(format!(
+        return Err(crate::kernel::KernelError::InvalidArgs(format!(
             "vision source not found: {path} (relative to {cwd}; pass `root` or an absolute path)"
-        ));
+        )));
     }
     if let crate::operations::Operation::GenerateCode(args) = &operation {
         let root = args
@@ -2073,16 +2097,24 @@ pub(crate) fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value,
         } else {
             operation.clone()
         };
-        let result = match crate::operations::execute_in_process(&run_operation) {
+        let result = match crate::operations::execute_in_process_with_mode(
+            &run_operation,
+            confined_root.is_some(),
+        ) {
             Ok(result) => result,
             Err(reason) => {
                 log_usage(canonical, started.elapsed().as_millis(), true, root);
+                let error_class = if reason.contains("panicked") {
+                    "internal"
+                } else {
+                    "error"
+                };
                 return Ok(json!({
                     "content": [{"type": "text", "text": reason}],
                     "structuredContent": {
                         "status": "error",
                         "operation": canonical,
-                        "error_class": "error",
+                        "error_class": error_class,
                         "message": reason
                     },
                     "isError": true
@@ -2256,7 +2288,9 @@ pub(crate) fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value,
             "isError": is_error
         }));
     }
-    let (cli, cleanup) = operation.prepare_cli()?;
+    let (cli, cleanup) = operation
+        .prepare_cli()
+        .map_err(crate::kernel::KernelError::InvalidArgs)?;
     let root = operation.root();
     let bin = std::env::var_os("RHEO_BIN")
         .map(PathBuf::from)

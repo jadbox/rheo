@@ -251,23 +251,6 @@ fn openai_chat_and_mcp_tools_and_resources() {
     assert_eq!(content["status"], "proven");
     assert_eq!(content["tier"], "observed");
 
-    let tool_chat = json!({
-        "model": "rheo-llm",
-        "messages": [{
-            "role": "user",
-            "content": "{\"program_path\":\"sign.rhl\",\"query\":\"sign(bob,treaty)\"}"
-        }],
-        "tools": [{"type":"function","function":{"name":"rheo_query","parameters":{}}}],
-        "tool_choice": "auto"
-    });
-    let (status, tool) = service.request("POST", "/v1/chat/completions", Some(tool_chat));
-    assert_eq!(status, 200);
-    assert_eq!(tool["choices"][0]["finish_reason"], "tool_calls");
-    assert_eq!(
-        tool["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-        "rheo_query"
-    );
-
     let (status, tools) = service.request(
         "POST",
         "/mcp",
@@ -280,11 +263,12 @@ fn openai_chat_and_mcp_tools_and_resources() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_string())
         .collect();
-    assert!(names.contains(&"rheo_query".to_string()));
     assert!(names.contains(&"rheo_read".to_string()));
     assert!(names.contains(&"rheo_grep".to_string()));
-    assert!(names.contains(&"rheo_list_resources".to_string()));
+    assert!(names.contains(&"rheo_ask".to_string()));
     assert!(names.contains(&"rheo-help".to_string()));
+    assert!(!names.contains(&"rheo_query".to_string()));
+    assert!(!names.contains(&"rheo_list_resources".to_string()));
 
     let (status, resources) = service.request(
         "POST",
@@ -316,22 +300,6 @@ fn openai_chat_and_mcp_tools_and_resources() {
     );
     assert_eq!(status, 200);
     assert_eq!(read["result"]["contents"][0]["text"], "hello resource\n");
-
-    let (status, call) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":4,"method":"tools/call",
-            "params":{"name":"rheo_query","arguments":{
-                "program_path":"sign.rhl","query":"sign(bob,treaty)"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    assert_eq!(call["result"]["isError"], false);
-    let text = call["result"]["content"][0]["text"].as_str().expect("text");
-    let text: Value = serde_json::from_str(text).expect("tool answer");
-    assert_eq!(text["status"], "proven");
 
     let (status, help) = service.request(
         "POST",
@@ -388,16 +356,11 @@ fn openai_chat_and_mcp_tools_and_resources() {
         Some(json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rheo_read","arguments":{"path":"notes.txt"}}})),
     );
     assert_eq!(status, 200);
-    let read_json: Value = serde_json::from_str(
-        read["result"]["content"][0]["text"]
-            .as_str()
-            .expect("read text"),
-    )
-    .expect("read json");
-    assert_eq!(read_json["status"], "ok", "{read_json}");
+    let read_json = &read["result"]["structuredContent"];
+    assert_eq!(read_json["status"], "ok", "{read:?}");
     assert!(
         matches!(read_json["kind"].as_str(), Some("prose" | "text")),
-        "{read_json}"
+        "{read:?}"
     );
     assert!(
         read_json["content"]
@@ -412,16 +375,11 @@ fn openai_chat_and_mcp_tools_and_resources() {
         Some(json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"rheo_grep","arguments":{"pattern":"hello"}}})),
     );
     assert_eq!(status, 200);
-    let grep_json: Value = serde_json::from_str(
-        grep["result"]["content"][0]["text"]
-            .as_str()
-            .expect("grep text"),
-    )
-    .expect("grep json");
-    assert_eq!(grep_json["status"], "ok", "{grep_json}");
+    let grep_json = &grep["result"]["structuredContent"];
+    assert_eq!(grep_json["status"], "ok", "{grep:?}");
     assert!(
         grep_json["total_matches"].as_u64().unwrap_or(0) >= 1,
-        "{grep_json}"
+        "{grep:?}"
     );
 }
 
@@ -822,218 +780,41 @@ fn human_question_can_use_a_declared_research_tool() {
 }
 
 #[test]
-fn build_tool_returns_a_composed_artifact() {
-    let service = Service::start("build");
+fn removed_legacy_service_tools_are_refused_on_mcp() {
+    let service = Service::start("legacy-tools");
     wait_for_health(&service);
-    let (status, build) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":40,"method":"tools/call",
-            "params":{"name":"rheo_build","arguments":{
-                "prompt":"make a rust function named list_html that returns a string that contains an html list with items cat, dog"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    let text = build["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(text["constructed"], true);
-    let artifact = text["artifact"].as_str().unwrap();
-    assert!(artifact.contains("fn list_html() -> String"), "{artifact}");
-    assert!(artifact.contains("<li>cat</li>"), "{artifact}");
-}
-
-#[test]
-fn build_tool_can_read_a_document_source() {
-    let service = Service::start("build-source");
-    wait_for_health(&service);
-    let root = service.state.parent().expect("root");
-    fs::write(
-        root.join("doc.txt"),
-        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n",
-    )
-    .expect("doc");
-    let (status, build) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":41,"method":"tools/call",
-            "params":{"name":"rheo_build","arguments":{
-                "prompt":"produce a markdown file from pages 1-2 of doc.txt in notes.md"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    let text = build["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    let artifact = text["artifact"].as_str().unwrap();
-    assert!(artifact.contains("Alpha text"), "{artifact}");
-    assert!(artifact.contains("Beta text"), "{artifact}");
-    assert!(!artifact.contains("Gamma"), "{artifact}");
-    assert_eq!(text["destination"], "notes.md");
-}
-
-#[test]
-fn build_tool_binds_a_document_scope() {
-    let service = Service::start("build-scope");
-    wait_for_health(&service);
-    let root = service.state.parent().expect("root");
-    fs::write(
-        root.join("doc.txt"),
-        "=== page 1 ===\nChapter 1 First\nAlpha text.\n\u{c}=== page 2 ===\nChapter 2 Second\nBeta text.\n",
-    )
-    .expect("doc");
-    let (status, build) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":42,"method":"tools/call",
-            "params":{"name":"rheo_build","arguments":{
-                "prompt":"turn the section titles into an html list",
-                "document":"doc.txt"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    let text = build["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    let artifact = text["artifact"].as_str().unwrap();
-    assert!(artifact.contains("Chapter 1 First"), "{artifact}");
-    assert!(artifact.contains("Chapter 2 Second"), "{artifact}");
-    assert_eq!(text["source"], "doc.txt");
-    assert_eq!(text["basis"], "scope");
-}
-
-#[test]
-fn build_tool_refuses_an_unnamed_source_without_a_document() {
-    let service = Service::start("build-scope-none");
-    wait_for_health(&service);
-    let (status, build) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":43,"method":"tools/call",
-            "params":{"name":"rheo_build","arguments":{
-                "prompt":"turn the section titles into an html list"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    let error = build["error"]["message"].as_str().unwrap_or_default();
-    assert!(error.contains("needs a source document"), "{build}");
-}
-
-#[test]
-fn build_tool_explicit_source_wins_over_scope() {
-    let service = Service::start("build-scope-explicit");
-    wait_for_health(&service);
-    let root = service.state.parent().expect("root");
-    fs::write(
-        root.join("doc.txt"),
-        "=== page 1 ===\nChapter 1 First\nAlpha text.\n",
-    )
-    .expect("doc");
-    fs::write(
-        root.join("other.txt"),
-        "=== page 1 ===\nChapter 9 Other\nOther text.\n",
-    )
-    .expect("other");
-    let (status, build) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":44,"method":"tools/call",
-            "params":{"name":"rheo_build","arguments":{
-                "prompt":"make an html list from the section titles of doc.txt",
-                "document":"other.txt"
-            }}
-        })),
-    );
-    assert_eq!(status, 200);
-    let text = build["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    let artifact = text["artifact"].as_str().unwrap();
-    assert!(artifact.contains("Chapter 1 First"), "{artifact}");
-    assert!(!artifact.contains("Chapter 9 Other"), "{artifact}");
-    assert_eq!(text["source"], "doc.txt");
-    assert_eq!(text["basis"], "explicit");
-}
-
-#[test]
-fn command_help_is_available_as_a_tool() {
-    let service = Service::start("help");
-    wait_for_health(&service);
-    let (status, help) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":40,"method":"tools/call",
-            "params":{"name":"rheo_help","arguments":{"command":"ls","modifier":"sorted by size"}}
-        })),
-    );
-    assert_eq!(status, 200);
-    let text = help["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    assert!(text["source"].as_str().unwrap().contains("ls"));
-    assert!(!text["matches"].as_array().unwrap().is_empty());
-
-    let (status, call) = service.request(
-        "POST",
-        "/v1/chat/completions",
-        Some(json!({
-            "model":"rheo-llm",
-            "messages":[{"role":"user","content":"help ls sorted by size"}],
-            "tools":[{"type":"function","function":{"name":"rheo_help","parameters":{}}}]
-        })),
-    );
-    assert_eq!(status, 200);
-    assert_eq!(call["choices"][0]["finish_reason"], "tool_calls");
-    assert_eq!(
-        call["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-        "rheo_help"
-    );
-}
-
-#[test]
-fn bash_plan_is_returned_without_mutating_the_host() {
-    let service = Service::start("plan");
-    wait_for_health(&service);
-    let (status, answer) = service.request(
-        "POST",
-        "/v1/chat/completions",
-        Some(json!({
-            "model":"rheo-llm",
-            "messages":[{"role":"user","content":"create a folder called planned_demo"}],
-            "tools":[{"type":"function","function":{"name":"rheo_plan","parameters":{}}}]
-        })),
-    );
-    assert_eq!(status, 200);
-    assert_eq!(answer["choices"][0]["finish_reason"], "tool_calls");
-    assert_eq!(
-        answer["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-        "rheo_plan"
-    );
-    let (_, plan) = service.request(
-        "POST",
-        "/mcp",
-        Some(json!({
-            "jsonrpc":"2.0","id":13,"method":"tools/call",
-            "params":{"name":"rheo_plan","arguments":{"prompt":"create a folder called planned_demo"}}
-        })),
-    );
-    let text = plan["result"]["content"][0]["text"].as_str().unwrap();
-    let text: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(text["plan_only"], true);
-    assert!(
-        text["steps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|step| step["command"].as_str().unwrap().contains("mkdir"))
-    );
-    let root = service.state.parent().expect("service root");
-    assert!(!root.join("planned_demo").exists(), "plan mutated the host");
+    for name in [
+        "rheo_query",
+        "rheo_check",
+        "rheo_contract_check",
+        "rheo_add_function",
+        "rheo_modify_function",
+        "rheo_build",
+        "rheo_plan",
+        "rheo_join",
+        "rheo_connect",
+        "rheo_list_resources",
+        "rheo_read_resource",
+    ] {
+        let (status, answer) = service.request(
+            "POST",
+            "/mcp",
+            Some(json!({
+                "jsonrpc":"2.0","id":40,"method":"tools/call",
+                "params":{"name":name,"arguments":{}}
+            })),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(answer["error"]["code"], -32602, "{name}: {answer}");
+        assert!(
+            answer["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("tool_undeclared"),
+            "{name}: {answer}"
+        );
+    }
+    service.stop();
 }
 
 #[test]
@@ -2747,7 +2528,7 @@ fn tool_calls_refuse_by_name_before_execution() {
 
     let resource = chat_with_tools(
         &service,
-        json!([{"type":"function","function":{"name":"rheo_query","parameters":{}}}]),
+        json!([{"type":"function","function":{"name":"rheo_ask","parameters":{}}}]),
         r#"{"tool":"resources/list","arguments":{}}"#,
     );
     assert!(
@@ -3433,7 +3214,7 @@ fn the_plantools_falsifiers_hold() {
     // a resource method is never callable as a tool.
     let resource = chat_with_tools(
         &service,
-        json!([{"type":"function","function":{"name":"rheo_query","parameters":{}}}]),
+        json!([{"type":"function","function":{"name":"rheo_ask","parameters":{}}}]),
         r#"{"tool":"resources/list","arguments":{}}"#,
     );
     assert!(

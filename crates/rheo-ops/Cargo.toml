@@ -6,10 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 description = "Typed operation kernel and tool registry shared by Rheo adapters."
 
-[lib]
-path = "../rheo-cli/src/lib.rs"
-test = false
-
 [dependencies]
 libc = "0.2"
 rheo-census = { path = "../rheo-census" }

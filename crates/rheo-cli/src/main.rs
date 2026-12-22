@@ -10,68 +10,7 @@
 //!
 //! Exit codes: 0 proven/valid, 1 unknown, 2 contradiction, 3 error.
 
-mod agent;
-mod api_reuse;
-mod arch;
-mod ask;
-mod clarify_cmd;
-mod cmd_help;
-mod code_prompts;
-mod complex_answer;
-mod content_gate;
-mod core;
-mod crawl;
-mod dead_cut;
-mod demo;
-mod diff;
-mod diff_receipt;
-mod docs;
-mod doctor;
-mod domain_answer;
-mod edit_gate;
-mod feature_review;
-mod fix;
-mod gate;
-mod gc;
-mod generate;
-mod image;
-mod insight;
-mod json_out;
-mod ledger_io;
-mod library;
-mod library_evidence;
-mod logs;
-mod mcp;
-mod movement;
-mod operations;
-mod optimize;
-mod pacman_demo;
-mod plan;
-mod plugin_host;
-mod policy;
-mod project;
-mod proposal;
-mod receipt;
-mod repair;
-mod repair_ledger;
-mod route;
-mod spec;
-mod summary;
-mod tool;
-mod tool_exec;
-mod train;
-mod vision_server;
-
-mod sarif;
-mod undo;
-mod update_cmd;
-mod worktree;
-mod writing;
-
-mod plugins;
-
-mod common;
-pub(crate) use common::{numeric_questions, workspace_root};
+use rheo_ops::cli as ops;
 
 use rheo_reason::json::Json;
 use rheo_reason::realize::realize_answer;
@@ -337,52 +276,51 @@ fn run() -> Result<ExitCode, String> {
         .is_some_and(|arg| matches!(arg.as_str(), "inspect-media" | "inspect_media"));
     if !creates
         && !inspects
-        && let Some(missing) =
-            route::missing_at_path(&args).or_else(|| route::missing_bare_path(&args))
+        && let Some(missing) = ops::missing_at_path(&args).or_else(|| ops::missing_bare_path(&args))
     {
         return Err(format!("`{missing}` does not name a file or directory"));
     }
-    let raw: Vec<String> = route::strip_at_paths(&args);
-    if let Some(code) = vision_server::maybe_command(&raw)? {
+    let raw: Vec<String> = ops::strip_at_paths(&args);
+    if let Some(code) = ops::vision_server_maybe_command(&raw)? {
         return Ok(code);
     }
     let verb = raw
         .first()
-        .map(|word| operations::canonical_cli_verb(word).unwrap_or(word.as_str()));
+        .map(|word| ops::canonical_cli_verb(word).unwrap_or(word.as_str()));
     match verb {
         Some("help") => return help_command(&raw[1..]),
         Some("ask") => {
-            if let Some(code) = docs::questions(&raw[1..])? {
+            if let Some(code) = ops::docs_questions(&raw[1..])? {
                 return Ok(code);
             }
-            return ask::ask_command(&raw[1..]);
+            return ops::ask_command(&raw[1..]);
         }
-        Some("move") => return movement::command(&raw[1..]),
-        Some("read") => return insight::read_command(&raw[1..]),
-        Some("grep") => return insight::grep_command(&raw[1..]),
-        Some("inspect-media") => return image::inspect_media_command(&raw[1..]),
-        Some("tool") => return tool::command(&raw[1..]),
+        Some("move") => return ops::movement_command(&raw[1..]),
+        Some("read") => return ops::read_command(&raw[1..]),
+        Some("grep") => return ops::grep_command(&raw[1..]),
+        Some("inspect-media") => return ops::inspect_media_command(&raw[1..]),
+        Some("tool") => return ops::tool_command(&raw[1..]),
         Some("audit") => {
             return Err(
                 "`rheo audit` is a question now: `rheo ask \"audit <path>\"`                  (or `review <path>`)"
                     .to_string(),
             );
         }
-        Some("add") => return library::add_command(&raw[1..]),
-        Some("rm") => return library::rm_command(&raw[1..]),
-        Some("ls") => return library::ls_command(&raw[1..]),
-        Some("ledger") => return library::ledger_command(&raw[1..]),
-        Some("receipt") => return receipt::receipt_command(&raw[1..]),
-        Some("heal") => return receipt::heal_command(&raw[1..]),
-        Some("gate") => return gate::gate_command(&raw[1..]),
-        Some("gc") => return gc::gc_command(&raw[1..]),
-        Some("optimize") => return optimize::optimize_command(&raw[1..]),
-        Some("generate") => return generate::command(&raw[1..]),
-        Some("summarize") => return summary::summary_command(&raw[1..]),
-        Some("demo") => return demo::demo_command(&raw[1..]),
-        Some("demo-pacman" | "demo_pacman") => return pacman_demo::demo_command(&raw[1..]),
-        Some("mcp") => return mcp::command(&raw[1..]),
-        Some("logs") => return logs::logs_command(&raw[1..]),
+        Some("add") => return ops::add_command(&raw[1..]),
+        Some("rm") => return ops::rm_command(&raw[1..]),
+        Some("ls") => return ops::ls_command(&raw[1..]),
+        Some("ledger") => return ops::ledger_command(&raw[1..]),
+        Some("receipt") => return ops::receipt_command(&raw[1..]),
+        Some("heal") => return ops::heal_command(&raw[1..]),
+        Some("gate") => return ops::gate_command(&raw[1..]),
+        Some("gc") => return ops::gc_command(&raw[1..]),
+        Some("optimize") => return ops::optimize_command(&raw[1..]),
+        Some("generate") => return ops::generate_command(&raw[1..]),
+        Some("summarize") => return ops::summary_command(&raw[1..]),
+        Some("demo") => return ops::demo_command(&raw[1..]),
+        Some("demo-pacman" | "demo_pacman") => return ops::pacman_demo_command(&raw[1..]),
+        Some("mcp") => return ops::mcp_command(&raw[1..]),
+        Some("logs") => return ops::logs_command(&raw[1..]),
         Some("suggest") => {
             return Err(
                 "`rheo suggest` was removed; use `rheo ask <document> --suggest` \
@@ -405,16 +343,16 @@ fn run() -> Result<ExitCode, String> {
                  rheo ask <source> \"<question>\""
             ));
         }
-        Some("clarify") => return clarify_cmd::clarify_command(&raw[1..]),
+        Some("clarify") => return ops::clarify_command(&raw[1..]),
         Some("doctor") => {
             let fix = raw.iter().any(|arg| arg == "--fix");
             let root = std::env::current_dir().map_err(|error| error.to_string())?;
-            if fix && !doctor::find_lexicon(&root) {
-                doctor::fix_lexicon(&root)?;
+            if fix && !ops::doctor_find_lexicon(&root) {
+                ops::doctor_fix_lexicon(&root)?;
             }
-            let report = doctor::run(&doctor::Probe {
-                has: &doctor::on_path,
-                lexicon: doctor::find_lexicon(&root),
+            let report = ops::doctor_run(&ops::Probe {
+                has: &ops::doctor_on_path,
+                lexicon: ops::doctor_find_lexicon(&root),
             });
             print!("{}", report.format());
             return Ok(if report.failed() {
@@ -423,11 +361,11 @@ fn run() -> Result<ExitCode, String> {
                 ExitCode::SUCCESS
             });
         }
-        Some("train") => return train::train_command(&raw[1..]),
-        Some("model") => return train::model_command(&raw[1..]),
+        Some("train") => return ops::train_command(&raw[1..]),
+        Some("model") => return ops::model_command(&raw[1..]),
         Some("session") => return session_command(&raw[1..]),
-        Some("update") => return update_cmd::update_command(&raw[1..]),
-        Some("undo") => return undo::undo_command(&raw[1..]),
+        Some("update") => return ops::update_command(&raw[1..]),
+        Some("undo") => return ops::undo_command(&raw[1..]),
         Some("serve") => return rheo_serve::cli_command(&raw[1..]),
         _ => {}
     }
@@ -439,7 +377,7 @@ fn run() -> Result<ExitCode, String> {
     // routing so a question carrying `--root` is not rejected by the reader.
     // A document named relative to `--root` is resolved before any handler;
     // absolutize while `--root` is still in the argv.
-    let raw = ask::absolutize_documents(&raw);
+    let raw = ops::absolutize_documents(&raw);
     let (args, root) = lift_root(raw)?;
 
     // A document argument (or a document named inside a prompt) is a reading
@@ -448,7 +386,7 @@ fn run() -> Result<ExitCode, String> {
     // `rheo ask book.pdf "..."` are the same command.
     // Pre-ledger plugins (math first) answer before document resolution; the
     // `agent` plugin then detects action prompts and plans shell steps.
-    if let Some(code) = ask::pre_resolve(&args)? {
+    if let Some(code) = ops::pre_resolve(&args)? {
         return Ok(code);
     }
     // A bare prompt is the simple ask form: words, not a source path.
@@ -457,17 +395,17 @@ fn run() -> Result<ExitCode, String> {
             && arg.split_whitespace().count() > 1
             && !std::path::Path::new(arg).exists()
     }) {
-        return ask::ask_command(&args);
+        return ops::ask_command(&args);
     }
-    if let Some(code) = docs::questions(&args)? {
+    if let Some(code) = ops::docs_questions(&args)? {
         return Ok(code);
     }
-    if let Some(code) = agent::maybe_run_with_root(&args, root.as_deref())? {
+    if let Some(code) = ops::agent_maybe_run_with_root(&args, root.as_deref())? {
         return Ok(code);
     }
 
     if routes_to_ask(&args) {
-        return ask::ask_command(&args);
+        return ops::ask_command(&args);
     }
 
     let mut path: Option<String> = None;
@@ -709,8 +647,8 @@ fn routes_to_ask(args: &[String]) -> bool {
             "-p" | "--question" => {
                 has_question = true;
                 if args.get(index + 1).is_some_and(|question| {
-                    ask::document_in_question(question).is_some()
-                        || ask::prompt_has_compaction_target(question)
+                    ops::document_in_question(question).is_some()
+                        || ops::prompt_has_compaction_target(question)
                 }) {
                     return true;
                 }
@@ -722,10 +660,10 @@ fn routes_to_ask(args: &[String]) -> bool {
                 if path.is_file() {
                     has_file = true;
                 }
-                if ask::is_document_file(path) {
+                if ops::is_document_file(path) {
                     return true;
                 }
-                if !path.is_file() && ask::document_in_question(value).is_some() {
+                if !path.is_file() && ops::document_in_question(value).is_some() {
                     return true;
                 }
                 index += 1;
@@ -1205,19 +1143,19 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             print_version();
             Ok(ExitCode::SUCCESS)
         }
-        "ask" => ask::ask_command(&help),
-        "read" => insight::read_command(&help),
-        "grep" => insight::grep_command(&help),
-        "add" => library::add_command(&help),
-        "ls" => library::ls_command(&help),
-        "rm" => library::rm_command(&help),
-        "ledger" => library::ledger_command(&help),
+        "ask" => ops::ask_command(&help),
+        "read" => ops::read_command(&help),
+        "grep" => ops::grep_command(&help),
+        "add" => ops::add_command(&help),
+        "ls" => ops::ls_command(&help),
+        "rm" => ops::rm_command(&help),
+        "ledger" => ops::ledger_command(&help),
         "serve" => rheo_serve::cli_command(&help),
-        "undo" => undo::undo_command(&help),
-        "gc" => gc::gc_command(&help),
-        "receipt" => receipt::receipt_command(&help),
-        "heal" => receipt::heal_command(&help),
-        "demo" => demo::demo_command(&help),
+        "undo" => ops::undo_command(&help),
+        "gc" => ops::gc_command(&help),
+        "receipt" => ops::receipt_command(&help),
+        "heal" => ops::heal_command(&help),
+        "demo" => ops::demo_command(&help),
         "doctor" => {
             println!("usage: rheo doctor [--fix]");
             Ok(ExitCode::SUCCESS)
@@ -1226,7 +1164,7 @@ fn help_command(args: &[String]) -> Result<ExitCode, String> {
             println!("usage: rheo session forget <party> [--root DIR]");
             Ok(ExitCode::SUCCESS)
         }
-        "mcp" => mcp::command(&help),
+        "mcp" => ops::mcp_command(&help),
         other => Err(format!("unknown command `{other}`; see --help")),
     }
 }
@@ -1317,7 +1255,7 @@ Probability and rolls (exact spaces):
 "#
     );
     println!("Operations (typed registry):");
-    for line in operations::help_lines() {
+    for line in ops::help_lines() {
         println!("{line}");
     }
 }

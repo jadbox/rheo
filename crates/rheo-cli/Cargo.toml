@@ -10,11 +10,6 @@ description = "The rheo CLI composition root: ask, agent, plugins, verification.
 name = "rheo"
 path = "src/main.rs"
 
-[lib]
-name = "rheo_cli"
-path = "src/lib.rs"
-test = false
-
 [features]
 # Derived lexicons are local/user data, not public repo data.
 derived-lexicons = ["derived-gold"]
@@ -22,36 +17,19 @@ derived-gold = []
 
 [dependencies]
 libc = "0.2"
-rheo-census = { path = "../rheo-census" }
-rheo-ts = { path = "../rheo-ts" }
-rheo-go = { path = "../rheo-go" }
-rheo-rust = { path = "../rheo-rust" }
-rheo-code = { path = "../rheo-code" }
-rheo-wgsl = { path = "../rheo-wgsl" }
-rheo-tool = { path = "../rheo-tool" }
-plugin-formalities = { path = "../plugin-formalities" }
-rheo-reason = { path = "../rheo-reason" }
-rheo-py = { path = "../rheo-py" }
-rheo-effect = { path = "../rheo-effect" }
-rheo-library = { path = "../rheo-library" }
 rheo-host = { path = "../rheo-host" }
-rheo-serve = { path = "../rheo-serve" }
-rheo-build = { path = "../rheo-build" }
-serde_json = "1"
-plugin-api = { path = "../plugin-api" }
-plugin-bash = { path = "../plugin-bash" }
-plugin-lsp = { path = "../plugin-lsp" }
-rheo-repair = { path = "../rheo-repair" }
-rheo-read = { path = "../rheo-read" }
+rheo-ops = { path = "../rheo-ops" }
 rheo-read-plugins = { path = "../rheo-read-plugins" }
-rheo-simplify = { path = "../rheo-simplify" }
-plugin-calc = { path = "../plugin-calc" }
-plugin-lp = { path = "../plugin-lp" }
-plugin-linalg = { path = "../plugin-linalg" }
-rheo-probability = { path = "../rheo-probability" }
-personality-plugin = { path = "../personality-plugin" }
-world-plugin = { path = "../world-plugin" }
-serde_yml = "0.0.13"
+rheo-reason = { path = "../rheo-reason" }
+rheo-serve = { path = "../rheo-serve" }
+serde_json = "1"
 
 [dev-dependencies]
+plugin-api = { path = "../plugin-api" }
+plugin-lsp = { path = "../plugin-lsp" }
+rheo-code = { path = "../rheo-code" }
+rheo-effect = { path = "../rheo-effect" }
 rheo-host = { path = "../rheo-host", features = ["test-support"] }
+rheo-read = { path = "../rheo-read" }
+rheo-rust = { path = "../rheo-rust" }
+rheo-tool = { path = "../rheo-tool" }

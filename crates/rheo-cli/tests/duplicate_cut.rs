@@ -94,7 +94,7 @@ fn sum_continues_is_not_a_second_operation() {
     println!("sum-continues receipt: {}", receipt.to_json());
 }
 
-const ASK: &str = include_str!("../src/ask.rs");
+const ASK: &str = include_str!("../../rheo-ops/src/ask.rs");
 const PAGE_READER: &str = include_str!("../../rheo-read/src/reader.rs");
 
 #[test]

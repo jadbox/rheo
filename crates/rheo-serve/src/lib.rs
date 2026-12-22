@@ -168,23 +168,6 @@ const MAX_FOLLOWUP_TURNS: usize = 24;
 /// small strings and far beyond any human conversation; the 8 MiB body cap is
 /// the real ceiling.
 const MAX_SOFT_FACTS: usize = 1024;
-const TOOL_QUERY: &str = "rheo_query";
-const TOOL_CHECK: &str = "rheo_check";
-const TOOL_READ: &str = "rheo_read_resource";
-const TOOL_FILE_READ: &str = "rheo_read";
-const TOOL_GREP: &str = "rheo_grep";
-const TOOL_LIST: &str = "rheo_list_resources";
-const TOOL_PLAN: &str = "rheo_plan";
-const TOOL_HELP: &str = "rheo_help";
-const TOOL_RHEO_HELP: &str = "rheo-help";
-const TOOL_BUILD: &str = "rheo_build";
-const TOOL_JOIN: &str = "rheo_join";
-const TOOL_CONNECT: &str = "rheo_connect";
-const TOOL_CONTRACT: &str = "rheo_contract_check";
-const TOOL_ADD_FN: &str = "rheo_add_function";
-const TOOL_MODIFY_FN: &str = "rheo_modify_function";
-const TOOL_WRITE: &str = "rheo_write";
-
 pub mod tooling;
 
 /// The 9.0 request seam: the service parses a chat prompt with the same
@@ -302,8 +285,8 @@ Chat: OpenAI /v1/chat/completions with tools and SSE streaming.
 Prose: without --reader, a normal question goes to every text resource in the
        global library; --reader NAME narrows the scope to one entry or file.
 MCP:  /mcp tools/list, tools/call, resources/list, resources/read.
-Tools: rheo_query, rheo_check, rheo_contract_check, rheo_add_function, rheo_modify_function,
-       rheo_plan (returns commands only; the client executes them).
+Tools: the shared operation registry (rheo_read, rheo_grep, rheo_ask, rheo_review,
+       rheo_change, rheo_optimize, rheo_generate_code, rheo_gate, rheo_undo, ...).
 Uploaded text, Markdown, and PDF files become resources; an uploaded .rhl can
 supply the program. Unknown explicitly requested facts can call a declared
 Perplexity tool; the result is external and is not admitted.
@@ -1743,11 +1726,10 @@ impl Server {
         chat_mark("documents", &chat_t0);
         let turn_attached = turn_has_attachment(raw_messages);
         let (mut messages, soft, assertions, seed, fact_only) = apply_soft_facts(raw_messages);
-        let mut catalog =
-            match tooling::catalog::Catalog::parse(body.get("tools"), &tooling::NATIVE) {
-                Ok(catalog) => catalog,
-                Err(reason) => return json_error(400, &reason),
-            };
+        let mut catalog = match tooling::catalog::Catalog::parse(body.get("tools"), &[]) {
+            Ok(catalog) => catalog,
+            Err(reason) => return json_error(400, &reason),
+        };
         // Discovered MCP rows are service-owned; they join the request catalog
         // by their exact `server__tool` name.
         let discovered = match self.mcp.lock() {
@@ -2292,7 +2274,7 @@ impl Server {
             Err(_) => {}
         }
         if let Some((name, arguments)) = explicit_tool_call(&prompt) {
-            if tool_base(&name) == TOOL_WRITE {
+            if rheo_ops::kernel::canonical_name(&name) == Some("change") {
                 if !catalog.contains(&name) {
                     return Ok(Intent::Refuse(format!(
                         "tool_undeclared: `{name}` is not declared"
@@ -2547,24 +2529,7 @@ impl Server {
                 name,
             });
         }
-        if allow_tools
-            && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
-            && let Some(name) = catalog.native_alias(base)
-        {
-            return Ok(Intent::ToolCall {
-                name: name.to_string(),
-                arguments,
-            });
-        }
         if forced.as_deref() == Some("required") {
-            if let (Some(program), Some(query)) = (system_program.as_deref(), atom_text(&user))
-                && let Some(name) = catalog.native_alias(TOOL_QUERY)
-            {
-                return Ok(Intent::ToolCall {
-                    name: name.to_string(),
-                    arguments: json!({"program": program, "query": query}),
-                });
-            }
             return Ok(Intent::Refuse(
                 "no tool call could be derived; send {\"program\":\"...\",\"query\":\"...\"} or a tool name".to_string(),
             ));
@@ -2709,15 +2674,6 @@ impl Server {
             return Ok(Intent::ToolCall {
                 arguments: research_arguments(&name, &query),
                 name,
-            });
-        }
-        if allow_tools
-            && let Some((base, arguments)) = self.detect_tool(&user, system_program.as_deref())
-            && catalog.native_alias(base).is_some()
-        {
-            return Ok(Intent::ToolCall {
-                name: base.to_string(),
-                arguments,
             });
         }
         if allow_tools
@@ -3171,108 +3127,6 @@ impl Server {
         None
     }
 
-    fn detect_tool(
-        &self,
-        user: &str,
-        system_program: Option<&str>,
-    ) -> Option<(&'static str, Value)> {
-        let text = user.trim();
-        if let Ok(value) = serde_json::from_str::<Value>(text)
-            && value.is_object()
-        {
-            if let Some(name) = value.get("tool").and_then(Value::as_str) {
-                let arguments = value.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                return Some((tool_base(name), arguments));
-            }
-            if let Some(query) = value.get("query").and_then(Value::as_str) {
-                if let Some(program) = value.get("program").and_then(Value::as_str) {
-                    return Some((TOOL_QUERY, json!({"program": program, "query": query})));
-                }
-                if let Some(path) = value.get("program_path").and_then(Value::as_str) {
-                    return Some((TOOL_QUERY, json!({"program_path": path, "query": query})));
-                }
-            }
-            if let Some(path) = value.get("certificate").and_then(Value::as_str) {
-                return Some((TOOL_CHECK, json!({"path": path})));
-            }
-            if let Some(uri) = value.get("uri").and_then(Value::as_str) {
-                return Some((TOOL_READ, json!({"uri": uri})));
-            }
-            if let Some(prompt) = value
-                .get("plan")
-                .or_else(|| value.get("bash"))
-                .and_then(Value::as_str)
-            {
-                return Some((TOOL_PLAN, json!({"prompt": prompt})));
-            }
-            if let Some(command) = value.get("help").and_then(Value::as_str) {
-                let modifier = value.get("modifier").and_then(Value::as_str).unwrap_or("");
-                return Some((TOOL_HELP, json!({"command": command, "modifier": modifier})));
-            }
-            if let Some(prompt) = value
-                .get("build")
-                .or_else(|| value.get("artifact"))
-                .and_then(Value::as_str)
-            {
-                return Some((TOOL_BUILD, json!({"prompt": prompt})));
-            }
-        }
-        if rheo_build::recognizes(text) {
-            return Some((TOOL_BUILD, json!({"prompt": text})));
-        }
-        if let Some(command) = strip_prefix(text, &["help ", "look up help for ", "look up "]) {
-            let (command, modifier) = split_help(&command);
-            return Some((TOOL_HELP, json!({"command": command, "modifier": modifier})));
-        }
-        if let Some(prompt) = strip_prefix(
-            text,
-            &[
-                "plan bash ",
-                "plan: ",
-                "plan ",
-                "bash plan ",
-                "bash: ",
-                "bash ",
-            ],
-        ) {
-            return Some((TOOL_PLAN, json!({"prompt": prompt})));
-        }
-        if text.eq_ignore_ascii_case("list resources") || text.eq_ignore_ascii_case("resources") {
-            return Some((TOOL_LIST, json!({})));
-        }
-        if let Some(uri) = strip_prefix(text, &["read resource "]) {
-            return Some((TOOL_READ, json!({"uri": uri})));
-        }
-        if let Some(path) = strip_prefix(text, &["read ", "show ", "cat "])
-            && (path.starts_with("rheo://")
-                || path.starts_with("library://")
-                || rheo_host::insight::looks_like_read_target(self.host.root(), &path))
-        {
-            let arguments = if path.starts_with("rheo://") {
-                json!({"uri": path})
-            } else {
-                json!({"path": path})
-            };
-            return Some((TOOL_READ, arguments));
-        }
-        if let Some(path) = strip_prefix(text, &["check ", "verify "]) {
-            return Some((TOOL_CHECK, json!({"path": path})));
-        }
-        if let Some(body) = strip_prefix(text, &["query ", "prove ", "ask "]) {
-            let (query, path) = split_in(&body);
-            if let Some(path) = path {
-                return Some((TOOL_QUERY, json!({"program_path": path, "query": query})));
-            }
-            if let Some(program) = system_program {
-                return Some((TOOL_QUERY, json!({"program": program, "query": query})));
-            }
-        }
-        if plugin_bash::recognizes(&rheo_host::clean_action_prompt(text)) {
-            return Some((TOOL_PLAN, json!({"prompt": text})));
-        }
-        None
-    }
-
     /// Validate an explicit declared call before it becomes a `ToolCall`.
     /// `Ok(None)` means the name is a native tool: the existing exact-name
     /// native path owns it. Unknown, resource, schema, and policy failures are
@@ -3638,8 +3492,8 @@ impl Server {
         }))
     }
 
-    /// A human-readable plan for the chat surface. The `rheo_plan` tool keeps
-    /// the structured JSON; a chat prompt should not show that blob.
+    /// A human-readable plan for the chat surface; the structured JSON stays
+    /// available for the CLI/API, while a chat prompt should not show that blob.
     fn plan_bash_text(&self, prompt: &str) -> Result<String, String> {
         let plan = self.host.plan(prompt)?;
         let mut text = format!(
@@ -4597,77 +4451,6 @@ impl Server {
             return None;
         }
         Some(Intent::Observed(lines.join("\n")))
-    }
-
-    /// The language gate for a codegen tool call: the adapter table decides,
-    /// never a second extension list. Returns the root-relative path the
-    /// delegated prompt names. An unsupported language is a tool error
-    /// naming the adapter's true capabilities — never a silent no-op.
-    fn codegen_gate(
-        &self,
-        path: &str,
-        verb: rheo_code::code_reader::Verb,
-    ) -> Result<String, (i32, String)> {
-        let adapter = rheo_code::code_reader::adapter_for(std::path::Path::new(path));
-        let Some(adapter) = adapter.filter(|adapter| adapter.language.is_some()) else {
-            let named = rheo_code::code_reader::adapter_for(std::path::Path::new(path));
-            return Err((
-                -32602,
-                match named {
-                    Some(adapter) => format!(
-                        "{}; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)",
-                        adapter.capabilities()
-                    ),
-                    None => format!(
-                        "`{path}` has no code adapter; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)"
-                    ),
-                },
-            ));
-        };
-        if !adapter.has(verb) && verb == rheo_code::code_reader::Verb::Synthesize {
-            return Err((
-                -32602,
-                format!(
-                    "{}; codegen supports Rust (.rs), TypeScript (.ts/.tsx/.js/.jsx/.mjs/.cjs), Python (.py)",
-                    adapter.capabilities()
-                ),
-            ));
-        }
-        let root = self.host.root();
-        let candidate = if std::path::Path::new(path).is_absolute() {
-            std::path::PathBuf::from(path)
-        } else {
-            root.join(path)
-        };
-        // Deepest existing ancestor, canonicalized: the path (new file
-        // included) must stay inside the workspace root.
-        let root_canonical = root
-            .canonicalize()
-            .map_err(|error| (-32603, error.to_string()))?;
-        let mut existing = candidate.clone();
-        let mut tail: Vec<std::ffi::OsString> = Vec::new();
-        while !existing.exists() {
-            match existing.file_name() {
-                Some(name) => {
-                    tail.push(name.to_os_string());
-                    existing.pop();
-                }
-                None => break,
-            }
-        }
-        let mut confined = existing
-            .canonicalize()
-            .map_err(|error| (-32602, format!("`{path}`: {error}")))?;
-        if !confined.starts_with(&root_canonical) {
-            return Err((-32602, "path is outside the workspace root".to_string()));
-        }
-        for part in tail.iter().rev() {
-            confined.push(part);
-        }
-        let relative = confined
-            .strip_prefix(&root_canonical)
-            .map_err(|error| (-32603, error.to_string()))?;
-        Ok(relative.display().to_string())
     }
 
     /// One whole-file or patch write through the shared gate. The CLI prints
@@ -5654,20 +5437,6 @@ impl Server {
         Ok(paths)
     }
 
-    fn workspace_path(&self, root: &Path, relative: &str) -> Result<PathBuf, (i32, String)> {
-        let root = root
-            .canonicalize()
-            .map_err(|error| (-32603, format!("{}: {error}", root.display())))?;
-        let candidate = root.join(relative);
-        let path = candidate
-            .canonicalize()
-            .map_err(|error| (-32602, format!("{relative}: {error}")))?;
-        if !path.starts_with(&root) {
-            return Err((-32602, format!("`{relative}` escapes the workspace root")));
-        }
-        Ok(path)
-    }
-
     fn upload_paths(&self, documents: &[Document]) -> Result<Vec<PathBuf>, String> {
         let dir = self.host.cache_dir().join("reader");
         fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -5752,7 +5521,7 @@ impl Server {
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "rheo", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Call rheo-help once for the compact guide. Start with rheo_read and rheo_grep (content/matches plus outline, contracts, hashes and next calls), then rheo_contract_check/rheo_query/rheo_build; preview writes with rheo_change (alias rheo_write), rheo_add_function, or rheo_modify_function (apply=true writes through the gate).",
+                "instructions": "Call rheo-help once for the compact guide. Tools are rheo_read, rheo_grep, rheo_ask, rheo_agent_task, rheo_review, rheo_change, rheo_write, rheo_optimize, rheo_generate_code, rheo_gate, rheo_undo, rheo_inspect_image, rheo_inspect_video, and rheo-help; all run confined to the service workspace root.",
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": self.mcp_tool_definitions()})),
@@ -5770,13 +5539,10 @@ impl Server {
     }
 
     /// The `/mcp` tools/list: the shared operation registry projected onto
-    /// service names, the legacy native engine tools, and every discovered
-    /// `server__tool` row. A resource method is never a tool.
+    /// service names plus every discovered `server__tool` row. A resource
+    /// method is never a tool.
     fn mcp_tool_definitions(&self) -> Value {
         let mut tools = rheo_ops::kernel::service_tool_definitions();
-        if let Some(legacy) = legacy_tool_definitions().as_array() {
-            tools.extend(legacy.iter().cloned());
-        }
         if let Ok(registry) = self.mcp.lock() {
             for spec in registry.catalog().specs() {
                 if spec.origin != rheo_tool::Origin::Mcp
@@ -5848,314 +5614,16 @@ impl Server {
         if let Some((server, tool)) = self.mcp_lookup(name) {
             return self.call_mcp_tool(name, &server, &tool, &args);
         }
-        let legacy_only = matches!(
-            tool_base(name),
-            TOOL_QUERY
-                | TOOL_CHECK
-                | TOOL_CONTRACT
-                | TOOL_ADD_FN
-                | TOOL_MODIFY_FN
-                | TOOL_READ
-                | TOOL_BUILD
-                | TOOL_HELP
-                | TOOL_PLAN
-                | TOOL_JOIN
-                | TOOL_CONNECT
-                | TOOL_LIST
-        );
-        if !legacy_only {
-            let base = tool_base(name);
-            let shared_name = if rheo_ops::kernel::canonical_name(name).is_some() {
-                Some(name.to_string())
-            } else if rheo_ops::kernel::canonical_name(base).is_some() {
-                Some(base.to_string())
-            } else {
-                None
-            };
-            if let Some(shared_name) = shared_name {
-                let mut arguments = args.clone();
-                if let Some(object) = arguments.as_object_mut() {
-                    object.insert(
-                        "root".to_string(),
-                        json!(self.host.root().display().to_string()),
-                    );
-                }
-                let params = json!({"name": shared_name, "arguments": arguments});
-                let mut sessions = self
-                    .tool_sessions
-                    .lock()
-                    .map_err(|_| (-32603, "tool session cache lock poisoned".to_string()))?;
-                return rheo_ops::kernel::call_tool(&params, &mut sessions)
-                    .map_err(|error| (-32602, error));
-            }
+        if rheo_ops::kernel::canonical_name(name).is_some() {
+            let params = json!({"name": name, "arguments": args});
+            let mut sessions = self
+                .tool_sessions
+                .lock()
+                .map_err(|_| (-32603, "tool session cache lock poisoned".to_string()))?;
+            return rheo_ops::kernel::call_tool_confined(&params, self.host.root(), &mut sessions)
+                .map_err(|error| (error.jsonrpc_code(), error.message().to_string()));
         }
-        let result = match tool_base(name) {
-            TOOL_QUERY => {
-                let program = args
-                    .get("program")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let program = match program {
-                    Some(program) => program,
-                    None => {
-                        let path = args
-                            .get("program_path")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| {
-                                (-32602, "program or program_path is required".to_string())
-                            })?;
-                        self.read_program(path).map_err(|error| (-32602, error))?
-                    }
-                };
-                let query = args
-                    .get("query")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "query is required".to_string()))?;
-                let as_of = args.get("as_of").and_then(Value::as_str);
-                let proof = args.get("proof").and_then(Value::as_bool).unwrap_or(false);
-                self.query(&program, query, as_of, proof)
-                    .map(|(value, _)| value)
-                    .map_err(|error| (-32603, error))
-            }
-            TOOL_CHECK => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
-                self.check(path)
-                    .map(|_| json!({"status":"valid"}))
-                    .map_err(|error| (-32603, error))
-            }
-            TOOL_CONTRACT => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
-                let name = args
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
-                let root = self.host.root();
-                let candidate = root.join(path);
-                let canonical = candidate
-                    .canonicalize()
-                    .map_err(|_| (-32602, format!("`{path}` is not a file in the workspace")))?;
-                let root_canonical = root
-                    .canonicalize()
-                    .map_err(|error| (-32603, error.to_string()))?;
-                if !canonical.starts_with(&root_canonical) || !canonical.is_file() {
-                    return Err((-32602, "path is outside the workspace root".to_string()));
-                }
-                let relative = canonical
-                    .strip_prefix(&root_canonical)
-                    .map_err(|error| (-32603, error.to_string()))?;
-                self.cli_check_envelope(relative, name)
-                    .ok_or_else(|| (-32603, "the check pass produced no envelope".to_string()))
-            }
-            TOOL_ADD_FN => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
-                let name = args
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
-                let mechanism = args
-                    .get("mechanism")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
-                let signature = args.get("signature").and_then(Value::as_str).unwrap_or("");
-                let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
-                let relative = self.codegen_gate(path, rheo_code::code_reader::Verb::Synthesize)?;
-                let mechanism = match mechanism.strip_prefix("return ") {
-                    Some(rest) => format!("returns {rest}"),
-                    None => mechanism.to_string(),
-                };
-                let prompt = format!(
-                    "add a function named {name}{signature} that {mechanism} to {relative}"
-                );
-                self.run_cli_ask(&prompt, apply)
-            }
-            TOOL_MODIFY_FN => {
-                let path = args
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "path is required".to_string()))?;
-                let name = args
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "name is required".to_string()))?;
-                let mechanism = args
-                    .get("mechanism")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "mechanism is required".to_string()))?;
-                let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
-                let relative = self.codegen_gate(path, rheo_code::code_reader::Verb::Synthesize)?;
-                let prompt = format!("update function {name} in {relative} to {mechanism}");
-                self.run_cli_ask(&prompt, apply)
-            }
-            TOOL_PLAN => {
-                let prompt = args
-                    .get("prompt")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
-                self.plan_bash(prompt).map_err(|error| (-32603, error))
-            }
-            TOOL_BUILD => {
-                let prompt = args
-                    .get("prompt")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "prompt is required".to_string()))?;
-                let document = args.get("document").and_then(Value::as_str);
-                let mut request = rheo_build::parse_request(prompt)
-                    .map_err(|error| (-32603, error))?
-                    .ok_or_else(|| (-32602, "not a construction request".to_string()))?;
-                if request.source.needs_scope() {
-                    let documents: Vec<String> = document.map(str::to_string).into_iter().collect();
-                    rheo_build::bind_scope(&mut request, &documents)
-                        .map_err(|error| (-32602, error))?;
-                }
-                let data = match &request.source {
-                    rheo_build::SourceSpec::Literal => rheo_build::SourceData::default(),
-                    rheo_build::SourceSpec::Pages { path, .. }
-                    | rheo_build::SourceSpec::Sections { path } => {
-                        let path = path
-                            .as_deref()
-                            .ok_or_else(|| (-32603, "the source needs a document".to_string()))?;
-                        let document = self.host.document(path).map_err(|error| (-32603, error))?;
-                        rheo_build::SourceData::from_text(&document.text)
-                    }
-                };
-                let build =
-                    rheo_build::solve_request(request, &data).map_err(|error| (-32603, error))?;
-                let rendered =
-                    rheo_build::render(&build.artifact).map_err(|error| (-32603, error))?;
-                Ok(json!({
-                    "artifact": rendered,
-                    "destination": build.destination.map(|path| path.display().to_string()),
-                    "source": build.source,
-                    "basis": match build.basis {
-                        rheo_build::SourceBasis::Explicit => "explicit",
-                        rheo_build::SourceBasis::Scope => "scope",
-                        rheo_build::SourceBasis::None => "none",
-                    },
-                    "constructed": true,
-                }))
-            }
-            TOOL_HELP => {
-                let command = args
-                    .get("command")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "command is required".to_string()))?;
-                let modifier = args.get("modifier").and_then(Value::as_str).unwrap_or("");
-                self.host
-                    .help(command, modifier)
-                    .map(|report| {
-                        json!({
-                            "command": report.command,
-                            "source": report.source,
-                            "matches": report.matches,
-                        })
-                    })
-                    .map_err(|error| (-32603, error))
-            }
-            TOOL_JOIN => {
-                let document = args
-                    .get("document")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "document is required".to_string()))?;
-                let constants = args
-                    .get("constants")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "constants is required".to_string()))?;
-                let map = args
-                    .get("map")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| (-32602, "map is required".to_string()))?;
-                let root = self.host.root();
-                let document_path = self.workspace_path(root, document)?;
-                let constants_path = self.workspace_path(root, constants)?;
-                let map_path = self.workspace_path(root, map)?;
-                let (report, _text, _source) =
-                    rheo_simplify::join::join_files(&document_path, &constants_path, &map_path)
-                        .map_err(|error| (-32603, error))?;
-                Ok(json!({
-                    "exit": report.exit_code(),
-                    "report": report.to_json(document, constants, map),
-                }))
-            }
-            TOOL_CONNECT => {
-                let targets: Vec<String> = match args.get("forms") {
-                    Some(Value::Array(items)) => items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect(),
-                    Some(Value::String(joined)) => joined
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|target| !target.is_empty())
-                        .map(str::to_string)
-                        .collect(),
-                    _ => args
-                        .get("form")
-                        .and_then(Value::as_str)
-                        .map(|form| vec![form.to_string()])
-                        .unwrap_or_default(),
-                };
-                let root = self.host.root();
-                let dir = match args.get("model_dir").and_then(Value::as_str) {
-                    Some(dir) => root.join(dir),
-                    None => match std::env::var_os("RHEO_MODEL_DIR") {
-                        Some(dir) => PathBuf::from(dir),
-                        None => root.join(rheo_host::model::MODEL_DIR_DEFAULT),
-                    },
-                };
-                let snapshot = rheo_host::form_model::load_snapshot(Some(&dir))
-                    .map_err(|error| (-32603, error))?;
-                let request = args
-                    .get("plan")
-                    .or_else(|| args.get("request"))
-                    .and_then(Value::as_str);
-                let consumer = args
-                    .get("consumer")
-                    .and_then(Value::as_str)
-                    .and_then(rheo_host::form_order::OrderConsumer::parse)
-                    .unwrap_or(rheo_host::form_order::OrderConsumer::Plan);
-                let report = rheo_host::form_order::connect_report_for_consumer(
-                    &snapshot, &targets, request, consumer,
-                )
-                .map_err(|error| (-32602, error))?;
-                serde_json::to_value(&report).map_err(|error| (-32603, error.to_string()))
-            }
-            TOOL_LIST => self.list_resources(),
-            TOOL_READ => {
-                if let Some(uri) = args.get("uri").and_then(Value::as_str) {
-                    self.read_uri(uri)
-                        .map(|document| json!({"uri": document.uri, "text": document.text}))
-                        .map_err(|error| (-32603, error))
-                } else if let Some(path) = args.get("path").and_then(Value::as_str) {
-                    self.document_at(path)
-                        .map(|document| json!({"uri": document.uri, "text": document.text}))
-                        .map_err(|error| (-32603, error))
-                } else {
-                    Err((-32602, "uri or path is required".to_string()))
-                }
-            }
-            _ => return Err((-32602, format!("tool_undeclared: `{name}` is not declared"))),
-        };
-        match result {
-            Ok(value) => Ok(json!({
-                "content": [{"type":"text","text": serde_json::to_string(&value).unwrap_or_default()}],
-                "isError": false,
-            })),
-            Err((code, message)) => Ok(json!({
-                "content": [{"type":"text","text": message}],
-                "isError": true,
-                "_code": code,
-            })),
-        }
+        Err((-32602, format!("tool_undeclared: `{name}` is not declared")))
     }
 
     fn list_resources(&self) -> Result<Value, (i32, String)> {
@@ -6618,189 +6086,6 @@ impl Completion {
         chunks.push(last.to_string());
         chunks
     }
-}
-
-fn tool_base(name: &str) -> &'static str {
-    if name.ends_with(TOOL_QUERY) {
-        TOOL_QUERY
-    } else if name.ends_with(TOOL_ADD_FN) {
-        TOOL_ADD_FN
-    } else if name.ends_with(TOOL_MODIFY_FN) {
-        TOOL_MODIFY_FN
-    } else if name.ends_with(TOOL_WRITE) {
-        TOOL_WRITE
-    } else if name.ends_with(TOOL_CONTRACT) {
-        TOOL_CONTRACT
-    } else if name.ends_with(TOOL_CHECK) {
-        TOOL_CHECK
-    } else if name.ends_with(TOOL_GREP) {
-        TOOL_GREP
-    } else if name.ends_with(TOOL_FILE_READ) {
-        TOOL_FILE_READ
-    } else if name.ends_with(TOOL_READ) {
-        TOOL_READ
-    } else if name.ends_with(TOOL_LIST) {
-        TOOL_LIST
-    } else if name.ends_with(TOOL_PLAN) {
-        TOOL_PLAN
-    } else if name.ends_with(TOOL_RHEO_HELP) {
-        TOOL_RHEO_HELP
-    } else if name.ends_with(TOOL_HELP) {
-        TOOL_HELP
-    } else if name.ends_with(TOOL_BUILD) {
-        TOOL_BUILD
-    } else if name.ends_with(TOOL_JOIN) {
-        TOOL_JOIN
-    } else if name.ends_with(TOOL_CONNECT) {
-        TOOL_CONNECT
-    } else {
-        ""
-    }
-}
-
-/// Service-native tools kept for compatibility after shared operations moved
-/// to the registry.
-fn legacy_tool_definitions() -> Value {
-    json!([
-        {
-            "name": TOOL_QUERY,
-            "description": "Answer a ground query against a .rhl program. Provide program or program_path and query.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "program": {"type":"string", "description":"inline .rhl program"},
-                    "program_path": {"type":"string", "description":"workspace-relative .rhl path"},
-                    "query": {"type":"string", "description":"ground atom query"},
-                    "as_of": {"type":"string", "description":"optional span label"},
-                    "proof": {"type":"boolean", "description":"include rendered proof"}
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": TOOL_CHECK,
-            "description": "Verify a .rheom certificate in the workspace root.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"path": {"type":"string"}},
-                "required": ["path"]
-            }
-        },
-        {
-            "name": TOOL_CONTRACT,
-            "description": "Check one function against its documented contract (and round-trip fidelity) in the workspace. Returns the check envelope; a violated contract is status refused. Writes nothing.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type":"string", "description":"workspace-relative source path"},
-                    "name": {"type":"string", "description":"function name as printed by audit/explain"}
-                },
-                "required": ["path", "name"]
-            }
-        },
-        {
-            "name": TOOL_ADD_FN,
-            "description": "Add a function by mechanism sentence (preview by default; apply=true writes through the same compile/test/revert gate as the CLI). Unsupported languages are an error naming the adapter's capabilities.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type":"string", "description":"workspace-relative target file"},
-                    "name": {"type":"string", "description":"function name to add"},
-                    "signature": {"type":"string", "description":"optional declared signature tail, e.g. (text: string): number or (values: &[i64]) -> i64"},
-                    "mechanism": {"type":"string", "description":"what it returns/does, e.g. returns the number of words in text"},
-                    "apply": {"type":"boolean", "description":"false (default): preview only, nothing written; true: write through verification"}
-                },
-                "required": ["path", "name", "mechanism"]
-            }
-        },
-        {
-            "name": TOOL_MODIFY_FN,
-            "description": "Modify an existing function by mechanism sentence (preview by default; apply=true writes only if the project's tests stay green, else reverts with the diagnostic). Unsupported languages are an error.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {"type":"string", "description":"workspace-relative target file"},
-                    "name": {"type":"string", "description":"existing function name"},
-                    "mechanism": {"type":"string", "description":"what it should return/do instead"},
-                    "apply": {"type":"boolean", "description":"false (default): preview only; true: guarded apply"}
-                },
-                "required": ["path", "name", "mechanism"]
-            }
-        },
-        {
-            "name": TOOL_READ,
-            "description": "Read a workspace resource by rheo:/// URI or relative path.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"uri": {"type":"string"}, "path": {"type":"string"}}
-            }
-        },
-        {
-            "name": TOOL_BUILD,
-            "description": "Compose a typed artifact from one sentence. Returns the rendered artifact and an optional destination; writes nothing. A sentence that names a source kind but no document uses the one `document` argument.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "prompt": {"type":"string"},
-                    "document": {"type":"string", "description":"the one document in scope for an unnamed source"}
-                },
-                "required": ["prompt"]
-            }
-        },
-        {
-            "name": TOOL_HELP,
-            "description": "Look up a command's own --help/man page and return only attested flags or subcommands.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "command": {"type":"string"},
-                    "modifier": {"type":"string"}
-                },
-                "required": ["command"]
-            }
-        },
-        {
-            "name": TOOL_PLAN,
-            "description": "Plan a bash action. Returns commands only; the client executes them and the service changes no files.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"prompt": {"type":"string"}},
-                "required": ["prompt"]
-            }
-        },
-        {
-            "name": TOOL_JOIN,
-            "description": "Join named quantities in a workspace document to Rust constants through a declared map (term<TAB>SYMBOL). Refuses unmapped terms and opaque values.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "document": {"type":"string", "description":"workspace-relative document path"},
-                    "constants": {"type":"string", "description":"workspace-relative Rust source path"},
-                    "map": {"type":"string", "description":"workspace-relative term<TAB>SYMBOL map"}
-                },
-                "required": ["document", "constants", "map"]
-            }
-        },
-        {
-            "name": TOOL_CONNECT,
-            "description": "Return the highest connecting form for catalog forms: found, frontier or named refusal, with common core, differences, parent bindings and active-information receipt.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "forms": {"type":"array", "items":{"type":"string"}, "description":"catalog form ids or keys (at least two)"},
-                    "plan": {"type":"string", "description":"optional request; ranks connectors by the selected consumer counterfactual"},
-                    "consumer": {"type":"string", "enum":["plan","answer","test"], "description":"consumer projection; default plan"},
-                    "model_dir": {"type":"string", "description":"optional model directory relative to the workspace root"}
-                },
-                "required": ["forms"]
-            }
-        },
-        {
-            "name": TOOL_LIST,
-            "description": "List workspace resources exposed as rheo:/// URIs.",
-            "inputSchema": {"type": "object", "properties": {}}
-        }
-    ])
 }
 
 fn apply_soft_facts(
@@ -7954,17 +7239,6 @@ fn jsonrpc_error(id: Value, code: i32, message: &str) -> Reply {
         200,
         json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}),
     )
-}
-
-fn split_help(text: &str) -> (String, String) {
-    let text = text.trim();
-    if let Some((command, modifier)) = text.split_once(" -- ") {
-        return (command.trim().to_string(), modifier.trim().to_string());
-    }
-    let mut words = text.split_whitespace();
-    let command = words.next().unwrap_or("").to_string();
-    let modifier = words.collect::<Vec<_>>().join(" ");
-    (command, modifier)
 }
 
 /// A revision verb opens an imperative on the previous artifact. A prose
@@ -10071,35 +9345,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_has_the_engine_tools() {
-        let definitions = legacy_tool_definitions();
-        let names: Vec<_> = definitions
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            names,
-            vec![
-                TOOL_QUERY,
-                TOOL_CHECK,
-                TOOL_CONTRACT,
-                TOOL_ADD_FN,
-                TOOL_MODIFY_FN,
-                TOOL_READ,
-                TOOL_BUILD,
-                TOOL_HELP,
-                TOOL_PLAN,
-                TOOL_JOIN,
-                TOOL_CONNECT,
-                TOOL_LIST
-            ]
-        );
-    }
-
-    #[test]
-    fn mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools() {
+    fn mcp_catalog_projects_shared_registry() {
         let dir = rheo_host::test_support::temp_crate("serve-mcp-catalog", &[]);
         let service = Server {
             host: Host::new(HostOptions {
@@ -10142,22 +9388,21 @@ mod tests {
             assert_eq!(served["description"], spec["description"], "{served_name}");
         }
         for legacy in [
-            TOOL_QUERY,
-            TOOL_CHECK,
-            TOOL_CONTRACT,
-            TOOL_ADD_FN,
-            TOOL_MODIFY_FN,
-            TOOL_READ,
-            TOOL_BUILD,
-            TOOL_HELP,
-            TOOL_PLAN,
-            TOOL_JOIN,
-            TOOL_CONNECT,
-            TOOL_LIST,
+            "rheo_query",
+            "rheo_check",
+            "rheo_contract_check",
+            "rheo_add_function",
+            "rheo_modify_function",
+            "rheo_build",
+            "rheo_plan",
+            "rheo_join",
+            "rheo_connect",
+            "rheo_list_resources",
+            "rheo_read_resource",
         ] {
             assert!(
-                names.contains(legacy),
-                "missing legacy {legacy}: {definitions}"
+                !names.contains(legacy),
+                "legacy service tool still advertised: {legacy}"
             );
         }
         for shared in [
@@ -10182,66 +9427,6 @@ mod tests {
             );
         }
         assert_eq!(names.iter().filter(|name| *name == "rheo_read").count(), 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn tool_names_may_be_prefixed() {
-        assert_eq!(tool_base("rheo_rheo_query"), TOOL_QUERY);
-        assert_eq!(tool_base("other_rheo_check"), TOOL_CHECK);
-        // The contract tool must not collapse into the certificate check:
-        // `rheo_contract_check` does not end with `rheo_check`, and the
-        // contract branch is matched first regardless.
-        assert_eq!(tool_base("rheo_contract_check"), TOOL_CONTRACT);
-        assert_eq!(tool_base("x_rheo_contract_check"), TOOL_CONTRACT);
-        assert_eq!(tool_base("rheo_add_function"), TOOL_ADD_FN);
-        assert_eq!(tool_base("rheo_modify_function"), TOOL_MODIFY_FN);
-        assert_eq!(tool_base("rheo_write"), TOOL_WRITE);
-        assert_eq!(tool_base("rheo_read"), TOOL_FILE_READ);
-        assert_eq!(tool_base("rheo_grep"), TOOL_GREP);
-        assert_eq!(tool_base("rheo_connect"), TOOL_CONNECT);
-        assert_eq!(tool_base("rheo_rheo_connect"), TOOL_CONNECT);
-        assert_eq!(tool_base("rheo-help"), TOOL_RHEO_HELP);
-        assert_eq!(tool_base("rheo_rheo-help"), TOOL_RHEO_HELP);
-    }
-
-    #[test]
-    fn codegen_gate_names_unsupported_languages() {
-        let dir = rheo_host::test_support::temp_crate("serve-gate", &[]);
-        let service = Server {
-            host: Host::new(HostOptions {
-                root: dir.clone(),
-                cache_dir: dir.join("cache"),
-                pdf_script: dir.join("pdf.sh"),
-                library: false,
-            }),
-            reader: None,
-            profile: None,
-            plain: true,
-            reader_lock: Mutex::new(()),
-            last_documents: Mutex::new(Vec::new()),
-            mcp: Mutex::new(Registry::new()),
-            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
-            counter: AtomicU64::new(1),
-        };
-        let go = service
-            .codegen_gate("main.go", rheo_code::code_reader::Verb::Synthesize)
-            .expect_err("go is unsupported");
-        assert!(go.1.contains("Go has no adapter yet"), "{go:?}");
-        let txt = service
-            .codegen_gate("notes.txt", rheo_code::code_reader::Verb::Synthesize)
-            .expect_err("text is not code");
-        assert!(txt.1.contains("no code adapter"), "{txt:?}");
-        assert!(
-            service
-                .codegen_gate("words.py", rheo_code::code_reader::Verb::Synthesize)
-                .is_ok()
-        );
-        assert!(
-            service
-                .codegen_gate("../outside.py", rheo_code::code_reader::Verb::Synthesize)
-                .is_err()
-        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -10374,24 +9559,8 @@ mod tests {
     }
 
     #[test]
-    fn join_tool_cites_a_document_quantity_and_a_constant() {
-        let dir = rheo_host::test_support::temp_crate(
-            "serve-join",
-            &[
-                (
-                    "doc.txt",
-                    "=== page 1 ===\nThe retry budget is three.\nThe request timeout is 30 seconds.\n",
-                ),
-                (
-                    "consts.rs",
-                    "const RETRY_BUDGET: u32 = 3;\nconst TIMEOUT_SECS: u64 = 60;\n",
-                ),
-                (
-                    "map.tsv",
-                    "retry budget\tRETRY_BUDGET\nrequest timeout\tTIMEOUT_SECS\n",
-                ),
-            ],
-        );
+    fn legacy_service_tools_are_undeclared() {
+        let dir = rheo_host::test_support::temp_crate("serve-legacy", &[]);
         let service = Server {
             host: Host::new(HostOptions {
                 root: dir.clone(),
@@ -10408,81 +9577,25 @@ mod tests {
             tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
             counter: AtomicU64::new(1),
         };
-        let result = service
-            .call_tool(&json!({
-                "name": "rheo_join",
-                "arguments": {
-                    "document": "doc.txt",
-                    "constants": "consts.rs",
-                    "map": "map.tsv"
-                }
-            }))
-            .expect("join tool");
-        let text = result["content"][0]["text"].as_str().expect("text");
-        let parsed: Value = serde_json::from_str(text).expect("json");
-        assert_eq!(parsed["exit"], 2);
-        assert_eq!(parsed["report"]["agree"][0]["term"], "retry budget");
-        assert_eq!(parsed["report"]["contradict"][0]["term"], "request timeout");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn connect_tool_returns_the_highest_connector_or_refusal() {
-        let dir = rheo_host::test_support::temp_crate("serve-connect", &[]);
-        let service = Server {
-            host: Host::new(HostOptions {
-                root: dir.clone(),
-                cache_dir: dir.join("cache"),
-                pdf_script: dir.join("pdf.sh"),
-                library: false,
-            }),
-            reader: None,
-            profile: None,
-            plain: false,
-            reader_lock: Mutex::new(()),
-            last_documents: Mutex::new(Vec::new()),
-            mcp: Mutex::new(Registry::new()),
-            tool_sessions: Mutex::new(rheo_ops::kernel::ToolSessions::default()),
-            counter: AtomicU64::new(1),
-        };
-        let call = |forms: Value| -> Value {
-            let result = service
-                .call_tool(&json!({
-                    "name": "rheo_connect",
-                    "arguments": {"forms": forms, "model_dir": "models"}
-                }))
-                .expect("connect tool");
-            let text = result["content"][0]["text"].as_str().expect("text");
-            serde_json::from_str(text).expect("json")
-        };
-        let found = call(json!(["maze", "collect"]));
-        assert_eq!(found["status"], "found");
-        assert_eq!(found["connector"]["tier"], "inferred");
-        assert_eq!(found["active_information"]["causal"], false);
-        assert_eq!(found["active_information"]["status"], "not_selected");
-        let refused = call(json!(["game_loop", "terminal_render"]));
-        assert_eq!(refused["status"], "refused");
-        assert_eq!(refused["refusal"]["kind"], "no_common_form");
-        let ranked = service
-            .call_tool(&json!({
-                "name": "rheo_connect",
-                "arguments": {
-                    "forms": ["game_loop", "maze"],
-                    "plan": "a 12x12 maze where a player moves with arrow keys and avoids walls",
-                    "model_dir": "models"
-                }
-            }))
-            .expect("ranked connect tool");
-        let text = ranked["content"][0]["text"].as_str().expect("text");
-        let parsed: Value = serde_json::from_str(text).expect("json");
-        assert_eq!(parsed["status"], "found");
-        assert_eq!(parsed["active_information"]["causal"], true);
-        assert_eq!(parsed["active_information"]["status"], "causal");
-        assert!(
-            parsed["active_information"]["changed_artifacts"]
-                .as_array()
-                .is_some_and(|artifacts| !artifacts.is_empty())
-        );
+        for name in [
+            "rheo_query",
+            "rheo_check",
+            "rheo_contract_check",
+            "rheo_add_function",
+            "rheo_modify_function",
+            "rheo_build",
+            "rheo_plan",
+            "rheo_join",
+            "rheo_connect",
+            "rheo_list_resources",
+            "rheo_read_resource",
+        ] {
+            let error = service
+                .call_tool(&json!({"name": name, "arguments": {}}))
+                .expect_err(name);
+            assert_eq!(error.0, -32602);
+            assert!(error.1.contains("tool_undeclared"), "{name}: {error:?}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

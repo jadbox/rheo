@@ -2689,18 +2689,187 @@ where
     }
 }
 
-/// Execute one typed operation in-process for the resident MCP server.
-pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResult, String> {
-    if matches!(operation, Operation::Help { .. }) {
-        return Ok(InProcessResult {
+/// Execute one typed operation directly without mutating cwd or capturing fds.
+/// Returns `None` when the operation still uses the legacy CLI handler.
+fn execute_native(
+    operation: &Operation,
+    confined: bool,
+) -> Option<Result<InProcessResult, String>> {
+    match operation {
+        Operation::Help { full } => Some(Ok(InProcessResult {
             code: Ok(std::process::ExitCode::SUCCESS),
-            stdout: if matches!(operation, Operation::Help { full: true }) {
+            stdout: if *full {
                 rheo_host::readme_text()
             } else {
                 rheo_host::mcp_guide()
             },
             stderr: String::new(),
-        });
+        })),
+        Operation::Read(args) => {
+            let root = Path::new(args.root.as_deref().unwrap_or("."));
+            let result = if !args.reads.is_empty() {
+                if confined {
+                    rheo_host::insight::read_batch_report_confined(root, &args.reads)
+                } else {
+                    rheo_host::insight::read_batch_report(root, &args.reads)
+                }
+            } else {
+                let options = rheo_host::insight::ReadOptions {
+                    start_line: args.start_line,
+                    end_line: args.end_line,
+                    function: args.function.clone(),
+                    meta_only: args.meta_only,
+                };
+                if confined {
+                    rheo_host::insight::read_report_confined(root, &args.path, &options)
+                } else {
+                    rheo_host::insight::read_report(root, &args.path, &options)
+                }
+            };
+            Some(match result {
+                Ok(report) => {
+                    let is_batch = !args.reads.is_empty();
+                    let exit = if is_batch
+                        && report.get("status").and_then(Value::as_str) == Some("error")
+                    {
+                        std::process::ExitCode::from(1)
+                    } else {
+                        std::process::ExitCode::SUCCESS
+                    };
+                    let stdout = if args.json {
+                        serde_json::to_string(&report).unwrap_or_default()
+                    } else if is_batch {
+                        rheo_host::insight::render_read_batch(&report)
+                    } else {
+                        rheo_host::insight::render_read(&report)
+                    };
+                    Ok(InProcessResult {
+                        code: Ok(exit),
+                        stdout,
+                        stderr: String::new(),
+                    })
+                }
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }),
+            })
+        }
+        Operation::Grep(args) => {
+            let root = Path::new(args.root.as_deref().unwrap_or("."));
+            let result = if !args.greps.is_empty() {
+                if confined {
+                    rheo_host::insight::grep_batch_report_confined(root, &args.greps)
+                } else {
+                    rheo_host::insight::grep_batch_report(root, &args.greps)
+                }
+            } else {
+                let options = rheo_host::insight::GrepOptions {
+                    path: args.path.clone(),
+                    regex: args.regex,
+                    ignore_case: args.ignore_case,
+                    limit: args.limit,
+                    max_total_matches: args.max_total_matches,
+                    context_lines: args.context_lines,
+                };
+                if confined {
+                    rheo_host::insight::grep_report_confined(root, &args.pattern, &options)
+                } else {
+                    rheo_host::insight::grep_report(root, &args.pattern, &options)
+                }
+            };
+            Some(match result {
+                Ok(report) => {
+                    let is_batch = !args.greps.is_empty();
+                    let exit = if is_batch
+                        && report.get("status").and_then(Value::as_str) == Some("error")
+                    {
+                        std::process::ExitCode::from(1)
+                    } else {
+                        std::process::ExitCode::SUCCESS
+                    };
+                    let stdout = if args.json {
+                        serde_json::to_string(&report).unwrap_or_default()
+                    } else if is_batch {
+                        rheo_host::insight::render_grep_batch(&report)
+                    } else {
+                        rheo_host::insight::render_grep(&report)
+                    };
+                    Ok(InProcessResult {
+                        code: Ok(exit),
+                        stdout,
+                        stderr: String::new(),
+                    })
+                }
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }),
+            })
+        }
+        Operation::Undo(args) => {
+            let root = Path::new(args.root.as_deref().unwrap_or("."));
+            Some(
+                match crate::undo::execute_undo(root, args.session.as_deref()) {
+                    Ok(report) => Ok(InProcessResult {
+                        code: Ok(std::process::ExitCode::SUCCESS),
+                        stdout: crate::undo::render_undo(&report, args.json),
+                        stderr: String::new(),
+                    }),
+                    Err(error) => Ok(InProcessResult {
+                        code: Err(error),
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    }),
+                },
+            )
+        }
+        Operation::Gate(args) if args.plan.is_some() && args.receipt.is_none() => {
+            let root = Path::new(args.root.as_deref().unwrap_or("."));
+            let plan = args.plan.as_deref().unwrap_or("");
+            Some(match crate::gate::execute_plan_gate(root, plan) {
+                Ok(report) => {
+                    let stdout = if args.json {
+                        serde_json::to_string(&report).unwrap_or_default()
+                    } else {
+                        let plan_id = report["plan_id"].as_str().unwrap_or("unknown");
+                        let files = report["files"].as_u64().unwrap_or(0);
+                        format!(
+                            "gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)\n"
+                        )
+                    };
+                    Ok(InProcessResult {
+                        code: Ok(std::process::ExitCode::SUCCESS),
+                        stdout,
+                        stderr: String::new(),
+                    })
+                }
+                Err(error) => Ok(InProcessResult {
+                    code: Err(error),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                }),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Execute one typed operation in-process for the resident MCP server.
+pub(crate) fn execute_in_process(operation: &Operation) -> Result<InProcessResult, String> {
+    execute_in_process_with_mode(operation, false)
+}
+
+/// Execute one typed operation in-process, optionally confining file access
+/// to the operation's `root`.
+pub(crate) fn execute_in_process_with_mode(
+    operation: &Operation,
+    confined: bool,
+) -> Result<InProcessResult, String> {
+    if let Some(native) = execute_native(operation, confined) {
+        return native;
     }
     let _serial = OPERATION_LOCK
         .lock()

@@ -253,7 +253,7 @@ complex, many projections.
   `not_selected`.
 - **One query surface.** `rheo_host::form_order::connect_report` projects the
   snapshot catalog and optional consumer into one report; CLI `rheo model
-  connect` and MCP `rheo_connect` share it.
+  connect` and service order queries share it.
 - **Cross-IR bridge.** `cross_order::CrossMember` lowers a prose `Spec`/`Effect`
   (through `body_from_spec().lower()` plus effect atoms) and a Rust `CoreIR`
   body to the same rooted grid; the one order law finds their common
@@ -711,8 +711,7 @@ and aliases without raw form IDs, and answers from the order law: common core,
 differences, parent provenance, uncovered members, or `Frontier` / `Refused`
 (unknown names list candidates). Order questions need no source attachment;
 unresolved non-catalog commonality questions fall through to the library.
-`rheo model connect` and MCP `rheo_connect` remain the introspection/tooling
-surfaces.
+`rheo model connect` remains the introspection/tooling surface.
 
 **Active information, not advisory noise.** A `ProgramPlan` projects into an
 `ActiveInformationGraph` linking every emitted artifact to the premise that
@@ -735,10 +734,9 @@ and falsifiers. A refusal keeps a concise actionable `next` and carries the
 full latent evidence in one `participation` object. The mirror report names
 the abstraction scope, omissions, surface assumptions, and revision triggers;
 a hidden omission that a counterexample later shows changed an answer is a
-failure. `rheo model connect` and MCP `rheo_connect` expose the report with
-`Found` / `Frontier` / `Refused`, body and scope, difference tables, parent
-bindings, uncovered members, and a consumer receipt selected by
-`--plan`/`--answer`/`--test` on the CLI or `consumer` on MCP.
+failure. `rheo model connect` exposes the report with `Found` / `Frontier` / `Refused`,
+body and scope, difference tables, parent bindings, uncovered members, and a
+consumer receipt selected by `--plan`/`--answer`/`--test`.
 
 **A snapshot is one answer identity.** The verified model snapshot compiles
 shape, domain, structural, guide, ledger projections, and form admissions into

@@ -139,10 +139,8 @@
   registry and in-process executor. `/mcp` projects it onto service names
   (`rheo_read`, `rheo_grep`, `rheo_ask`, `rheo_review`, `rheo_change`,
   `rheo_optimize`, `rheo_gate`, `rheo_undo`, `rheo-help`, ...), injects `root`,
-  and keeps legacy-only native tools (`rheo_query`, `rheo_check`, ...).
-  Deleted the duplicate service `rheo_read`/`rheo_grep`/`rheo_write`/`rheo-help`
-  handlers and definitions. Evidence:
-  `mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools` (serve)
+  and deletes the duplicate service handlers and definitions. Evidence:
+  `mcp_catalog_projects_shared_registry` (serve)
   and `v24_service_mcp_executes_shared_operations_in_process` (cli).
   Falsifier: a shared call returns a different payload shape through stdio
   MCP and `/mcp`, or `/mcp` advertises a duplicate shared tool name.
@@ -159,7 +157,7 @@
   setup failure; the stale cwd-dependent directory-token test now passes from
   any package cwd. Evidence: `v24_service_mcp_executes_shared_operations_in_process`,
   `rheo-ops --test kernel`, `rheo-ops --lib`, and
-  `mcp_catalog_projects_shared_registry_and_keeps_legacy_native_tools`.
+  `mcp_catalog_projects_shared_registry`.
 
 - `[x]` **V24.7 — README and document edit performance.**
   Trace logs showed ~14s per README edit; `suggest` was ~0.3s (kept default
@@ -179,28 +177,42 @@ Brainstorm record: [`docs/brainstorming/2026-12-22-foundation-polish.md`](docs/b
 
 Critical remaining debt:
 
-- `[ ]` **1. Native typed execution, not CLI emulation.** `Operation` parses into
-  typed args, then `execute_in_process` renders CLI argument vectors, changes
-  process cwd, redirects global fds, captures text, and parses output back.
-  `OPERATION_LOCK` makes concurrent operations safe with each other, but other
-  service threads (chat, background warmers, logging) can still observe a
-  temporary cwd/fd swap while an operation runs. The target is
-  `Operation::execute() -> typed report`, with CLI/MCP/service only rendering;
-  that removes `capture_io`, `CurrentDirGuard`, and most of `prepare_cli`.
-- `[ ]` **2. `rheo-ops` is a source-sharing shim.** It compiles
-  `../rheo-cli/src/lib.rs` via `[lib] path` and duplicates CLI dependencies,
-  while `lib.rs` needs `#![allow(dead_code)]` and test suppression. Move the
-  shared modules into `rheo-ops` as the owning crate and make `rheo-cli` depend
-  on it; the bin becomes dispatch/rendering only.
-- `[ ]` **3. Two service catalogs remain.** Shared operations and legacy native
-  tools are merged at `/mcp`; over time move `rheo_query`, `rheo_check`,
-  `rheo_contract_check`, `rheo_add_function`, etc. into the typed registry, or
-  explicitly archive the legacy surface.
-- `[ ]` **4. Read confinement is still permissive.** Writes are root-contained,
-  but read/grep can accept absolute paths outside the service root via the host
-  helper (`root.join(abs)`). If the service root is meant as a hard boundary,
-  add containment enforcement there and test it.
-- `[ ]` **5. Error types are coarse.** Kernel errors are plain `String`;
-  service maps all failures to JSON-RPC `-32602`, including internal/panic
-  failures. A small typed error (`InvalidArgs`, `Refused`, `Internal`) would
-  make parity and diagnostics cleaner.
+- `[~]` **1. Native typed execution, not CLI emulation.** `help`, `read`, `grep`,
+  `undo`, `gate` (`--plan`), and `generate_code` now execute natively via
+  `execute_native` / `generate::run_operation` without `OPERATION_LOCK`,
+  `set_current_dir`, or `capture_io`. Covered by
+  `native_read_and_grep_run_without_cross_root_cwd_races`. Remaining legacy
+  handlers (`ask`, `review`, `edit`, `move`, `optimize`, `summarize`, `verify`,
+  `gate` diff/receipt, `inspect_image`, `inspect_video`, `demo`) still use the
+  serialized CLI fallback.
+- `[x]` **2. `rheo-ops` owns the shared modules.** Moved all 60 shared modules
+  from `crates/rheo-cli/src/` into `crates/rheo-ops/src/`. Removed the
+  `[lib] path = ...` shim, `test = false`, `#![allow(dead_code)]`, and
+  duplicate dependencies from `rheo-cli/Cargo.toml`; `rheo-cli` is now a thin
+  binary calling `rheo_ops::cli`. Fixed `duplicate_cut.rs` `include_str!` path.
+  Evidence: `cargo test -p rheo-ops --lib` (255/255) and `--test kernel` (5/5);
+  zero clippy warnings across `rheo-ops`, `rheo-cli`, `rheo-serve`, `rheo-host`.
+- `[x]` **3. One service catalog.** Traces showed zero real legacy-service
+  tool calls, so removed `legacy_tool_definitions`, the legacy `/mcp` dispatch
+  arms, `tool_base`, chat native detection, and service `NATIVE` list. `/mcp`
+  now advertises only the shared registry plus discovered operator MCP tools;
+  MCP `resources/list` and `resources/read` remain. Evidence:
+  `mcp_catalog_projects_shared_registry`,
+  `legacy_service_tools_are_undeclared`, `removed_legacy_service_tools_are_refused_on_mcp`,
+  and `v24_service_mcp_executes_shared_operations_in_process`.
+- `[x]` **4. Service read/path confinement.** Added `resolve_path_confined`,
+  `read_report_confined`, `read_batch_report_confined`, `grep_report_confined`,
+  and `grep_batch_report_confined` in `rheo-host::insight`, plus
+  `call_tool_confined` in `rheo_ops::kernel` enforcing root containment
+  (absolute paths, `..`, symlinks, batch items, `FILE:FN`, `fn X in FILE`).
+  Service `/mcp` routes all shared calls through `call_tool_confined`; CLI and
+  local stdio keep unconfined operator access. Evidence:
+  `confined_read_and_grep_refuse_paths_outside_root`,
+  `call_tool_confined_refuses_all_escaping_paths`, and
+  `v24_service_mcp_executes_shared_operations_in_process`.
+- `[x]` **5. Typed `KernelError`.** Added
+  `KernelError { InvalidArgs, Refused, Internal }` mapping to JSON-RPC
+  `-32602`, `-32001`, and `-32603` across `rheo_ops::kernel`, stdio MCP
+  (`RpcError`), and `rheo-serve`. Evidence:
+  `kernel_error_maps_to_distinct_jsonrpc_codes` and live `/mcp` `-32001` check
+  in `v24_service_mcp_executes_shared_operations_in_process`.

@@ -189,6 +189,24 @@ fn resolve_path(root: &Path, path: &str) -> Result<PathBuf, String> {
         .map_err(|_| format!("path does not exist: {path}"))
 }
 
+fn resolve_path_for(root: &Path, path: &str, confined: bool) -> Result<PathBuf, String> {
+    let resolved = resolve_path(root, path)?;
+    if confined && !resolved.starts_with(root) {
+        return Err(format!(
+            "path escapes workspace root `{}`: {path}",
+            root.display()
+        ));
+    }
+    Ok(resolved)
+}
+
+/// Resolve `path` strictly within `root`, rejecting absolute paths, `..`
+/// escapes, and symlinks whose target lies outside `root`.
+pub fn resolve_path_confined(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let root = canonical_root(root)?;
+    resolve_path_for(&root, path, true)
+}
+
 fn relative(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let text = relative.to_string_lossy().replace('\\', "/");
@@ -513,13 +531,37 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
 pub fn read_report(root: &Path, path: &str, options: &ReadOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
     let mut file_cache = std::collections::BTreeMap::new();
-    read_report_with_cache(&root, path, options, &mut file_cache)
+    read_report_with_cache(&root, path, options, &mut file_cache, false)
+}
+
+/// Read a file or directory strictly inside `root` with structural insight attached.
+pub fn read_report_confined(
+    root: &Path,
+    path: &str,
+    options: &ReadOptions,
+) -> Result<Value, String> {
+    let root = canonical_root(root)?;
+    let mut file_cache = std::collections::BTreeMap::new();
+    read_report_with_cache(&root, path, options, &mut file_cache, true)
 }
 
 /// Read multiple files or line sections in one call, deduplicating file bytes,
 /// digests, and parsed code metadata per canonical path. Individual item errors
 /// are returned inline instead of aborting the whole batch.
 pub fn read_batch_report(root: &Path, items: &[ReadBatchItem]) -> Result<Value, String> {
+    read_batch_report_inner(root, items, false)
+}
+
+/// Batch read strictly confined to `root`.
+pub fn read_batch_report_confined(root: &Path, items: &[ReadBatchItem]) -> Result<Value, String> {
+    read_batch_report_inner(root, items, true)
+}
+
+fn read_batch_report_inner(
+    root: &Path,
+    items: &[ReadBatchItem],
+    confined: bool,
+) -> Result<Value, String> {
     if items.is_empty() {
         return Err("`reads` (or `sections`) must contain at least one item".to_string());
     }
@@ -543,7 +585,7 @@ pub fn read_batch_report(root: &Path, items: &[ReadBatchItem]) -> Result<Value, 
             function: item.function.clone(),
             meta_only: item.meta_only,
         };
-        match read_report_with_cache(&root, &item.path, &options, &mut file_cache) {
+        match read_report_with_cache(&root, &item.path, &options, &mut file_cache, confined) {
             Ok(report) => {
                 if let (Some(path), Some(hash)) = (
                     report.get("path").and_then(Value::as_str),
@@ -597,8 +639,9 @@ fn read_report_with_cache(
     path: &str,
     options: &ReadOptions,
     file_cache: &mut std::collections::BTreeMap<PathBuf, (String, String)>,
+    confined: bool,
 ) -> Result<Value, String> {
-    let target = resolve_path(root, path)?;
+    let target = resolve_path_for(root, path, confined)?;
     let relative_path = relative(root, &target);
     if target.is_dir() {
         let mut entries: Vec<String> = Vec::new();
@@ -2601,12 +2644,36 @@ fn function_ranges(language: Language, text: &str) -> Vec<(String, usize, usize,
 pub fn grep_report(root: &Path, pattern: &str, options: &GrepOptions) -> Result<Value, String> {
     let root = canonical_root(root)?;
     let mut file_cache = std::collections::BTreeMap::new();
-    grep_report_with_cache(&root, pattern, options, &mut file_cache)
+    grep_report_with_cache(&root, pattern, options, &mut file_cache, false)
+}
+
+/// Search files strictly under `root` and group matches by enclosing symbol/section.
+pub fn grep_report_confined(
+    root: &Path,
+    pattern: &str,
+    options: &GrepOptions,
+) -> Result<Value, String> {
+    let root = canonical_root(root)?;
+    let mut file_cache = std::collections::BTreeMap::new();
+    grep_report_with_cache(&root, pattern, options, &mut file_cache, true)
 }
 
 /// Run multiple grep patterns/scopes in one call, sharing cached file bytes per
 /// canonical path and isolating individual query errors.
 pub fn grep_batch_report(root: &Path, items: &[GrepBatchItem]) -> Result<Value, String> {
+    grep_batch_report_inner(root, items, false)
+}
+
+/// Run multiple grep patterns/scopes strictly confined to `root`.
+pub fn grep_batch_report_confined(root: &Path, items: &[GrepBatchItem]) -> Result<Value, String> {
+    grep_batch_report_inner(root, items, true)
+}
+
+fn grep_batch_report_inner(
+    root: &Path,
+    items: &[GrepBatchItem],
+    confined: bool,
+) -> Result<Value, String> {
     if items.is_empty() {
         return Err("`greps` (or `patterns`) must contain at least one item".to_string());
     }
@@ -2632,7 +2699,7 @@ pub fn grep_batch_report(root: &Path, items: &[GrepBatchItem]) -> Result<Value, 
             max_total_matches: item.max_total_matches,
             context_lines: item.context_lines,
         };
-        match grep_report_with_cache(&root, &item.pattern, &options, &mut file_cache) {
+        match grep_report_with_cache(&root, &item.pattern, &options, &mut file_cache, confined) {
             Ok(report) => {
                 total_matches += report["total_matches"].as_u64().unwrap_or(0) as usize;
                 ok_count += 1;
@@ -2673,12 +2740,13 @@ fn grep_report_with_cache(
     pattern: &str,
     options: &GrepOptions,
     file_cache: &mut std::collections::BTreeMap<PathBuf, String>,
+    confined: bool,
 ) -> Result<Value, String> {
     let matcher = LineMatcher::compile(pattern, options.regex, options.ignore_case)?;
     let limit = options.limit.clamp(1, 200);
     let max_total = options.max_total_matches.clamp(1, MAX_TOTAL_MATCHES_CAP);
     let scope = match options.path.as_deref() {
-        Some(path) => resolve_path(root, path)?,
+        Some(path) => resolve_path_for(root, path, confined)?,
         None => root.to_path_buf(),
     };
     let scope_label = relative(root, &scope);
@@ -4009,6 +4077,74 @@ mod tests {
         )
         .expect("grep dir outside root");
         assert_eq!(grep_dir["total_matches"], 1, "{grep_dir}");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn confined_read_and_grep_refuse_paths_outside_root() {
+        let parent = scratch("confined-root");
+        let root = parent.join("repo");
+        let sibling_dir = parent.join("notes");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::create_dir_all(&sibling_dir).expect("sibling dir");
+        std::fs::write(root.join("inside.md"), "# Inside\n\nallowed text\n").expect("inside");
+        let outside_file = sibling_dir.join("secret.md");
+        std::fs::write(&outside_file, "# Secret\n\noutside marker\n").expect("secret");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside_file, root.join("link.md")).expect("symlink");
+
+        assert!(resolve_path_confined(&root, "inside.md").is_ok());
+        assert!(resolve_path_confined(&root, "../notes/secret.md").is_err());
+        let ok =
+            read_report_confined(&root, "inside.md", &ReadOptions::default()).expect("inside read");
+        assert!(ok["content"].as_str().unwrap().contains("allowed text"));
+
+        for bad in [
+            "../notes/secret.md".to_string(),
+            outside_file.display().to_string(),
+            #[cfg(unix)]
+            "link.md".to_string(),
+        ] {
+            let err = read_report_confined(&root, &bad, &ReadOptions::default())
+                .expect_err("confined read must refuse escape");
+            assert!(err.contains("escapes workspace root"), "{bad}: {err}");
+            let err = grep_report_confined(
+                &root,
+                "outside marker",
+                &GrepOptions {
+                    path: Some(bad.clone()),
+                    ..GrepOptions::default()
+                },
+            )
+            .expect_err("confined grep must refuse escape");
+            assert!(err.contains("escapes workspace root"), "{bad}: {err}");
+        }
+        let batch = read_batch_report_confined(
+            &root,
+            &[ReadBatchItem {
+                path: outside_file.display().to_string(),
+                start_line: None,
+                end_line: None,
+                function: None,
+                meta_only: false,
+            }],
+        )
+        .expect("batch report");
+        assert_eq!(batch["status"], "error", "{batch}");
+        let gbatch = grep_batch_report_confined(
+            &root,
+            &[GrepBatchItem {
+                pattern: "outside marker".to_string(),
+                path: Some(outside_file.display().to_string()),
+                regex: false,
+                ignore_case: false,
+                limit: 10,
+                max_total_matches: 10,
+                context_lines: 0,
+            }],
+        )
+        .expect("grep batch report");
+        assert_eq!(gbatch["status"], "error", "{gbatch}");
         let _ = std::fs::remove_dir_all(&parent);
     }
 

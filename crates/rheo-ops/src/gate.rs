@@ -9,6 +9,67 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
+pub(crate) fn execute_plan_gate(
+    root: &std::path::Path,
+    plan_path: &str,
+) -> Result<serde_json::Value, String> {
+    let resolved = {
+        let p = std::path::Path::new(plan_path);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            root.join(p)
+        }
+    };
+    let value = crate::plan::verify_receipt_path(&resolved, false)?;
+    let status = value
+        .get("status")
+        .and_then(|value| value.as_str())
+        .unwrap_or("unknown");
+    if status != "applied" {
+        return Err(format!(
+            "gate: plan receipt status `{status}` is not an applied change"
+        ));
+    }
+    if value
+        .get("oracle_error")
+        .and_then(|value| value.as_str())
+        .is_some()
+    {
+        return Err("gate: plan receipt has a failed oracle".to_string());
+    }
+    let witness = value
+        .get("witness")
+        .and_then(|witness| rheo_host::witness::Witness::from_json(witness).ok())
+        .ok_or("gate: plan receipt has no witness")?;
+    if !witness.passed() {
+        return Err(format!(
+            "gate: plan witness did not pass ({})",
+            witness.summary
+        ));
+    }
+    let plan_id = value
+        .get("plan_id")
+        .and_then(|value| value.as_str())
+        .unwrap_or("unknown");
+    let plan_hash = value
+        .get("plan_hash")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let files = value
+        .get("files")
+        .and_then(|value| value.as_array())
+        .map(Vec::len)
+        .unwrap_or(0);
+    Ok(serde_json::json!({
+        "status": "witnessed",
+        "source": "plan",
+        "plan_id": plan_id,
+        "plan_hash": plan_hash,
+        "files": files,
+    }))
+}
+
 pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
     let mut root = PathBuf::from(".");
     let mut base: Option<String> = None;
@@ -90,57 +151,11 @@ pub(crate) fn gate_command(args: &[String]) -> Result<ExitCode, String> {
         return crate::receipt::receipt_command(&args);
     }
     if let Some(plan_path) = plan {
-        let value = crate::plan::verify_receipt_path(std::path::Path::new(&plan_path), false)?;
-        let status = value
-            .get("status")
-            .and_then(|value| value.as_str())
-            .unwrap_or("unknown");
-        if status != "applied" {
-            return Err(format!(
-                "gate: plan receipt status `{status}` is not an applied change"
-            ));
-        }
-        if value
-            .get("oracle_error")
-            .and_then(|value| value.as_str())
-            .is_some()
-        {
-            return Err("gate: plan receipt has a failed oracle".to_string());
-        }
-        let witness = value
-            .get("witness")
-            .and_then(|witness| rheo_host::witness::Witness::from_json(witness).ok())
-            .ok_or("gate: plan receipt has no witness")?;
-        if !witness.passed() {
-            return Err(format!(
-                "gate: plan witness did not pass ({})",
-                witness.summary
-            ));
-        }
-        let plan_id = value
-            .get("plan_id")
-            .and_then(|value| value.as_str())
-            .unwrap_or("unknown");
-        let plan_hash = value
-            .get("plan_hash")
-            .and_then(|value| value.as_str())
-            .unwrap_or("");
-        let files = value
-            .get("files")
-            .and_then(|value| value.as_array())
-            .map(Vec::len)
-            .unwrap_or(0);
+        let report = execute_plan_gate(&root, &plan_path)?;
+        let plan_id = report["plan_id"].as_str().unwrap_or("unknown");
+        let files = report["files"].as_u64().unwrap_or(0);
         if json {
-            crate::json_out::print_compact(
-                serde_json::json!({
-                    "status": "witnessed",
-                    "source": "plan",
-                    "plan_id": plan_id,
-                    "plan_hash": plan_hash,
-                    "files": files,
-                }),
-                std::path::Path::new(&plan_path),
-            )?;
+            crate::json_out::print_compact(report, std::path::Path::new(&plan_path))?;
         } else {
             println!("gate: witnessed (plan {plan_id}, {files} file(s) match the receipt)");
         }
