@@ -1,6 +1,36 @@
 //! Unified condense/simplify routing and safe persistence across
 //! `.rhl` logic, source code, and prose documents.
 
+macro_rules! print {
+    ($($arg:tt)*) => {
+        ::plugin_api::out::write_stdout_args(format_args!($($arg)*), false)
+    };
+}
+
+macro_rules! println {
+    () => {
+        ::plugin_api::out::write_stdout_args(format_args!(""), true)
+    };
+    ($($arg:tt)*) => {
+        ::plugin_api::out::write_stdout_args(format_args!($($arg)*), true)
+    };
+}
+
+macro_rules! eprint {
+    ($($arg:tt)*) => {
+        ::plugin_api::out::write_stderr_args(format_args!($($arg)*), false)
+    };
+}
+
+macro_rules! eprintln {
+    () => {
+        ::plugin_api::out::write_stderr_args(format_args!(""), true)
+    };
+    ($($arg:tt)*) => {
+        ::plugin_api::out::write_stderr_args(format_args!($($arg)*), true)
+    };
+}
+
 mod args;
 pub mod intent;
 pub mod join;

@@ -959,7 +959,12 @@ fn parse_describe(clause: &str) -> Option<WhereClause> {
     if body.is_none()
         && let Some(rest) = strip_prefix_ci(text, "what does ")
     {
-        body = strip_suffix_ci(rest, " do");
+        for suffix in [" do", " return", " returns", " compute", " produce"] {
+            if let Some(stripped) = strip_suffix_ci(rest, suffix) {
+                body = Some(stripped);
+                break;
+            }
+        }
     }
     let (name, file) = split_tail_file(body?.trim());
     let name = unquote(name.trim());
@@ -1838,6 +1843,7 @@ mod tests {
             "show the signature of add",
             "what is the signature of add",
             "what does add do",
+            "what does add return",
         ] {
             let clause = parse_describe(text).unwrap_or_else(|| panic!("{text}"));
             assert_eq!(clause.name, "add", "{text}");

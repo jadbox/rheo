@@ -337,7 +337,9 @@ fn ledger_field_events(led: &ledger::LearningLedger) -> Result<Vec<FieldEvent>, 
 /// duplicate events).
 pub fn sync_field_to_ledger(model_dir: &Path) -> Result<bool, String> {
     let pool = privacy::load_staging(model_dir)?;
-    let mut led = ledger::load(model_dir)?.unwrap_or_default();
+    let loaded = ledger::load(model_dir)?;
+    let had_ledger = loaded.is_some();
+    let mut led = loaded.unwrap_or_default();
     let mut current = Field::replay(&ledger_field_events(&led)?);
     let mut additions = Vec::new();
     for record in &pool.records {
@@ -349,6 +351,10 @@ pub fn sync_field_to_ledger(model_dir: &Path) -> Result<bool, String> {
         }
     }
     if additions.is_empty() {
+        if !had_ledger {
+            ledger::save_verified(model_dir, &led)?;
+            return Ok(true);
+        }
         return Ok(false);
     }
     for event in additions {

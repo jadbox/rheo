@@ -2080,10 +2080,14 @@ struct MultiEditPlan {
 
 fn multi_edit_plan(args: &EditArgs, cwd: &Path) -> Result<MultiEditPlan, String> {
     let base = edit_base_dir(cwd, args.root.as_deref());
-    let git_root = crate::worktree::git_toplevel(&base)?
-        .canonicalize()
-        .map_err(|error| format!("edit: root {}: {error}", base.display()))?;
     let base = base.canonicalize().unwrap_or(base);
+    let git_root = if args.root.is_some() {
+        base.clone()
+    } else {
+        crate::worktree::git_toplevel(&base)?
+            .canonicalize()
+            .map_err(|error| format!("edit: root {}: {error}", base.display()))?
+    };
     let mut order: Vec<String> = Vec::new();
     let mut before: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut current: BTreeMap<String, Option<String>> = BTreeMap::new();
@@ -2551,10 +2555,20 @@ fn resolve_edit_target(base: &Path, raw: &str) -> PathBuf {
 
 fn canonical_workspace_root(cwd: &Path, root: Option<&str>) -> Result<PathBuf, String> {
     let base = match root {
-        Some(raw) if Path::new(raw).is_absolute() => PathBuf::from(raw),
-        _ => cwd.to_path_buf(),
+        Some(raw) => {
+            let path = PathBuf::from(raw);
+            if path.is_absolute() {
+                path
+            } else {
+                cwd.join(path)
+            }
+        }
+        None => cwd.to_path_buf(),
     };
-    let workspace = crate::worktree::git_toplevel(&base).unwrap_or(base);
+    let workspace = match root {
+        Some(_) => base,
+        None => crate::worktree::git_toplevel(&base).unwrap_or(base),
+    };
     workspace
         .canonicalize()
         .map_err(|error| format!("edit: root {}: {error}", workspace.display()))

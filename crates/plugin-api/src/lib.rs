@@ -7,6 +7,7 @@
 //! new hook does not grow a grab-bag trait on every plugin. Contexts here carry
 //! only host-neutral types; a plugin crate never depends on another plugin.
 
+pub mod out;
 pub mod paths;
 pub mod tier;
 pub mod vocabulary;
