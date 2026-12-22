@@ -123,6 +123,12 @@ pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, Stri
     }
     let normalized = rheo_host::holon_router::NormalizedPrompt::parse(&parsed.question);
     let explicit_writing = normalized.explicit_writing;
+    if !rheo_host::form_writing::should_enter_writing(&normalized, parsed.model_dir.as_deref()) {
+        if !explicit_writing && normalized.canonical != normalized.raw {
+            rewrite_question_argument(args, &parsed.question, &normalized.canonical);
+        }
+        return Ok(None);
+    }
     let outcome = match write_document(
         &parsed.question,
         parsed.model_dir.as_deref(),

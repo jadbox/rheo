@@ -7667,6 +7667,45 @@ fn ask_discover(args: &[String]) -> Result<u8, String> {
                 }
             }
         }
+        if code == 0
+            && let Some(q) = &question
+        {
+            let stdout_text = String::from_utf8_lossy(&output.stdout);
+            let answer_text = if json {
+                serde_json::from_str::<serde_json::Value>(stdout_text.trim())
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("rows")
+                            .and_then(serde_json::Value::as_array)
+                            .and_then(|rows| rows.first())
+                            .and_then(|row| row.get("detail"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| stdout_text.to_string())
+            } else {
+                stdout_text.to_string()
+            };
+            if let Err(gap) = rheo_host::holon_router::check_question_answer_fit(q, &answer_text) {
+                if json {
+                    let mut envelope = rheo_effect::Envelope::refused(
+                        Some(document.clone()),
+                        rheo_effect::Basis::Explicit {
+                            target: document.clone(),
+                        },
+                        "missing_mechanism",
+                        &gap.reason,
+                        rheo_effect::Next::question(&gap.next),
+                    );
+                    envelope = envelope.with_status(rheo_effect::Status::Unknown);
+                    crate::json_out::print_envelope(&envelope, Path::new(&document));
+                } else {
+                    println!("unknown: {}\nnext: {}", gap.reason, gap.next);
+                }
+                return Ok(1);
+            }
+        }
         std::io::stdout()
             .write_all(&output.stdout)
             .map_err(|error| format!("stdout: {error}"))?;

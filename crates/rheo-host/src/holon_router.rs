@@ -259,6 +259,92 @@ const MECHANISM_VERBS: &[&str] = &[
     "clears",
 ];
 
+/// Extract the subject `X` from a definitional question such as `What is a
+/// kidney?` or `What are closures?`.
+pub fn definition_subject(question: &str) -> Option<String> {
+    let prompt = NormalizedPrompt::parse(question);
+    let cleaned = prompt
+        .canonical
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .trim()
+        .to_ascii_lowercase();
+    let subject = cleaned
+        .strip_prefix("what is ")
+        .or_else(|| cleaned.strip_prefix("what are "))?;
+    let subject = subject
+        .trim()
+        .trim_start_matches("the ")
+        .trim_start_matches("a ")
+        .trim_start_matches("an ")
+        .trim();
+    (!subject.is_empty()).then(|| subject.to_string())
+}
+
+const DEFINITION_CUES: &[&str] = &[
+    " is a ",
+    " is an ",
+    " is the ",
+    " is ",
+    " are ",
+    " defined as ",
+    " refers to ",
+    " means ",
+    " consists of ",
+    "definition:",
+];
+
+/// Unified `"inclinate"` question-act fit gate across text, JSON, and CLI
+/// surfaces. Covers mechanism (`what does X do`, `how does X work`) and
+/// definition (`what is X`, `what are X`) questions.
+pub fn check_question_answer_fit(question: &str, answer: &str) -> Result<(), MechanismGap> {
+    if mechanism_subject(question).is_some() {
+        return check_mechanism_fit(question, answer);
+    }
+    let Some(subject) = definition_subject(question) else {
+        return Ok(());
+    };
+    let trimmed = answer.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("unknown:")
+        || trimmed.starts_with("no:")
+        || trimmed.starts_with("refused:")
+    {
+        return Ok(());
+    }
+    let witness_lines: Vec<&str> = trimmed
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            t.starts_with("- ") || t.contains(" — ") || t.contains(" p")
+        })
+        .collect();
+    let haystack = if witness_lines.is_empty() {
+        vec![trimmed]
+    } else {
+        witness_lines
+    };
+    let has_definition = haystack.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains(&subject)
+            && (DEFINITION_CUES.iter().any(|cue| lower.contains(cue))
+                || MECHANISM_VERBS.iter().any(|verb| lower.contains(verb)))
+    });
+    if has_definition {
+        Ok(())
+    } else {
+        Err(MechanismGap {
+            reason: format!(
+                "missing_definition: retrieved passages mention `{subject}` without defining it"
+            ),
+            next: format!(
+                "Provide a source defining `{subject}`, or ask for mentions of `{subject}`."
+            ),
+            subject,
+        })
+    }
+}
+
 /// Suspend emission when a mechanism/function question (`What does X do?`)
 /// receives only incidental mentions (fiction, etymology, OCR fragments) with
 /// no function/causal clause naming the subject.
@@ -450,6 +536,17 @@ mod tests {
             },
         );
         assert_eq!(with_domain.surface, Surface::Writing, "{with_domain:?}");
+    }
+
+    #[test]
+    fn definition_fit_gate_rejects_incidental_mentions_and_accepts_definitions() {
+        let mention = "yes: 1 witness(es)\n  - Children of Dune p129 — He touched a place over his left kidney. [Observed]";
+        let gap = check_question_answer_fit("What is a kidney?", mention)
+            .expect_err("incidental mention must not satisfy definition");
+        assert!(gap.reason.contains("missing_definition"), "{gap:?}");
+
+        let def = "yes: 1 witness(es)\n  - Anatomy p12 — A kidney is an organ that filters blood. [Observed]";
+        check_question_answer_fit("What is a kidney?", def).expect("definition must pass");
     }
 
     #[test]

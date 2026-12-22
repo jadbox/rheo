@@ -148,6 +148,35 @@ pub fn library_documents() -> Vec<crate::finding::LibraryDocument> {
         .collect()
 }
 
+/// Fast pre-route check: decides whether a normalized prompt should enter
+/// `write_document()` at all. Explicit `write`/`generate`/`draft` cues always
+/// enter; trailing-shape questions (`What does X do in 3 paragraphs?`) enter
+/// only when the cached domain model actually has a matching topic finding.
+pub fn should_enter_writing(
+    prompt: &crate::holon_router::NormalizedPrompt,
+    explicit_model: Option<&Path>,
+) -> bool {
+    if prompt.requested_shape.is_none() {
+        return false;
+    }
+    if prompt.explicit_writing {
+        return true;
+    }
+    let Some(goal) = rheo_reason::form_document::parse_writing_goal(&prompt.raw) else {
+        return false;
+    };
+    let Some(topic) = goal.topic.as_deref().filter(|topic| !topic.trim().is_empty()) else {
+        return false;
+    };
+    let Ok(snapshot) = form_model::load_snapshot(explicit_model) else {
+        return false;
+    };
+    let Some(model) = snapshot.domain_model.as_ref() else {
+        return false;
+    };
+    resolve_document_topic(model, topic, &[]).matched
+}
+
 /// Resolve and plan one writing request. `Ok(None)` means the question is not a
 /// writing request (or names a shape only when no writing cue was given).
 pub fn write_document(
@@ -586,6 +615,20 @@ renderer: paragraph_default
         )
         .unwrap();
         dir
+    }
+
+    #[test]
+    fn should_enter_writing_gates_trailing_shape_questions_by_domain_match() {
+        let dir = model_dir();
+        let clifford =
+            crate::holon_router::NormalizedPrompt::parse("what is Clifford math in 3 paragraphs");
+        assert!(should_enter_writing(&clifford, Some(&dir)));
+        let kidney =
+            crate::holon_router::NormalizedPrompt::parse("What does a kidney do in 3 paragraphs?");
+        assert!(!should_enter_writing(&kidney, Some(&dir)));
+        let explicit = crate::holon_router::NormalizedPrompt::parse("write a poem about kidney");
+        assert!(should_enter_writing(&explicit, Some(&dir)));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

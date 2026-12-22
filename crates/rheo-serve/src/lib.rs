@@ -2845,6 +2845,29 @@ impl Server {
                         let value: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
                         let (text, raw_cites) = reader_envelope_view(&value);
                         let is_ok = value.get("status").and_then(Value::as_str) == Some("ok");
+                        let source = value.get("source").cloned().unwrap_or(Value::Null);
+                        let source = if source.get("target").and_then(Value::as_str)
+                            == Some("explicit list")
+                        {
+                            json!({"kind": "library", "target": "global library"})
+                        } else {
+                            source
+                        };
+                        if is_ok
+                            && let Err(gap) =
+                                rheo_host::holon_router::check_question_answer_fit(question, &text)
+                        {
+                            return Ok(Intent::Direct(json!({
+                                "status": "refused",
+                                "kind": "unknown",
+                                "reason_code": "missing_mechanism",
+                                "reason": gap.reason,
+                                "next": [gap.next],
+                                "answer": format!("unknown: {}", gap.reason),
+                                "cites": [],
+                                "source": source,
+                            })));
+                        }
                         let status = if is_ok { "supported" } else { "refused" };
                         let cites: Vec<String> = raw_cites
                             .into_iter()
@@ -2863,14 +2886,6 @@ impl Server {
                                     "answer".to_string()
                                 }
                             });
-                        let source = value.get("source").cloned().unwrap_or(Value::Null);
-                        let source = if source.get("target").and_then(Value::as_str)
-                            == Some("explicit list")
-                        {
-                            json!({"kind": "library", "target": "global library"})
-                        } else {
-                            source
-                        };
                         Ok(Intent::Direct(json!({
                             "status": status,
                             "kind": kind,
@@ -2887,7 +2902,7 @@ impl Server {
                         {
                             Ok(Intent::Refuse(answer))
                         } else if let Err(gap) =
-                            rheo_host::holon_router::check_mechanism_fit(question, &answer)
+                            rheo_host::holon_router::check_question_answer_fit(question, &answer)
                         {
                             Ok(Intent::Refuse(format!(
                                 "unknown: {}\nnext: {}",
@@ -4280,6 +4295,23 @@ impl Server {
             let candidate = self.host.root().join("models");
             candidate.is_dir().then_some(candidate)
         };
+        if !rheo_host::form_writing::should_enter_writing(&normalized, model_dir.as_deref()) {
+            let proposal = rheo_host::holon_router::select_surface(
+                &normalized,
+                &rheo_host::holon_router::RouteContext {
+                    has_documents: !documents.is_empty(),
+                    has_library: self.host.library_enabled(),
+                    has_domain_match: false,
+                    ..Default::default()
+                },
+            );
+            if proposal.surface != rheo_host::holon_router::Surface::Writing
+                && normalized.canonical != normalized.raw
+            {
+                *user = normalized.canonical;
+            }
+            return None;
+        }
         let outcome = match rheo_host::form_writing::write_document(
             user,
             model_dir.as_deref(),
