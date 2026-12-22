@@ -148,6 +148,37 @@ pub fn synthesize_preview_patch(
     } else {
         format!("format!(\"{{:?}}\", ({}))", key_parts.join(", "))
     };
+    let has_receiver = sig.receiver.is_some();
+    let sym = sig.symbol.as_str();
+    let cache_prefix = if has_receiver { "self." } else { "" };
+    let cache_decl = if has_receiver {
+        format!(
+            "// Add field on owner struct: {sym}_cache: std::sync::Mutex<std::collections::BTreeMap<String, {cache_value_ty_raw}>>",
+            cache_value_ty_raw = match &sig.return_effect {
+                ReturnEffect::Fallible { ok, .. } => ok.clone(),
+                ReturnEffect::Optional { inner } => format!("Option<{inner}>"),
+                ReturnEffect::Value => ret.to_string(),
+            }
+        )
+    } else {
+        format!(
+            "static {sym_upper}_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, {cache_value_ty_raw}>>> = std::sync::OnceLock::new();",
+            sym_upper = sig.symbol.to_ascii_uppercase(),
+            cache_value_ty_raw = match &sig.return_effect {
+                ReturnEffect::Fallible { ok, .. } => ok.clone(),
+                ReturnEffect::Optional { inner } => format!("Option<{inner}>"),
+                ReturnEffect::Value => ret.to_string(),
+            }
+        )
+    };
+    let cache_expr = if has_receiver {
+        format!("self.{sym}_cache")
+    } else {
+        format!(
+            "{sym_upper}_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))",
+            sym_upper = sig.symbol.to_ascii_uppercase()
+        )
+    };
     let mutable_comment = if mutable_skipped.is_empty() {
         String::new()
     } else {
@@ -170,6 +201,11 @@ pub fn synthesize_preview_patch(
     {
         let await_kw = if sig.is_async { ".await" } else { "" };
         let sym = sig.symbol.as_str();
+        let orig_call = if has_receiver {
+            format!("{cache_prefix}{sym}({call_args}){await_kw}")
+        } else {
+            format!("{sym}({call_args}){await_kw}")
+        };
         let (cache_value_ty, hit_expr, store_and_return, err_test) = match &sig.return_effect {
             ReturnEffect::Fallible { ok, err } => {
                 let err_label = err.as_deref().unwrap_or("Err");
@@ -177,10 +213,10 @@ pub fn synthesize_preview_patch(
                     ok.clone(),
                     "Ok(hit)".to_string(),
                     [
-                        format!("    let result = self.{sym}({call_args}){await_kw};"),
+                        format!("    let result = {orig_call};"),
                         "    if let Ok(ref value) = result {".to_string(),
                         format!(
-                            "        let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"
+                            "        let mut guard = {cache_expr}.lock().expect(\"cache lock\");"
                         ),
                         "        if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
                         "            guard.insert(key, value.clone());".to_string(),
@@ -193,9 +229,7 @@ pub fn synthesize_preview_patch(
                         String::new(),
                         "    #[test]".to_string(),
                         "    fn cache_does_not_store_err() {".to_string(),
-                        format!(
-                            "        // Verify Err({err_label}) bypasses cache insertion."
-                        ),
+                        format!("        // Verify Err({err_label}) bypasses cache insertion."),
                         "    }".to_string(),
                     ]
                     .join("\n"),
@@ -205,8 +239,8 @@ pub fn synthesize_preview_patch(
                 format!("Option<{inner}>"),
                 "hit".to_string(),
                 [
-                    format!("    let value = self.{sym}({call_args}){await_kw};"),
-                    format!("    let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"),
+                    format!("    let value = {orig_call};"),
+                    format!("    let mut guard = {cache_expr}.lock().expect(\"cache lock\");"),
                     "    if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
                     "        guard.insert(key, value.clone());".to_string(),
                     "    }".to_string(),
@@ -219,8 +253,8 @@ pub fn synthesize_preview_patch(
                 ret.to_string(),
                 "hit".to_string(),
                 [
-                    format!("    let value = self.{sym}({call_args}){await_kw};"),
-                    format!("    let mut guard = self.{sym}_cache.lock().expect(\"cache lock\");"),
+                    format!("    let value = {orig_call};"),
+                    format!("    let mut guard = {cache_expr}.lock().expect(\"cache lock\");"),
                     "    if guard.len() < MAX_CACHE_ENTRIES {".to_string(),
                     "        guard.insert(key, value.clone());".to_string(),
                     "    }".to_string(),
@@ -230,16 +264,16 @@ pub fn synthesize_preview_patch(
                 String::new(),
             ),
         };
+        let _ = &cache_value_ty;
+        let has_receiver = sig.receiver.is_some();
         let preview_code = [
             "const MAX_CACHE_ENTRIES: usize = 256;".to_string(),
             String::new(),
-            format!(
-                "// Add field on owner struct: {sym}_cache: std::sync::Mutex<std::collections::BTreeMap<String, {cache_value_ty}>>"
-            ),
+            cache_decl.clone(),
             format!("{mutable_comment}{vis}{async_kw}fn {sym}_cached({recv}{params}) -> {ret} {{"),
             format!("    let key = {key_expr};"),
             format!(
-                "    if let Some(hit) = self.{sym}_cache.lock().expect(\"cache lock\").get(&key).cloned() {{"
+                "    if let Some(hit) = {cache_expr}.lock().expect(\"cache lock\").get(&key).cloned() {{"
             ),
             format!("        return {hit_expr};"),
             "    }".to_string(),
@@ -278,11 +312,16 @@ pub fn synthesize_preview_patch(
     if spec.matched_forms.iter().any(|f| f == "bounded_retry_loop") {
         let await_kw = if sig.is_async { ".await" } else { "" };
         let sym = sig.symbol.as_str();
+        let orig_call = if has_receiver {
+            format!("{cache_prefix}{sym}({call_args}){await_kw}")
+        } else {
+            format!("{sym}({call_args}){await_kw}")
+        };
         let preview_code = [
             format!("{vis}{async_kw}fn {sym}_with_retry({recv}{params}, max_attempts: usize) -> {ret} {{"),
             "    let mut attempt = 0usize;".to_string(),
             "    loop {".to_string(),
-            format!("        let result = self.{sym}({call_args}){await_kw};"),
+            format!("        let result = {orig_call};"),
             "        attempt += 1;".to_string(),
             "        if result.is_ok() || attempt >= max_attempts {".to_string(),
             "            return result;".to_string(),

@@ -1671,6 +1671,20 @@ pub fn learn_directory(
 /// unrelated library search).
 pub fn looks_like_coding_task(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
+    // Documentation requests over existing code (`write a short doc for ...`,
+    // `document src/lib.rs`) belong to the prose/writing surface, not synthesis.
+    if (lower.starts_with("write ")
+        || lower.starts_with("document ")
+        || lower.starts_with("describe ")
+        || lower.starts_with("explain "))
+        && (lower.contains("doc")
+            || lower.contains("readme")
+            || lower.contains("document")
+            || lower.contains("explain")
+            || lower.contains("describe"))
+    {
+        return false;
+    }
     if [
         "build ",
         "implement ",

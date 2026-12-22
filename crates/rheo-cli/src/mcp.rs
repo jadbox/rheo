@@ -1787,6 +1787,26 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
                 args.root.as_deref(),
             ));
         }
+        if let Some(outcome) =
+            rheo_host::holon_kernel::evaluate(&rheo_host::holon_kernel::TurnInput {
+                prompt: &args.question,
+                source: args.source.as_deref(),
+                root: &root_path,
+                model_dir: rheo_host::privacy::model_dir_for(Some(&root_path)).as_deref(),
+                party: &session,
+                allow_write: false,
+            })
+        {
+            // Exact `replace ...` stays gated by `read_only_refusal` above; every
+            // other kernel intent (RecallRules, Learn, Compare, Check, SolveQueue,
+            // DiagnoseCodingTask) works identically on CLI, MCP `ask`, and serve.
+            log_usage(canonical, 0, outcome.exit_code != 0, args.root.as_deref());
+            return Ok(json!({
+                "content": [{"type": "text", "text": outcome.text}],
+                "structuredContent": outcome.payload,
+                "isError": outcome.exit_code != 0
+            }));
+        }
         let effective_scope = ask_scope(&root_path, args.source.as_deref());
         pending_conversation = Some(PendingConversation {
             key,
