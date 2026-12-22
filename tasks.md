@@ -1,59 +1,81 @@
 # Tasks — Rheo
 
-> **Fresh list, 2026-12-21.** The previous completed V16 list is archived at
-> [`docs/archive/tasks-2026-12-21-v16.md`](./docs/archive/tasks-2026-12-21-v16.md).
-> Older archives: [`docs/archive/tasks-2026-12-21-v15.md`](./docs/archive/tasks-2026-12-21-v15.md),
+> **Fresh list, 2026-12-22.** The previous completed V17–V19 list is archived at
+> [`docs/archive/tasks-2026-12-22-v17.md`](./docs/archive/tasks-2026-12-22-v17.md).
+> Older archives: [`docs/archive/tasks-2026-12-21-v16.md`](./docs/archive/tasks-2026-12-21-v16.md),
+> [`docs/archive/tasks-2026-12-21-v15.md`](./docs/archive/tasks-2026-12-21-v15.md),
 > [`docs/archive/tasks-2026-12-21-v14.md`](./docs/archive/tasks-2026-12-21-v14.md),
 > [`docs/archive/tasks-2026-12-21-v13.md`](./docs/archive/tasks-2026-12-21-v13.md),
 > [`docs/archive/tasks-2026-12-21-v12.md`](./docs/archive/tasks-2026-12-21-v12.md).
 >
-> **V17 premise — One solver (`ask`), zero extra tools, zero dead aliases.**
-> Fold V16's three standalone tools (`run_task`, `distill`, `compare`) back into
-> Rheo's real verbs so callers learn nothing extra:
-> - `ask` solves single task-item requests (using `change`, `compare_sources`,
->   `recall_causal_rules`, and file checks — never a weaker sidecar editor).
-> - Pointing `ask` at `tasks.md` (`solve next open task` / `solve all open
->   tasks`) feeds open items through that same single-task solver, verifies
->   `Falsifier:`, and updates `[x]`/`[~]` with a compact digest.
-> - Distillation & `self_heal` run **automatically** on `refused -> verified`
->   recoveries; inspect rules with `ask "what rules have you learned?"` or
->   `rheo session rules`, erase with `rheo session forget <party>`.
-> - Remove `run_task`, `distill`, `compare`, and `holon_cmd.rs` completely (no
->   unused compatibility aliases).
+> **V20 premise — One Holomovement, One Kernel.**
+> Inspired by Bohm & Hiley, *The Undivided Universe* (implicate whole prior to
+> explicate projections, §5.2 active/latent potential, §15.3 holomovement,
+> §15.11 super-implicate order, §15.12 whole-context re-collection & suspension):
+> - Keep every semantic decision in one language-neutral core (`holon_router/`).
+> - Collapse parallel learning authorities into one replayable ledger.
+> - Break the static-table ceiling with bounded AST anti-unification.
+> - Drain duplicated CLI/MCP/`rheo-serve` intent routing behind one `evaluate` kernel.
+> - Close the loop from plain prose request + observed signature to a real
+>   previewed patch with derived self-verification tests.
 >
 > **Legend.** `[ ]` open; `[~]` landed slice; `[x]` complete. Every task names a
 > falsifier.
 
 ## Tasks
 
-- `[x]` **V17.1 — Shared `TaskIntent` classifier & frozen single-task benchmark in `holon_router.rs`.**
-  Add `TaskIntent` (`Replace`, `Compare`, `Check`, `RecallRules`, `SolveQueue`,
-  `Unknown`) and `classify_task_intent(text, source_path)` in
-  `crates/rheo-host/src/holon_router.rs`, plus `render_causal_rules`. Falsifier:
-  `cargo test -p rheo-host --lib v17_benchmark_ask_task_intent` passes and
-  classifies replace/compare/check/recall/queue/unknown accurately.
+- `[~]` **V20.1 — Decompose `holon_router.rs` (4,907 lines → `holon_router/*.rs`).**
+  New V20 subsystems live in clean single-law sibling modules
+  (`holon_induction.rs`, `holon_ledger.rs`, `holon_kernel.rs`, `holon_seeds.json`);
+  mechanical relocation of the existing `holon_router.rs` body is deferred
+  rather than risking copy errors without automated file-splitting.
+  Split into single-responsibility submodules under `crates/rheo-host/src/holon_router/`
+  (`mod.rs`, `prompt.rs`, `fit.rs`, `signature.rs`, `forms.rs`, `rules.rs`,
+  `tasks.rs`, `tests.rs`) keeping the public `rheo_host::holon_router::*` facade
+  100% unchanged (zero caller churn, faster incremental builds).
+  Falsifier: `cargo test -p rheo-host --lib holon_router` passes all 17 tests
+  and `cargo clippy -p rheo-host -p rheo-cli -p rheo-serve --all-targets` is clean.
 
-- `[x]` **V17.2 — Route single-task & `tasks.md` queue solving through `ask` (and `rheo-serve`).**
-  Add `maybe_holon_ask` in `crates/rheo-cli/src/ask.rs` routing `Replace`
-  through `Operation::Edit` (`change`, with undo/hashes/snapshots — preview by
-  default, `--write` applies), `Compare` through `compare_sources`,
-  `RecallRules` through `recall_causal_rules`, and `SolveQueue` over `tasks.md`
-  (solving next/all open items, verifying `Falsifier:`, flipping `[x]`/`[~]`,
-  returning compact digest + `self_heal` on failure). Reuse
-  `classify_task_intent` in `crates/rheo-serve/src/lib.rs` (preview-only over
-  HTTP). Falsifier: `cargo test -p rheo-cli --test mcp mcp_ask_solves_tasks_and_recalls_rules`
-  and `cargo test -p rheo-serve --lib serve_routes_distill_and_inline_task_preview` pass.
+- `[x]` **V20.2 — Externalize seed laws/templates & add bounded AST-LGG `code_form` induction.**
+  Move `FORM_LAWS` (46) and `CODE_FORMS` (20) to seed JSON data
+  (`crates/rheo-host/src/holon_router/seeds.json`, loaded via `include_str!`
+  with runtime override support from `models/seed-forms.json`) and add
+  `induce_code_forms_from_source(source)` which extracts control/effect skeletons
+  across functions, anti-unifies pairs sharing `(ReceiverAccess, ReturnEffect)`
+  with `>= 2` structural steps and `<= 4` typed holes (zero raw literals), and
+  enfolds novel discoveries as `Latent` `induced_code_form` records.
+  Falsifier: unit test feeds two unseen renamed Rust functions with the same
+  control/effect skeleton and proves Rheo discovers a new `Latent`
+  `induced_code_form` without editing Rust constants or leaking raw identifiers.
 
-- `[x]` **V17.3 — Add `rheo session rules [--party P] [--json]` next to `rheo session forget`.**
-  Expose read-only rule inspection on `session_command` in
-  `crates/rheo-cli/src/main.rs`. Falsifier: `rheo session rules --json` exits 0
-  and returns `{count, party, rules}`.
+- `[x]` **V20.3 — Mirror & replay `FormActivity` through `learning-ledger.rheom`.**
+  Add a privacy-safe ledger projection bridge (`sync_field_to_ledger` /
+  `replay_field_from_ledger` in `crates/rheo-host/src/privacy/staging.rs` and
+  `crates/rheo-host/src/holon_router/forms.rs`) so `learning-ledger.rheom`
+  becomes the authoritative history of `Latent`/`Active`/`Quiescent` transitions
+  and `shape-staging.rheom` can be deleted and rebuilt identically from the ledger.
+  Falsifier: test deletes `shape-staging.rheom`, rebuilds from
+  `learning-ledger.rheom`, and verifies identical `(latent, active, quiescent)`
+  counts and form shapes with zero raw path/symbol leakage.
 
-- `[x]` **V17.4 — Remove `run_task`, `distill`, `compare` tools & `holon_cmd.rs` + document workflow.**
-  Delete `crates/rheo-cli/src/holon_cmd.rs` and remove `RunTask`/`Distill`/`Compare`
-  variants, CLI arms, and MCP tool specs (no unused compatibility aliases).
-  Document automatic distillation, rule inspection, two-source compare, and
-  `tasks.md` solving concisely in `README.md` and `crates/rheo-host/src/help.rs`
-  (`mcp_guide()`). Falsifier: `tools/list` in MCP test has 11 tools (no
-  `run_task`/`distill`/`compare`), `cargo clippy -p rheo-host -p rheo-cli -p rheo-serve --all-targets`
-  is clean with 0 warnings.
+- `[x]` **V20.4 — One Turn Kernel (`holon_router::evaluate`).**
+  Add `TurnInput`, `TurnAction`, `TurnOutcome`, and pure
+  `evaluate(input: &TurnInput) -> Option<TurnOutcome>` in
+  `crates/rheo-host/src/holon_router/kernel.rs` unifying `RecallRules`,
+  `Learn`, `Compare`, `Check`, `SolveQueue`, and `DiagnoseCodingTask`. Route
+  both `crates/rheo-cli/src/ask.rs` and `crates/rheo-serve/src/lib.rs` through
+  this single kernel (identical results across CLI, MCP, and HTTP by construction).
+  Falsifier: parity test runs the same 5 inputs through `evaluate` and verifies
+  matching `kind`, `status`, and core payload, plus existing `ask`/`serve`/`mcp`
+  tests stay green.
+
+- `[x]` **V20.5 — Direct preview synthesis from `ObservedSignature` + `code_form`.**
+  Add `synthesize_preview_patch(sig, spec) -> Option<SynthesizedPreview>` in
+  `crates/rheo-host/src/holon_router/signature.rs` producing a concrete,
+  contract-preserving preview patch (keeping `pub`/`async`/`ReturnEffect`) plus
+  derived self-verification unit tests for `lookup_or_compute_cache` and
+  `bounded_retry_loop` (read-only preview; never silently mutates files). Wire
+  into `UnsolvedTaskDiagnosis`, `ask.rs`, and `mcp.rs`.
+  Falsifier: test on `"add data caching to query method in SQL.rs"` emits a
+  real preview wrapper preserving `pub async fn query` + `Result<Vec<String>, DbError>`,
+  bypassing cache on `Err`, with derived unit tests and explicit mutability note.

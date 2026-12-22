@@ -1763,55 +1763,23 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         if let Some(reason) = crate::ask::read_only_refusal(&args.question) {
             if rheo_host::holon_router::looks_like_coding_task(&args.question) {
                 let model_dir = rheo_host::privacy::model_dir_for(Some(&root_path));
-                let diag = rheo_host::holon_router::diagnose_unsolved_task_at(
-                    &args.question,
-                    Some(&root_path),
-                    model_dir.as_deref(),
-                );
-                let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
-                if let Some(ref spec) = diag.inferred_spec {
-                    lines.push(format!("  target: {} ({})", spec.target, spec.source_basis));
-                    lines.push(format!("  inputs: {} ({})", spec.inputs, spec.source_basis));
-                    lines.push(format!(
-                        "  outputs: {} ({})",
-                        spec.outputs, spec.source_basis
-                    ));
-                    lines.push(format!("  self-verify tests: {}", spec.tests.join(", ")));
-                    for note in &spec.assumptions {
-                        lines.push(format!("  note: {note}"));
-                    }
-                } else {
-                    for item in &diag.missing {
-                        lines.push(format!("  - missing: {item}"));
-                    }
+                if let Some(outcome) =
+                    rheo_host::holon_kernel::evaluate(&rheo_host::holon_kernel::TurnInput {
+                        prompt: &args.question,
+                        source: args.source.as_deref(),
+                        root: &root_path,
+                        model_dir: model_dir.as_deref(),
+                        party: &session,
+                        allow_write: false,
+                    })
+                {
+                    log_usage(canonical, 0, true, args.root.as_deref());
+                    return Ok(json!({
+                        "content": [{"type": "text", "text": outcome.text}],
+                        "structuredContent": outcome.payload,
+                        "isError": true
+                    }));
                 }
-                for plan in &diag.matched_plans {
-                    lines.push(format!(
-                        "  - pattern [{}] `{}`: {}",
-                        plan.activity,
-                        plan.shape,
-                        plan.skeleton.join(" -> ")
-                    ));
-                }
-                lines.push(format!("next: {}", diag.suggested_next));
-                lines.push(diag.field_summary.clone());
-                log_usage(canonical, 0, true, args.root.as_deref());
-                return Ok(json!({
-                    "content": [{"type": "text", "text": lines.join("\n")}],
-                    "structuredContent": {
-                        "status": "refused",
-                        "kind": "unknown",
-                        "reason_code": diag.reason_code,
-                        "reason": diag.summary,
-                        "task": diag.task,
-                        "missing": diag.missing,
-                        "matched_plans": diag.matched_plans,
-                        "inferred_spec": diag.inferred_spec,
-                        "field": diag.field_summary,
-                        "next": [diag.suggested_next],
-                    },
-                    "isError": true
-                }));
             }
             return Ok(read_only_ask_refusal(
                 canonical,

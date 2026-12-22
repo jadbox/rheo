@@ -1,0 +1,30 @@
+{
+  "semantics": "rheo-holon-seeds/v1",
+  "note": "Externalized seed forms; place models/seed-forms.json to extend or override without recompiling.",
+  "laws": [
+    {
+      "kind": "epistemic_law",
+      "shape": "abstain_without_evidence",
+      "tag": "soundness",
+      "principle": "when evidence is absent or contradictory, refuse with Unknown instead of guessing",
+      "prose_all": ["unknown", "refus"],
+      "code_any": ["return None", "let Some(", "Ok(None)"]
+    },
+    {
+      "kind": "durability_law",
+      "shape": "atomic_or_revert",
+      "tag": "durability",
+      "principle": "stage writes atomically via temp file + rename or revert completely on failure",
+      "prose_all": ["rollback"],
+      "code_any": [".tmp", "fs::rename("]
+    },
+    {
+      "kind": "privacy_law",
+      "shape": "blind_boundary_membrane",
+      "tag": "privacy",
+      "principle": "separate private facts from shared forms at the boundary via typed holes and blind refs",
+      "prose_all": ["privacy"],
+      "code_any": ["blind_party", "hmac_sha256", "is_public_source"]
+    }
+  ]
+}
