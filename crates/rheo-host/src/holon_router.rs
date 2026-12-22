@@ -2850,6 +2850,13 @@ mod tests {
             })
         );
         assert_eq!(
+            classify_task_intent("compare left.md right.md", None),
+            Some(TaskIntent::Compare {
+                left: "left.md".to_string(),
+                right: "right.md".to_string(),
+            })
+        );
+        assert_eq!(
             classify_task_intent("check src/lib.rs exists", None),
             Some(TaskIntent::Check {
                 path: "src/lib.rs".to_string(),

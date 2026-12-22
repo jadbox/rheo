@@ -1575,7 +1575,24 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
             let result = crate::operations::execute_in_process(&op)?;
             print!("{}", result.stdout);
             eprint!("{}", result.stderr);
-            Ok(Some(result.code.unwrap_or_else(|_| ExitCode::from(1))))
+            match result.code {
+                Ok(code) => Ok(Some(code)),
+                Err(error) => {
+                    if as_json {
+                        crate::json_out::print(
+                            serde_json::json!({
+                                "status": "refused",
+                                "kind": "replace",
+                                "reason": error,
+                            }),
+                            &root,
+                        )?;
+                    } else {
+                        eprintln!("refused: {error}");
+                    }
+                    Ok(Some(ExitCode::from(1)))
+                }
+            }
         }
         rheo_host::holon_router::TaskIntent::SolveQueue { path, all, id } => {
             let tasks_path = if Path::new(&path).is_absolute() {
