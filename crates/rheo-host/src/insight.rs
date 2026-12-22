@@ -491,7 +491,11 @@ fn selected_range(source: &str, options: &ReadOptions) -> Result<(usize, usize, 
             .iter()
             .enumerate()
             .map(|(idx, line)| {
-                format!("  {}: {}", tail_start + idx + 1, line.trim_end_matches('\n'))
+                format!(
+                    "  {}: {}",
+                    tail_start + idx + 1,
+                    line.trim_end_matches('\n')
+                )
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -902,8 +906,8 @@ fn read_report_with_cache(
                     !is_large
                 };
                 if !inline && language == Language::Wgsl {
-                    let scoped = (is_range_slice || options.function.is_some())
-                        .then_some([(start, end)]);
+                    let scoped =
+                        (is_range_slice || options.function.is_some()).then_some([(start, end)]);
                     for note in code_reader::wgsl_footgun_review(
                         &source,
                         scoped.as_ref().map(|slice| slice.as_slice()),
@@ -1981,7 +1985,9 @@ fn grep_report_with_cache(
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|entry| entry.pointer("/symbol/name").and_then(Value::as_str) == Some(sym_name))
+                    .find(|entry| {
+                        entry.pointer("/symbol/name").and_then(Value::as_str) == Some(sym_name)
+                    })
                     .and_then(|entry| entry["line"].as_u64())
                     .unwrap_or(sym_start);
                 let win_start = first_match.saturating_sub(15).max(sym_start).max(1);
@@ -2330,10 +2336,7 @@ pub fn render_grep(report: &Value) -> String {
                     .get("start_line")
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
-                let end = section
-                    .get("end_line")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
+                let end = section.get("end_line").and_then(Value::as_u64).unwrap_or(0);
                 let group_key = format!("sec:{title}:{start}-{end}");
                 if last_group.as_deref() != Some(group_key.as_str()) {
                     out.push_str(&format!(
@@ -2693,7 +2696,8 @@ mod tests {
     #[test]
     fn grep_skips_explain_for_very_large_functions() {
         let dir = scratch("grep-large-function");
-        let mut source = String::from("pub fn needle() -> i64 { 1 }\n\npub fn giant(x: i64) -> i64 {\n");
+        let mut source =
+            String::from("pub fn needle() -> i64 { 1 }\n\npub fn giant(x: i64) -> i64 {\n");
         for _ in 0..405 {
             source.push_str("    x += 1;\n");
         }
@@ -2715,8 +2719,7 @@ mod tests {
             .find(|row| row["symbol"]["name"] == "giant")
             .expect("giant");
         assert_eq!(
-            giant["symbol"]["summary"],
-            "fn giant(x: i64) -> i64 {",
+            giant["symbol"]["summary"], "fn giant(x: i64) -> i64 {",
             "{giant}"
         );
         let needle = matches
@@ -3056,7 +3059,10 @@ mod tests {
             },
         )
         .expect_err("swapped range");
-        assert!(swapped.contains("did you mean start_line=2, end_line=4?"), "{swapped}");
+        assert!(
+            swapped.contains("did you mean start_line=2, end_line=4?"),
+            "{swapped}"
+        );
 
         let oob = read_report(
             &dir,
@@ -3105,7 +3111,11 @@ mod tests {
             "insights": [],
             "next": []
         }));
-        assert_eq!(rendered.matches(":: in a [reference]").count(), 1, "{rendered}");
+        assert_eq!(
+            rendered.matches(":: in a [reference]").count(),
+            1,
+            "{rendered}"
+        );
         assert!(rendered.contains("… (+2 more)"), "{rendered}");
         assert!(rendered.contains("  2: let x = 1;"), "{rendered}");
         assert!(rendered.contains("  3: let y = 2;"), "{rendered}");

@@ -1046,9 +1046,18 @@ pub struct TaskRunReport {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaskAction {
-    Compare { left: String, right: String },
-    Check { path: String },
-    Replace { path: String, old: String, new: String },
+    Compare {
+        left: String,
+        right: String,
+    },
+    Check {
+        path: String,
+    },
+    Replace {
+        path: String,
+        old: String,
+        new: String,
+    },
     Distill {
         code: String,
         target: String,
@@ -1165,7 +1174,9 @@ pub fn extract_task_action(task: &TaskItem) -> Option<TaskAction> {
 
 /// Parse either `distill: code=..., target=..., action=..., arg=...` or
 /// `remember fix: <code> on <target> -> <action>(<arg>)` into one shared form.
-pub fn parse_distill_prompt(text: &str) -> Option<(FailureSignature, String, String, String, String)> {
+pub fn parse_distill_prompt(
+    text: &str,
+) -> Option<(FailureSignature, String, String, String, String)> {
     let trimmed = text.trim();
     let lower = trimmed.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("distill:").map(|_| &trimmed[8..]) {
@@ -1188,7 +1199,13 @@ pub fn parse_distill_prompt(text: &str) -> Option<(FailureSignature, String, Str
         }
         let (code, action) = (code?, action?);
         let arg = arg.unwrap_or_else(|| target.clone());
-        return Some((FailureSignature::new(&code, &target, ""), action, arg, outcome, party));
+        return Some((
+            FailureSignature::new(&code, &target, ""),
+            action,
+            arg,
+            outcome,
+            party,
+        ));
     }
     let rest = lower
         .strip_prefix("remember fix:")
@@ -1281,7 +1298,11 @@ fn execute_task_action(
                     false,
                     label,
                     detail.clone(),
-                    Some(FailureSignature::new("missing_snapshot_files", path, &detail)),
+                    Some(FailureSignature::new(
+                        "missing_snapshot_files",
+                        path,
+                        &detail,
+                    )),
                 ))
             }
         }
@@ -1320,7 +1341,12 @@ fn execute_task_action(
             let updated = text.replacen(old.as_str(), new.as_str(), 1);
             std::fs::write(&full, updated)
                 .map_err(|error| format!("{}: {error}", full.display()))?;
-            Ok((true, label, format!("replaced 1 occurrence in {path}"), None))
+            Ok((
+                true,
+                label,
+                format!("replaced 1 occurrence in {path}"),
+                None,
+            ))
         }
         TaskAction::Distill {
             code,
@@ -1335,7 +1361,10 @@ fn execute_task_action(
                 return Ok((
                     true,
                     label,
-                    format!("preview rule {}({})", rule.action_kind, rule.action_template),
+                    format!(
+                        "preview rule {}({})",
+                        rule.action_kind, rule.action_template
+                    ),
                     None,
                 ));
             }
@@ -1344,7 +1373,10 @@ fn execute_task_action(
             Ok((
                 true,
                 label,
-                format!("distilled {} -> {}({})", rule.code, rule.action_kind, rule.action_template),
+                format!(
+                    "distilled {} -> {}({})",
+                    rule.code, rule.action_kind, rule.action_template
+                ),
                 None,
             ))
         }
@@ -1400,7 +1432,8 @@ pub fn run_task_item_for_party(
     }
     if !write {
         let mut action_label = None;
-        let mut witness = "preview only; pass write:true to execute and update checkbox".to_string();
+        let mut witness =
+            "preview only; pass write:true to execute and update checkbox".to_string();
         if let Some(ref act) = action {
             let (_, label, preview, _) = execute_task_action(root, act, false, party)?;
             action_label = Some(label);
@@ -1428,7 +1461,9 @@ pub fn run_task_item_for_party(
                 None => false,
             };
             let recalled = recall_causal_rules(root, party).unwrap_or_default();
-            let self_heal = failure.as_ref().and_then(|sig| plan_self_heal(sig, &recalled));
+            let self_heal = failure
+                .as_ref()
+                .and_then(|sig| plan_self_heal(sig, &recalled));
             return Ok(TaskRunReport {
                 id: task.id.clone(),
                 status: "failed".to_string(),
@@ -2046,9 +2081,10 @@ mod tests {
         assert!(updated.contains("- `[~]` **B4"), "{updated}");
         assert!(updated.contains("- `[ ]` **B5"), "{updated}");
 
-        let (sig, action, arg, _, _) =
-            parse_distill_prompt("remember fix: E0425 on dirty_z.rs -> snapshot_files(overlay(dirty_z.rs))")
-                .expect("natural distill prompt");
+        let (sig, action, arg, _, _) = parse_distill_prompt(
+            "remember fix: E0425 on dirty_z.rs -> snapshot_files(overlay(dirty_z.rs))",
+        )
+        .expect("natural distill prompt");
         assert_eq!(sig.code, "e0425");
         assert_eq!(sig.target, "dirty_z.rs");
         assert_eq!(action, "snapshot_files");

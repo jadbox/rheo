@@ -992,7 +992,10 @@ fn mcp_run_task_batch_and_distill_recall_with_alias() {
     );
     let recall = &responses[1]["result"]["structuredContent"];
     assert_eq!(recall["count"], 1, "{recall}");
-    assert_eq!(recall["rules"][0]["action_template"], "overlay(?file)", "{recall}");
+    assert_eq!(
+        recall["rules"][0]["action_template"], "overlay(?file)",
+        "{recall}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

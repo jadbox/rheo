@@ -2467,9 +2467,9 @@ fn rust_content(file: &str, content: &str, options: GateOptions<'_>) -> Result<E
         );
     };
     let existed = !changed.is_empty()
-        && changed
-            .iter()
-            .all(|changed_name| rheo_reason::adapter::function_slice(&before, changed_name).is_some());
+        && changed.iter().all(|changed_name| {
+            rheo_reason::adapter::function_slice(&before, changed_name).is_some()
+        });
     let worktree = gate_worktree(&root, content, &effective_snapshot_files)?;
     let oracle = oracle_view(
         &test,
@@ -4690,10 +4690,7 @@ fn dirty_tracked_gate_hint(root: &Path, snapshot_files: &[String]) -> Option<Str
         return None;
     }
     let shown: Vec<String> = files.iter().take(5).cloned().collect();
-    let overlay: Vec<String> = shown
-        .iter()
-        .map(|path| format!("\"{path}\""))
-        .collect();
+    let overlay: Vec<String> = shown.iter().map(|path| format!("\"{path}\"")).collect();
     let extra = files.len().saturating_sub(5);
     Some(format!(
         "note: dirty tracked files were not overlaid into the gate worktree: {}{}; pass `snapshot_files:[{}]` if this change depends on them",
@@ -4869,7 +4866,10 @@ fn diff_red(
                             .collect();
                         let line_hint = if first_lines.is_empty() {
                             if b.lines().count() != a.lines().count() {
-                                format!(" (around line {})", b.lines().count().min(a.lines().count()) + 1)
+                                format!(
+                                    " (around line {})",
+                                    b.lines().count().min(a.lines().count()) + 1
+                                )
                             } else {
                                 String::new()
                             }
@@ -5120,13 +5120,17 @@ mod tests {
 
         let before_src = "use std::fs;\n\nfn run() -> usize { 1 }\n".to_string();
         let after_use = "use std::fs;\nuse std::path::{\n    Path,\n    PathBuf,\n};\n\nfn run() -> usize { 1 }\n".to_string();
-        let after_const = "use std::fs;\nconst N: usize = 2;\nfn run() -> usize { 1 }\n".to_string();
+        let after_const =
+            "use std::fs;\nconst N: usize = 2;\nfn run() -> usize { 1 }\n".to_string();
         let mut before = BTreeMap::new();
         let mut after = BTreeMap::new();
         before.insert("src/lib.rs".to_string(), Some(before_src));
         after.insert("src/lib.rs".to_string(), Some(after_use.clone()));
         let red = diff_red(&before, &after, &["src/lib.rs".to_string()]).expect("use-only edit");
-        assert_eq!(red.get("src/lib.rs").and_then(Option::as_deref), Some(after_use.as_str()));
+        assert_eq!(
+            red.get("src/lib.rs").and_then(Option::as_deref),
+            Some(after_use.as_str())
+        );
 
         after.insert("src/lib.rs".to_string(), Some(after_const));
         assert!(diff_red(&before, &after, &["src/lib.rs".to_string()]).is_err());

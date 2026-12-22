@@ -420,14 +420,18 @@ mod tests {
     #[test]
     fn warm_worktree_handles_external_relative_path_dependency() {
         let root = std::env::temp_dir().join(format!("rheo-worktree-ext-{}", std::process::id()));
-        let sibling = root
-            .parent()
-            .unwrap()
-            .join(format!(".rheo-warm-gate-rheo-worktree-ext-{}", std::process::id()));
+        let sibling = root.parent().unwrap().join(format!(
+            ".rheo-warm-gate-rheo-worktree-ext-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&sibling);
         fs::create_dir_all(root.join("src")).expect("src");
-        fs::write(root.join("Cargo.toml"), "[dependencies]\nx = { path = \"../x\" }\n").expect("manifest");
+        fs::write(
+            root.join("Cargo.toml"),
+            "[dependencies]\nx = { path = \"../x\" }\n",
+        )
+        .expect("manifest");
         fs::write(root.join("src/lib.rs"), "pub fn v() -> i64 { 1 }\n").expect("one");
         git_ok(&root, &["init", "-q"]);
         commit(&root, "one");

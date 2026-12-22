@@ -1213,10 +1213,7 @@ fn break_near_tie_by_phrase(outcome: &mut lib::AskOutcome, hint: &str) {
     else {
         return;
     };
-    let first_count = tied_indices
-        .first()
-        .map(|&(_, count)| count)
-        .unwrap_or(0);
+    let first_count = tied_indices.first().map(|&(_, count)| count).unwrap_or(0);
     if best_idx == 0 || best_count <= first_count {
         return;
     }

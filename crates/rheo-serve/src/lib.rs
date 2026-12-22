@@ -4316,9 +4316,8 @@ impl Server {
             lower.trim_end_matches(['?', '.', '!']),
             "recall rules" | "list rules" | "what rules have you learned"
         ) {
-            let rules =
-                rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
-                    .unwrap_or_default();
+            let rules = rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
+                .unwrap_or_default();
             let text = if rules.is_empty() {
                 "recalled: 0 rules for party `serve`".to_string()
             } else {
@@ -12615,7 +12614,10 @@ mod tests {
         let Intent::Direct(nat_payload) = natural else {
             panic!("expected direct remember_fix payload");
         };
-        assert_eq!(nat_payload["action_template"], "What is ?subject?", "{nat_payload}");
+        assert_eq!(
+            nat_payload["action_template"], "What is ?subject?",
+            "{nat_payload}"
+        );
 
         let recalled = service
             .holon_task_or_distill_answer("recall rules", true)
@@ -12634,7 +12636,10 @@ mod tests {
         let Intent::Direct(batch_payload) = batch else {
             panic!("expected direct batch payload");
         };
-        assert_eq!(batch_payload["kind"], "task_batch_preview", "{batch_payload}");
+        assert_eq!(
+            batch_payload["kind"], "task_batch_preview",
+            "{batch_payload}"
+        );
         assert_eq!(batch_payload["previewed"], 2, "{batch_payload}");
 
         let mut refused = json!({

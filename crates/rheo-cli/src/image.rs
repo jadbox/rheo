@@ -2935,7 +2935,9 @@ fn box_check(text: &str, (width, height): (u32, u32)) -> (String, BoxStats) {
                     a <= 1000 && b <= 1000 && c <= 1000 && d <= 1000
                 }) && (width < 1000 || height < 1000);
                 if looks_normalized {
-                    format!("{base} (values in 0..=1000 often indicate normalized coords, not pixels)")
+                    format!(
+                        "{base} (values in 0..=1000 often indicate normalized coords, not pixels)"
+                    )
                 } else {
                     base
                 }

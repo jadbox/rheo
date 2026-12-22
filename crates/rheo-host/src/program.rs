@@ -573,7 +573,13 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         let listings = code_listings(&lines);
         let witnesses = effect_witnesses(&lines, &listings[0]);
-        for api in ["hash_map", "arc_new", "mutex_new", "fs_write", "command_new"] {
+        for api in [
+            "hash_map",
+            "arc_new",
+            "mutex_new",
+            "fs_write",
+            "command_new",
+        ] {
             assert!(
                 witnesses.iter().any(|w| w.api == api),
                 "missing cue {api}: {witnesses:?}"

@@ -848,7 +848,11 @@ fn train_library_skip_existing_processes_only_newly_added_books() {
         ],
         &envs,
     );
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     let first_json = json(&first);
     assert_eq!(first_json["analyzed"], 1, "{first_json}");
 
@@ -863,7 +867,11 @@ fn train_library_skip_existing_processes_only_newly_added_books() {
         ],
         &envs,
     );
-    assert!(repeat.status.success(), "{}", String::from_utf8_lossy(&repeat.stderr));
+    assert!(
+        repeat.status.success(),
+        "{}",
+        String::from_utf8_lossy(&repeat.stderr)
+    );
     let repeat_json = json(&repeat);
     assert_eq!(repeat_json["analyzed"], 0, "{repeat_json}");
     assert_eq!(repeat_json["skipped"], 1, "{repeat_json}");
@@ -886,7 +894,11 @@ fn train_library_skip_existing_processes_only_newly_added_books() {
         ],
         &envs,
     );
-    assert!(added.status.success(), "{}", String::from_utf8_lossy(&added.stderr));
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
     let added_json = json(&added);
     assert_eq!(added_json["analyzed"], 1, "{added_json}");
     assert_eq!(added_json["skipped"], 1, "{added_json}");

@@ -2044,9 +2044,8 @@ fn extract_outline_theory_book(
         }
         builder.add_concept(&name, kind);
         let title = block.title.trim();
-        let short_heading = !title.is_empty()
-            && !title.ends_with('.')
-            && title.split_whitespace().count() <= 6;
+        let short_heading =
+            !title.is_empty() && !title.ends_with('.') && title.split_whitespace().count() <= 6;
         if short_heading {
             builder.add_relation("has_component", &head_name, &name);
         }
@@ -4269,7 +4268,11 @@ mod tests {
         assert!(domain_names_similar_legacy("logic", "formal_logic"));
         assert!(domain_names_similar("logic", "formal_logic"));
         assert_eq!(
-            derive_head("library:ods.txt", "", &["Open Data Structures (in pseudocode)"]),
+            derive_head(
+                "library:ods.txt",
+                "",
+                &["Open Data Structures (in pseudocode)"]
+            ),
             "structures"
         );
     }

@@ -197,10 +197,8 @@ mod tests {
 
     #[test]
     fn trailing_shape_question_falls_back_when_the_model_snapshot_fails() {
-        let dir = std::env::temp_dir().join(format!(
-            "rheo-writing-broken-model-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rheo-writing-broken-model-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("model dir");
         std::fs::write(dir.join("domain-model.rheom"), "not json").expect("broken model");

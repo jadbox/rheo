@@ -165,7 +165,11 @@ pub fn should_enter_writing(
     let Some(goal) = rheo_reason::form_document::parse_writing_goal(&prompt.raw) else {
         return false;
     };
-    let Some(topic) = goal.topic.as_deref().filter(|topic| !topic.trim().is_empty()) else {
+    let Some(topic) = goal
+        .topic
+        .as_deref()
+        .filter(|topic| !topic.trim().is_empty())
+    else {
         return false;
     };
     let Ok(snapshot) = form_model::load_snapshot(explicit_model) else {

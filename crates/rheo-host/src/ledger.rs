@@ -297,16 +297,19 @@ pub fn compact(dir: &Path) -> Result<(usize, u64, u64), String> {
     }
     save(dir, &compacted)?;
     let find_obs = |model: &str, source: &str, hash: &str| -> Option<String> {
-        compacted.events.iter().find_map(|record| match &record.event {
-            LearningEvent::Observe { observe }
-                if observe.model == model
-                    && observe.source == source
-                    && observe.source_hash == hash =>
-            {
-                Some(record.id.clone())
-            }
-            _ => None,
-        })
+        compacted
+            .events
+            .iter()
+            .find_map(|record| match &record.event {
+                LearningEvent::Observe { observe }
+                    if observe.model == model
+                        && observe.source == source
+                        && observe.source_hash == hash =>
+                {
+                    Some(record.id.clone())
+                }
+                _ => None,
+            })
     };
     if let Some(mut manifest) = crate::model::load_manifest(dir)? {
         for (key, row) in &mut manifest.sources {
@@ -751,7 +754,9 @@ impl LearningLedger {
     pub fn holomovement_digest(&self) -> String {
         let mut layers = std::collections::BTreeMap::new();
         for record in self.events.iter().rev() {
-            if let LearningEvent::Projection { model, model_id, .. } = &record.event
+            if let LearningEvent::Projection {
+                model, model_id, ..
+            } = &record.event
                 && !layers.contains_key(model)
             {
                 layers.insert(model.clone(), model_id.clone());
@@ -1441,7 +1446,9 @@ mod tests {
         compacted.verify().expect("verify");
         assert_eq!(compacted.events.len(), 2);
         assert_eq!(
-            compacted.fold_holon_projection("shape-model").map(|(id, _)| id),
+            compacted
+                .fold_holon_projection("shape-model")
+                .map(|(id, _)| id),
             Some("new".to_string())
         );
         assert_eq!(compacted.observations(Some("domain-model")).len(), 1);
@@ -1686,10 +1693,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let learned = rheo_reason::learned::LearnedContext::default();
         let sentinel = "PROJECT_ZEPHYR_SECRET_42";
-        let (_, first) = observe_prompt_participation(&dir, sentinel, &learned, None)
-            .expect("observe prompt");
-        let (_, again) = observe_prompt_participation(&dir, sentinel, &learned, None)
-            .expect("replay prompt");
+        let (_, first) =
+            observe_prompt_participation(&dir, sentinel, &learned, None).expect("observe prompt");
+        let (_, again) =
+            observe_prompt_participation(&dir, sentinel, &learned, None).expect("replay prompt");
         assert_eq!(first, again);
         record_unresolved(&dir, sentinel, "model_unmatched", "domain_test")
             .expect("record unresolved");
@@ -1698,13 +1705,21 @@ mod tests {
         assert!(!raw.contains("SECRET_42"), "raw sentinel leaked: {raw}");
         let ledger = load(&dir).unwrap().unwrap();
         ledger.verify().unwrap();
-        assert!(ledger.queries().iter().all(|query| {
-            crate::privacy::is_hashed_query_key(&query.query_key)
-        }));
-        assert!(ledger.unresolved_questions().iter().all(|(key, tokens, ..)| {
-            crate::privacy::is_hashed_query_key(key)
-                && tokens.iter().all(|token| token.starts_with("gap:"))
-        }));
+        assert!(
+            ledger
+                .queries()
+                .iter()
+                .all(|query| { crate::privacy::is_hashed_query_key(&query.query_key) })
+        );
+        assert!(
+            ledger
+                .unresolved_questions()
+                .iter()
+                .all(|(key, tokens, ..)| {
+                    crate::privacy::is_hashed_query_key(key)
+                        && tokens.iter().all(|token| token.starts_with("gap:"))
+                })
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

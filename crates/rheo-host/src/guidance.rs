@@ -300,7 +300,10 @@ pub fn build(value: &Value, question: Option<&str>) -> Guidance {
                 push_unique(
                     &mut assumptions,
                     &mut assumption_seen,
-                    format!("Form `{form}` assumes no counterexample: {}.", clean_detail(falsifier)),
+                    format!(
+                        "Form `{form}` assumes no counterexample: {}.",
+                        clean_detail(falsifier)
+                    ),
                     MAX_ASSUMPTIONS,
                 );
             }

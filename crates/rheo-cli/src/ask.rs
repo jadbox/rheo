@@ -3801,7 +3801,11 @@ fn maybe_order_question(options: &mut Options) -> Option<u8> {
         let lower = question.to_ascii_lowercase();
         let asks_catalog = ["form", "forms", "pattern", "patterns", "catalog"]
             .iter()
-            .any(|cue| lower.split(|ch: char| !ch.is_alphanumeric()).any(|w| w == *cue));
+            .any(|cue| {
+                lower
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .any(|w| w == *cue)
+            });
         if !asks_catalog {
             return None;
         }

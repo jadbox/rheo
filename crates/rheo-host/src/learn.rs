@@ -399,7 +399,9 @@ pub fn library_inputs() -> Result<Vec<TrainInput>, String> {
 /// Collect global library documents whose canonical `library:*` key is not in
 /// `skip`, avoiding reading and hashing already-scanned books from disk.
 /// Returns `(inputs, skipped_count)`.
-pub fn library_inputs_excluding(skip: &BTreeSet<String>) -> Result<(Vec<TrainInput>, usize), String> {
+pub fn library_inputs_excluding(
+    skip: &BTreeSet<String>,
+) -> Result<(Vec<TrainInput>, usize), String> {
     let entries = rheo_library::enumerate()?;
     let mut inputs = Vec::new();
     let mut skipped = 0usize;

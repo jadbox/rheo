@@ -1654,7 +1654,9 @@ fn extract_usage(text: &str) -> Result<Vec<ShapeDraft>, String> {
         }
         if let Some(files) = row.get("files").and_then(Value::as_array) {
             file_count += files.len();
-            for file in files.iter().filter_map(|item| item.get("path").and_then(Value::as_str))
+            for file in files
+                .iter()
+                .filter_map(|item| item.get("path").and_then(Value::as_str))
             {
                 let path = Path::new(file);
                 file_classes.insert(if is_code_path(path) {
@@ -2913,7 +2915,10 @@ mod tests {
         assert_eq!(pattern["row_kinds"], json!(["update"]), "{pattern}");
         let text = pattern.to_string();
         for leaked in ["AcmeVault", "acme", "/private", "plan_guard_one"] {
-            assert!(!text.contains(leaked), "usage pattern leaked {leaked}: {text}");
+            assert!(
+                !text.contains(leaked),
+                "usage pattern leaked {leaked}: {text}"
+            );
         }
     }
 
