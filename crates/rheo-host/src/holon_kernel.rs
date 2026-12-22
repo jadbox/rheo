@@ -509,10 +509,19 @@ pub fn looks_like_doc_generation_task(text: &str) -> bool {
 /// Build a read-only grounded doc projection from real functions in `file`
 /// (no invented prose, exact observed signatures + line spans).
 pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, String)> {
-    let full = root.join(file);
+    let candidate = Path::new(file);
+    let full = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        root.join(candidate)
+    };
     let source = std::fs::read_to_string(&full).ok()?;
+    let rel = full
+        .strip_prefix(root)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| file.to_string());
     let mut lines = vec![
-        format!("# `{file}`"),
+        format!("# `{rel}`"),
         String::new(),
         "Grounded API index (Observed signatures).".to_string(),
         String::new(),
@@ -529,11 +538,11 @@ pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, Strin
         count += 1;
     }
     let doc = format!(
-        "{}\n\nSource: `{file}` ({count} observed function(s); {lines_len} lines).\n",
+        "{}\n\nSource: `{rel}` ({count} observed function(s); {lines_len} lines).\n",
         lines.join("\n"),
         lines_len = source.lines().count()
     );
-    Some((doc, file.to_string()))
+    Some((doc, rel))
 }
 
 /// One pure turn kernel shared across CLI (`ask`), MCP (`ask`/`agent_task`),
@@ -541,8 +550,22 @@ pub fn build_grounded_code_doc(root: &Path, file: &str) -> Option<(String, Strin
 /// surface (normal prose QA, review, discourse, etc.).
 pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
     if input.source.is_none() && looks_like_doc_generation_task(input.prompt) {
-        let (file, _) = holon_router::extract_task_file_and_symbol(input.prompt);
-        if let Some(file) = file
+        let target = holon_router::extract_task_file_and_symbol(input.prompt)
+            .0
+            .or_else(|| {
+                input
+                    .prompt
+                    .split_whitespace()
+                    .find(|tok| {
+                        let c = tok.trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')']);
+                        c.starts_with('/') && (c.ends_with(".rs") || c.ends_with(".md"))
+                    })
+                    .map(|s| {
+                        s.trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')'])
+                            .to_string()
+                    })
+            });
+        if let Some(file) = target
             && let Some((doc, source)) = build_grounded_code_doc(input.root, &file)
         {
             return Some(TurnOutcome {
