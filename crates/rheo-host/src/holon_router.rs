@@ -1193,6 +1193,7 @@ pub fn classify_task_intent(text: &str, source: Option<&str>) -> Option<TaskInte
             | "learned rules"
             | "what rules have you learned"
             | "what fixes have you learned"
+            | "what have you learned"
     ) {
         return Some(TaskIntent::RecallRules);
     }
@@ -2278,6 +2279,10 @@ mod tests {
         );
         assert_eq!(
             classify_task_intent("what rules have you learned?", None),
+            Some(TaskIntent::RecallRules)
+        );
+        assert_eq!(
+            classify_task_intent("What have you learned?", None),
             Some(TaskIntent::RecallRules)
         );
         assert_eq!(
