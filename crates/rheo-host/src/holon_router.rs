@@ -1547,6 +1547,10 @@ pub fn learn_directory(
     } else {
         walk_learn_files(&target_path, &mut files);
     }
+    let mut pool = privacy::load_staging(model_dir)?;
+    let party_ref = privacy::blind_party(party);
+    let safe_origin = privacy::safe_origin_label(&format!("session:{party}"));
+    let mut dirty = false;
     let mut files_scanned = 0usize;
     let mut forms_enfolded = 0usize;
     for path in &files {
@@ -1555,11 +1559,24 @@ pub fn learn_directory(
         };
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         let kind = if ext == "rs" { "code" } else { "prose" };
-        let outcomes = enfold_from_content(model_dir, party, kind, &text)?;
+        let (outcomes, changed) =
+            enfold_into_pool(&mut pool, &party_ref, &safe_origin, kind, &text);
+        dirty |= changed;
         files_scanned += 1;
         forms_enfolded += outcomes.len();
     }
-    let (latent, active, quiescent) = privacy::field_counts(model_dir)?;
+    if dirty {
+        privacy::save_staging(model_dir, &pool)?;
+    }
+    let (mut latent, mut active, mut quiescent) = (0usize, 0usize, 0usize);
+    for mut rec in pool.records {
+        rec.recompute_activity();
+        match rec.activity {
+            privacy::FormActivity::Latent => latent += 1,
+            privacy::FormActivity::Active => active += 1,
+            privacy::FormActivity::Quiescent => quiescent += 1,
+        }
+    }
     let digest = format!(
         "learned `{target}`: {files_scanned} file(s), {forms_enfolded} form observation(s) -> field: {latent} latent, {active} active, {quiescent} quiescent"
     );
@@ -2470,6 +2487,143 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         default_acceptance: "skips ignored dirs, sorts deterministically, and respects max_files cap",
         default_tests: &["skips_ignored_dirs", "respects_max_files_cap", "is_sorted"],
     },
+    CodeFormTemplate {
+        shape: "parse_ast_project_ir",
+        slots: &["?source", "?ast", "?ir", "?spans", "?err"],
+        skeleton: &[
+            "parse ?source into syntax tree ?ast",
+            "walk ?ast and lower nodes into normalized ?ir",
+            "attach exact ?spans to every lowered node",
+            "keep unparsed regions labelled or return ?err",
+        ],
+        principle: "keep language adapters thin: parse syntax into one shared span-preserving IR",
+        law_tags: &["modularity", "provenance", "precision"],
+        match_keywords: &["ast", "parser", "lower", "ir", "adapter", "syntax", "lexer"],
+        prose_all: &["adapter", "syntax"],
+        code_all: &["tree_sitter", "lower"],
+        default_inputs: "source: &str",
+        default_outputs: "Result<IrNode, String>",
+        default_acceptance: "valid syntax lowers with spans; invalid input returns named Err without panicking",
+        default_tests: &["lowers_valid_source_with_spans", "refuses_invalid_syntax"],
+    },
+    CodeFormTemplate {
+        shape: "diff_patch_apply_rollback",
+        slots: &["?target", "?patch", "?backup", "?oracle", "?err"],
+        skeleton: &[
+            "verify before-hash of ?target matches ?patch",
+            "snapshot ?backup before-image",
+            "apply ?patch and run ?oracle",
+            "restore ?backup byte-for-byte if ?oracle fails",
+        ],
+        principle: "make mutations reversible: verify hash, snapshot before-image, apply, rollback on red oracle",
+        law_tags: &["durability", "safety", "testing"],
+        match_keywords: &["rollback", "undo", "backup", "restore", "patch", "migrate"],
+        prose_all: &["rollback", "snapshot"],
+        code_all: &["before_hash", "restore"],
+        default_inputs: "target: &Path, patch: &Patch",
+        default_outputs: "Result<Receipt, String>",
+        default_acceptance: "green oracle keeps patch and emits receipt; red oracle restores exact before bytes",
+        default_tests: &["commits_on_green_oracle", "restores_exact_bytes_on_red"],
+    },
+    CodeFormTemplate {
+        shape: "cli_flag_parse_validate",
+        slots: &["?argv", "?opts", "?err"],
+        skeleton: &[
+            "iterate ?argv tokens in order",
+            "parse known flags with required values into ?opts",
+            "reject unknown flags or missing values with ?err",
+            "return validated ?opts with safe defaults",
+        ],
+        principle: "parse CLI flags strictly into a typed options struct and reject unknown flags by name",
+        law_tags: &["contract", "precision", "soundness"],
+        match_keywords: &["flags", "argv", "args", "cli", "subcommand", "options"],
+        prose_all: &["unknown flag"],
+        code_all: &["args[", "--json"],
+        default_inputs: "args: &[String]",
+        default_outputs: "Result<Options, String>",
+        default_acceptance: "valid flags populate typed options; unknown flag or missing value returns Err",
+        default_tests: &[
+            "parses_valid_flags",
+            "rejects_unknown_flag",
+            "rejects_missing_value",
+        ],
+    },
+    CodeFormTemplate {
+        shape: "http_json_envelope_handler",
+        slots: &["?req", "?payload", "?resp", "?err"],
+        skeleton: &[
+            "validate HTTP method and parse JSON body into ?payload",
+            "delegate to shared core domain handler",
+            "wrap result or refusal in uniform status/reason/data envelope",
+            "return typed HTTP status and JSON ?resp",
+        ],
+        principle: "keep HTTP endpoints thin wrappers returning one uniform JSON envelope over the shared core",
+        law_tags: &["modularity", "contract", "simplicity"],
+        match_keywords: &[
+            "http", "endpoint", "api", "server", "webhook", "json", "request",
+        ],
+        prose_all: &["envelope", "endpoint"],
+        code_all: &["/v1/", "serde_json::from_"],
+        default_inputs: "req: &Request",
+        default_outputs: "Reply",
+        default_acceptance: "malformed JSON returns 4xx refusal envelope; valid request returns uniform JSON envelope",
+        default_tests: &["rejects_malformed_json", "returns_uniform_envelope"],
+    },
+    CodeFormTemplate {
+        shape: "stream_bounded_buffer",
+        slots: &["?stream", "?cap", "?buf", "?truncated"],
+        skeleton: &[
+            "read chunks from ?stream into ?buf",
+            "stop appending when byte or line count reaches ?cap",
+            "set ?truncated flag and preserve explicit tail/marker",
+            "return bounded ?buf without unbounded memory growth",
+        ],
+        principle: "bound streaming or file reads explicitly and mark truncation instead of risking OOM",
+        law_tags: &["bounds", "durability"],
+        match_keywords: &[
+            "stream",
+            "buffer",
+            "truncate",
+            "read_exact",
+            "tail",
+            "chunk",
+        ],
+        prose_all: &["truncate", "bound"],
+        code_all: &["read_exact(", "take("],
+        default_inputs: "input: &str, max_bytes: usize",
+        default_outputs: "(String, bool)",
+        default_acceptance: "inputs within cap pass unchanged; oversize inputs truncate cleanly with flag set",
+        default_tests: &[
+            "keeps_input_under_cap",
+            "truncates_oversize_input_with_flag",
+        ],
+    },
+    CodeFormTemplate {
+        shape: "idempotent_upsert_merge",
+        slots: &["?collection", "?item", "?key"],
+        skeleton: &[
+            "compute canonical ?key for ?item",
+            "if ?key exists merge provenance/metadata without duplicating",
+            "else insert ?item into ?collection",
+            "keep ?collection canonically ordered",
+        ],
+        principle: "deduplicate by canonical identity and merge provenance so repeated ingestion is idempotent",
+        law_tags: &["idempotence", "determinism", "provenance"],
+        match_keywords: &[
+            "upsert",
+            "dedup",
+            "merge",
+            "insert",
+            "idempotent",
+            "registry",
+        ],
+        prose_all: &["idempotent", "merge"],
+        code_all: &["entry(", "or_insert"],
+        default_inputs: "item: Item",
+        default_outputs: "bool",
+        default_acceptance: "inserting an identical item twice yields one entry with merged provenance",
+        default_tests: &["inserts_new_item", "merges_duplicate_idempotently"],
+    },
 ];
 
 fn infer_module_name(task: &str) -> String {
@@ -2748,8 +2902,91 @@ pub struct MatchedCodePlan {
     pub governing_laws: Vec<String>,
 }
 
-/// Extract strictly delexicalized universal forms AND cross-language code forms
-/// from prose or code at `k = 1` (no unit test required, zero raw paths/quotes).
+/// Dynamic, delexicalized structural-principle extractor for arbitrary unseen
+/// prose books (history, medicine, law, science, philosophy). Captures only
+/// abstract reasoning frame shapes — zero raw sentences, quotes, or names.
+pub fn extract_prose_principles(text: &str) -> Vec<BlindedCandidate> {
+    struct FrameCue {
+        shape: &'static str,
+        tag: &'static str,
+        principle: &'static str,
+        any: &'static [&'static str],
+    }
+    const FRAMES: &[FrameCue] = &[
+        FrameCue {
+            shape: "frame_conditional_norm",
+            tag: "normative",
+            principle: "distinguish conditional obligations (when/if X, must/should Y) from unconditional facts",
+            any: &[
+                "must only",
+                "should always",
+                "if and only if",
+                "provided that",
+            ],
+        },
+        FrameCue {
+            shape: "frame_definition_schema",
+            tag: "definition",
+            principle: "anchor key terms via explicit definitional clauses (is defined as / refers to / consists of)",
+            any: &["is defined as", "refers to", "consists of", "known as"],
+        },
+        FrameCue {
+            shape: "frame_causal_mechanism",
+            tag: "mechanism",
+            principle: "represent causal relations explicitly (causes / produces / prevents / regulates)",
+            any: &[
+                "causes ",
+                "produces ",
+                "prevents ",
+                "regulates ",
+                "leads to ",
+            ],
+        },
+        FrameCue {
+            shape: "frame_contrastive_distinction",
+            tag: "contrast",
+            principle: "preserve explicit contrasts (rather than / instead of / in contrast to) so alternatives do not merge",
+            any: &[
+                "rather than ",
+                "instead of ",
+                "in contrast to ",
+                "not merely ",
+            ],
+        },
+        FrameCue {
+            shape: "frame_bound_invariant",
+            tag: "bounds",
+            principle: "record explicit quantitative bounds (at least / at most / no more than) as invariants",
+            any: &["at least ", "at most ", "no more than ", "bounded by "],
+        },
+        FrameCue {
+            shape: "frame_exception_boundary",
+            tag: "boundary",
+            principle: "preserve exception clauses (except when / unless / does not apply) alongside general rules",
+            any: &["except when ", "unless ", "does not apply", "only when "],
+        },
+    ];
+    let lower = text.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for frame in FRAMES {
+        let hits = frame.any.iter().filter(|cue| lower.contains(*cue)).count();
+        if hits > 0 {
+            out.push(BlindedCandidate {
+                kind: "book_principle".to_string(),
+                pattern: json!({
+                    "shape": frame.shape,
+                    "principle": frame.principle,
+                    "source_kind": "prose",
+                }),
+                tags: BTreeSet::from([frame.tag.to_string(), frame.shape.to_string()]),
+            });
+        }
+    }
+    out
+}
+
+/// Extract strictly delexicalized universal forms, cross-language code forms,
+/// and dynamic prose principle frames at `k = 1` (zero raw paths/quotes).
 pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCandidate> {
     let lower = text.to_ascii_lowercase();
     let mut forms = Vec::new();
@@ -2798,22 +3035,23 @@ pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCan
             });
         }
     }
+    if source_kind == "prose" {
+        forms.extend(extract_prose_principles(text));
+    }
     forms
 }
 
-/// One unified folding entry point shared by `read`, `ask "train ./"`, and
-/// `rheo train library`. Records privacy-safe provenance (`library:<name>` or
-/// `session:<blind_id>`) and activates `Latent -> Active` symmetrically across
-/// `prose` <-> `code` (`DocCodeMatch`).
-pub fn enfold_source(
-    model_dir: &Path,
-    party: &str,
-    origin: &str,
+/// Pure in-memory enfoldment step into an already-loaded `StagingPool`.
+/// Returns `(outcomes, dirty)` so batch callers (`learn_directory`, `rheo train`)
+/// perform exactly ONE load + ONE atomic save instead of O(files * forms) I/O.
+pub fn enfold_into_pool(
+    pool: &mut privacy::StagingPool,
+    party_ref: &str,
+    safe_origin: &str,
     source_kind: &str,
     text: &str,
-) -> Result<Vec<(String, privacy::FormActivity)>, String> {
+) -> (Vec<(String, privacy::FormActivity)>, bool) {
     let extracted = extract_structural_forms(source_kind, text);
-    let mut pool = privacy::load_staging(model_dir)?;
     let mut outcomes = Vec::with_capacity(extracted.len());
     let mut dirty = false;
     for candidate in extracted {
@@ -2844,15 +3082,68 @@ pub fn enfold_source(
                 rec.recompute_activity();
             }
         }
-        if dirty {
-            privacy::save_staging(model_dir, &pool)?;
-            dirty = false;
-        }
         let channel = opposite_channel_match.then_some(privacy::CorroborationChannel::DocCodeMatch);
-        let activity =
-            privacy::enfold_form_with_origin(model_dir, party, &candidate, channel, origin)?;
-        pool = privacy::load_staging(model_dir)?;
-        outcomes.push((shape, activity));
+        if let Some(existing) = pool
+            .records
+            .iter_mut()
+            .find(|rec| rec.candidate == candidate)
+        {
+            if existing.parties.insert(party_ref.to_string()) {
+                dirty = true;
+            }
+            if existing.source_refs.insert(safe_origin.to_string()) {
+                dirty = true;
+            }
+            if let Some(ch) = channel
+                && existing.channels.insert(ch)
+            {
+                dirty = true;
+            }
+            let prev = existing.activity;
+            existing.recompute_activity();
+            if existing.activity != prev {
+                dirty = true;
+            }
+            outcomes.push((shape, existing.activity));
+        } else {
+            let mut channels = BTreeSet::new();
+            if let Some(ch) = channel {
+                channels.insert(ch);
+            }
+            let mut record = privacy::StagingRecord {
+                candidate,
+                parties: BTreeSet::from([party_ref.to_string()]),
+                activity: privacy::FormActivity::Latent,
+                channels,
+                counterexamples: Vec::new(),
+                source_refs: BTreeSet::from([safe_origin.to_string()]),
+            };
+            record.recompute_activity();
+            let activity = record.activity;
+            pool.records.push(record);
+            dirty = true;
+            outcomes.push((shape, activity));
+        }
+    }
+    (outcomes, dirty)
+}
+
+/// One unified folding entry point shared by `read`, `ask "train ./"`, and
+/// `rheo train library`. Loads once and writes once (only when changed).
+pub fn enfold_source(
+    model_dir: &Path,
+    party: &str,
+    origin: &str,
+    source_kind: &str,
+    text: &str,
+) -> Result<Vec<(String, privacy::FormActivity)>, String> {
+    let mut pool = privacy::load_staging(model_dir)?;
+    let party_ref = privacy::blind_party(party);
+    let safe_origin = privacy::safe_origin_label(origin);
+    let (outcomes, dirty) =
+        enfold_into_pool(&mut pool, &party_ref, &safe_origin, source_kind, text);
+    if dirty {
+        privacy::save_staging(model_dir, &pool)?;
     }
     Ok(outcomes)
 }

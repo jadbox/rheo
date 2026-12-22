@@ -236,30 +236,39 @@ pub(crate) fn train_command(args: &[String]) -> Result<ExitCode, String> {
                 .then(|| PathBuf::from("domains/catalog.json"))
                 .filter(|path| path.is_file())
         });
-        // Unified folding path: enfold universal laws and cross-language code
-        // forms from the exact same `inputs` handed to domain training.
+        // Unified folding path: enfold universal laws, cross-language code
+        // forms, and prose principle frames in one batched load/save.
         let is_library = domain_source.as_deref() == Some("library");
-        for input in &inputs {
-            let Ok(ref text) = input.content else {
-                continue;
-            };
-            let origin = if is_library {
-                format!("library:{}", input.key)
-            } else {
-                "session:train".to_string()
-            };
-            let source_kind = if input.kind == "code" {
-                "code"
-            } else {
-                "prose"
-            };
-            let _ = rheo_host::holon_router::enfold_source(
-                &dir,
-                if is_library { "library" } else { "train" },
-                &origin,
-                source_kind,
-                text,
-            );
+        if let Ok(mut pool) = rheo_host::privacy::load_staging(&dir) {
+            let party_ref =
+                rheo_host::privacy::blind_party(if is_library { "library" } else { "train" });
+            let mut dirty = false;
+            for input in &inputs {
+                let Ok(ref text) = input.content else {
+                    continue;
+                };
+                let origin = rheo_host::privacy::safe_origin_label(&if is_library {
+                    format!("library:{}", input.key)
+                } else {
+                    "session:train".to_string()
+                });
+                let source_kind = if input.kind == "code" {
+                    "code"
+                } else {
+                    "prose"
+                };
+                let (_, changed) = rheo_host::holon_router::enfold_into_pool(
+                    &mut pool,
+                    &party_ref,
+                    &origin,
+                    source_kind,
+                    text,
+                );
+                dirty |= changed;
+            }
+            if dirty {
+                let _ = rheo_host::privacy::save_staging(&dir, &pool);
+            }
         }
         let mut accepted = Vec::new();
         let report = if inputs.is_empty() && skipped_existing > 0 {
