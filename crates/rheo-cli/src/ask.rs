@@ -1389,8 +1389,11 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
         if source.is_none() && rheo_host::holon_router::looks_like_coding_task(question) {
             let root = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
             let model_dir = rheo_host::privacy::model_dir_for(Some(&root));
-            let diag =
-                rheo_host::holon_router::diagnose_unsolved_task(question, model_dir.as_deref());
+            let diag = rheo_host::holon_router::diagnose_unsolved_task_at(
+                question,
+                Some(&root),
+                model_dir.as_deref(),
+            );
             if as_json {
                 crate::json_out::print(
                     serde_json::json!({
@@ -1410,10 +1413,13 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
             } else {
                 println!("refused ({}): {}", diag.reason_code, diag.summary);
                 if let Some(ref spec) = diag.inferred_spec {
-                    println!("  target: {} (inferred)", spec.target);
-                    println!("  inputs: {} (inferred)", spec.inputs);
-                    println!("  outputs: {} (inferred)", spec.outputs);
+                    println!("  target: {} ({})", spec.target, spec.source_basis);
+                    println!("  inputs: {} ({})", spec.inputs, spec.source_basis);
+                    println!("  outputs: {} ({})", spec.outputs, spec.source_basis);
                     println!("  self-verify tests: {}", spec.tests.join(", "));
+                    for note in &spec.assumptions {
+                        println!("  note: {note}");
+                    }
                 } else {
                     for item in &diag.missing {
                         println!("  - missing: {item}");

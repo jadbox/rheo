@@ -1146,9 +1146,242 @@ pub struct LearnDirReport {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObservedSignature {
+    pub file: String,
+    pub symbol: String,
+    pub receiver: Option<String>,
+    pub params: Vec<(String, String)>,
+    pub return_type: Option<String>,
+    pub is_async: bool,
+    pub is_pub: bool,
+    pub result_ok: Option<String>,
+    pub result_err: Option<String>,
+    pub option_inner: Option<String>,
+}
+
+fn split_top_level(input: &str, sep: char) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut depth_angle = 0i32;
+    let mut depth_paren = 0i32;
+    let mut depth_bracket = 0i32;
+    let mut start = 0usize;
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '<' => depth_angle += 1,
+            '>' => depth_angle = (depth_angle - 1).max(0),
+            '(' => depth_paren += 1,
+            ')' => depth_paren = (depth_paren - 1).max(0),
+            '[' => depth_bracket += 1,
+            ']' => depth_bracket = (depth_bracket - 1).max(0),
+            c if c == sep && depth_angle == 0 && depth_paren == 0 && depth_bracket == 0 => {
+                let piece = input[start..idx].trim();
+                if !piece.is_empty() {
+                    parts.push(piece.to_string());
+                }
+                start = idx + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    let tail = input[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail.to_string());
+    }
+    parts
+}
+
+fn unwrap_generic(ty: &str, wrapper: &str) -> Option<String> {
+    let trimmed = ty.trim();
+    let rest = trimmed.strip_prefix(&format!("{wrapper}<")).or_else(|| {
+        trimmed
+            .rsplit_once("::")
+            .and_then(|(_, tail)| tail.strip_prefix(&format!("{wrapper}<")))
+    })?;
+    let inner = rest.strip_suffix('>')?;
+    Some(inner.trim().to_string())
+}
+
+/// Extract referenced file path and method/function symbol from a task prompt
+/// (e.g. `"add data caching to query method in SQL.rs"` -> `("SQL.rs", "query")`).
+pub fn extract_task_file_and_symbol(task: &str) -> (Option<String>, Option<String>) {
+    let mut file: Option<String> = None;
+    for token in task.split_whitespace() {
+        let clean = token.trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')', ':']);
+        if (clean.ends_with(".rs")
+            || clean.ends_with(".ts")
+            || clean.ends_with(".js")
+            || clean.ends_with(".py")
+            || clean.ends_with(".go")
+            || clean.ends_with(".wgsl"))
+            && !clean.is_empty()
+        {
+            file = Some(clean.to_string());
+            break;
+        }
+    }
+    let tokens: Vec<&str> = task.split_whitespace().collect();
+    let mut symbol: Option<String> = None;
+    for idx in 0..tokens.len() {
+        let word = tokens[idx]
+            .trim_matches(['`', '"', '\'', ',', ';', '.'])
+            .to_ascii_lowercase();
+        if matches!(word.as_str(), "method" | "function" | "fn") {
+            if idx > 0 {
+                let prev = tokens[idx - 1].trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')']);
+                if !prev.is_empty()
+                    && !matches!(
+                        prev.to_ascii_lowercase().as_str(),
+                        "a" | "an" | "the" | "to" | "for" | "in" | "of" | "new" | "this"
+                    )
+                    && !prev.ends_with(".rs")
+                {
+                    symbol = Some(prev.to_string());
+                    break;
+                }
+            }
+            if idx + 1 < tokens.len() {
+                let next = tokens[idx + 1].trim_matches(['`', '"', '\'', ',', ';', '.', '(', ')']);
+                if !next.is_empty()
+                    && !matches!(
+                        next.to_ascii_lowercase().as_str(),
+                        "in" | "from" | "of" | "to"
+                    )
+                    && !next.ends_with(".rs")
+                {
+                    symbol = Some(next.to_string());
+                    break;
+                }
+            }
+        }
+    }
+    (file, symbol)
+}
+
+/// Parse a Rust function/method signature directly from source text, keeping
+/// receiver, real parameter `(name, type)` pairs, return type, `async`/`pub`,
+/// and unwrapped `Result<Ok, Err>` / `Option<T>`.
+pub fn parse_rust_signature(file: &str, source: &str, symbol: &str) -> Option<ObservedSignature> {
+    let bare = symbol.rsplit("::").next().unwrap_or(symbol);
+    let needle = format!("fn {bare}");
+    let mut header_start = None;
+    for (line_idx, line) in source.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some(pos) = line.find(&needle) {
+            let after = line[pos + needle.len()..].chars().next().unwrap_or(' ');
+            if after == '(' || after == '<' || after.is_whitespace() {
+                header_start = Some(
+                    source
+                        .lines()
+                        .take(line_idx)
+                        .map(|l| l.len() + 1)
+                        .sum::<usize>(),
+                );
+                break;
+            }
+        }
+    }
+    let start = header_start?;
+    let tail = &source[start..];
+    let body_idx = tail
+        .find('{')
+        .or_else(|| tail.find(';'))
+        .unwrap_or(tail.len());
+    let header = tail[..body_idx].replace('\n', " ");
+    let fn_pos = header.find(&needle)?;
+    let prefix = header[..fn_pos].trim();
+    let is_async = prefix.split_whitespace().any(|w| w == "async");
+    let is_pub = prefix.split_whitespace().any(|w| w.starts_with("pub"));
+    let after_fn = &header[fn_pos + needle.len()..];
+    let paren_open = after_fn.find('(')?;
+    let mut depth = 0i32;
+    let mut paren_close = None;
+    for (i, ch) in after_fn[paren_open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    paren_close = Some(paren_open + i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let paren_close = paren_close?;
+    let raw_params = &after_fn[paren_open + 1..paren_close];
+    let mut receiver = None;
+    let mut params = Vec::new();
+    for item in split_top_level(raw_params, ',') {
+        let item = item.trim();
+        if item == "self" || item == "&self" || item == "&mut self" || item.starts_with("mut self")
+        {
+            receiver = Some(item.to_string());
+            continue;
+        }
+        if let Some((name, ty)) = item.split_once(':') {
+            params.push((name.trim().to_string(), ty.trim().to_string()));
+        }
+    }
+    let after_params = after_fn[paren_close + 1..].trim();
+    let return_type = after_params
+        .strip_prefix("->")
+        .map(|rt| rt.split(" where ").next().unwrap_or(rt).trim().to_string());
+    let (result_ok, result_err) = match return_type
+        .as_deref()
+        .and_then(|rt| unwrap_generic(rt, "Result"))
+    {
+        Some(inner) => {
+            let parts = split_top_level(&inner, ',');
+            if parts.len() == 2 {
+                (Some(parts[0].clone()), Some(parts[1].clone()))
+            } else {
+                (Some(parts[0].clone()), None)
+            }
+        }
+        None => (None, None),
+    };
+    let option_inner = return_type
+        .as_deref()
+        .and_then(|rt| unwrap_generic(rt, "Option"));
+    Some(ObservedSignature {
+        file: file.to_string(),
+        symbol: symbol.to_string(),
+        receiver,
+        params,
+        return_type,
+        is_async,
+        is_pub,
+        result_ok,
+        result_err,
+        option_inner,
+    })
+}
+
+/// Observe the real file/method signature from `root` when a task references
+/// existing code (e.g. `"add data caching to query method in SQL.rs"`).
+pub fn observe_task_signature(root: &Path, task: &str) -> Option<ObservedSignature> {
+    let (file, symbol) = extract_task_file_and_symbol(task);
+    let (file, symbol) = (file?, symbol?);
+    let candidates = [root.join(&file), root.join("src").join(&file)];
+    let full = candidates.into_iter().find(|p| p.is_file())?;
+    let source = std::fs::read_to_string(&full).ok()?;
+    let rel = full
+        .strip_prefix(root)
+        .map(|p| p.display().to_string())
+        .unwrap_or(file);
+    parse_rust_signature(&rel, &source, &symbol)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InferredTaskSpec {
     pub feature: String,
     pub target: String,
+    pub source_basis: String,
+    pub observed_signature: Option<ObservedSignature>,
     pub inputs: String,
     pub outputs: String,
     pub acceptance: String,
@@ -1271,7 +1504,7 @@ pub fn learn_directory(
 /// unrelated library search).
 pub fn looks_like_coding_task(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
-    [
+    if [
         "build ",
         "implement ",
         "create ",
@@ -1284,11 +1517,35 @@ pub fn looks_like_coding_task(text: &str) -> bool {
     ]
     .iter()
     .any(|prefix| lower.starts_with(prefix))
+    {
+        return true;
+    }
+    lower.starts_with("add ")
+        && [
+            "method",
+            "function",
+            ".rs",
+            "caching",
+            "cache",
+            "retry",
+            "validation",
+        ]
+        .iter()
+        .any(|cue| lower.contains(cue))
 }
 
 /// Explain concretely why a prose task could not be solved logically right now:
-/// what could not be interpreted and what attested knowledge/forms are missing.
+/// observes existing code signatures first when named, then applies learned
+/// `code_form` transducers so callers never have to re-specify attested types.
 pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedTaskDiagnosis {
+    diagnose_unsolved_task_at(task, None, model_dir)
+}
+
+pub fn diagnose_unsolved_task_at(
+    task: &str,
+    root: Option<&Path>,
+    model_dir: Option<&Path>,
+) -> UnsolvedTaskDiagnosis {
     let lower = task.trim().to_ascii_lowercase();
     let mut missing = Vec::new();
     let has_path = task.contains(".rs")
@@ -1322,12 +1579,13 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
     let matched_plans = model_dir
         .map(|dir| match_code_forms(dir, task))
         .unwrap_or_default();
-    let inferred_spec = infer_task_spec_from_plans(task, &matched_plans);
+    let observed_sig = root.and_then(|dir| observe_task_signature(dir, task));
+    let inferred_spec = infer_task_spec_from_plans_and_sig(task, &matched_plans, observed_sig);
     let has_concrete_op = lower.contains("replace ")
         || lower.contains("compare ")
         || lower.contains("check ")
         || lower.contains("solve ");
-    let reason_code = if has_concrete_op || !matched_plans.is_empty() {
+    let reason_code = if has_concrete_op || !matched_plans.is_empty() || inferred_spec.is_some() {
         "missing_knowledge".to_string()
     } else {
         missing.push("a learned pattern or example covering this task phrasing".to_string());
@@ -1336,11 +1594,18 @@ pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedT
     let clean_task = task.trim();
     let (summary, suggested_next) = if let Some(ref spec) = inferred_spec {
         let names = spec.matched_forms.join(", ");
-        let summary = format!(
-            "inferred a complete self-verified draft from learned pattern(s) [{names}] (confirm inferred defaults before writing)"
-        );
+        let summary = if spec.source_basis == "observed" {
+            format!(
+                "observed real signature in `{}` and derived a self-verified draft from [{names}] (review edge-case assumptions before writing)",
+                spec.target
+            )
+        } else {
+            format!(
+                "inferred a complete self-verified draft from learned pattern(s) [{names}] (confirm inferred defaults before writing)"
+            )
+        };
         let suggested_next = format!(
-            "call `generate_code` directly with the inferred spec (no placeholders):\n  generate_code {{\"prompt\": {:?}}}",
+            "call `generate_code` directly with the grounded spec (no placeholders):\n  generate_code {{\"prompt\": {:?}}}",
             spec.generate_code_prompt
         );
         (summary, suggested_next)
@@ -1707,7 +1972,7 @@ const CODE_FORMS: &[CodeFormTemplate] = &[
         ],
         principle: "cache expensive derivations keyed by content stamp; never treat a stale cache as truth",
         law_tags: &["bounds", "idempotence"],
-        match_keywords: &["cache", "memo", "index", "snapshot", "stamp"],
+        match_keywords: &["cache", "caching", "memo", "index", "snapshot", "stamp"],
         prose_all: &["cache", "stamp"],
         code_all: &["mtime", "cache"],
         default_inputs: "key: &str, stamp: u64",
@@ -1946,16 +2211,148 @@ fn infer_module_name(task: &str) -> String {
 }
 
 /// Infer a complete, zero-placeholder, self-verifying `generate_code` spec
-/// from a plain prose request and its matched learned `code_form`s. Every
-/// inferred default is surfaced transparently in `assumptions`.
+/// from a plain prose request and its matched learned `code_form`s. When an
+/// `ObservedSignature` is present from existing code, it takes strict
+/// precedence over generic defaults (algebraic signature transducer).
 pub fn infer_task_spec_from_plans(
     task: &str,
     plans: &[MatchedCodePlan],
 ) -> Option<InferredTaskSpec> {
-    if plans.is_empty() {
+    infer_task_spec_from_plans_and_sig(task, plans, None)
+}
+
+fn format_observed_inputs(sig: &ObservedSignature) -> String {
+    let mut parts = Vec::new();
+    if let Some(ref recv) = sig.receiver {
+        parts.push(recv.clone());
+    }
+    for (name, ty) in &sig.params {
+        parts.push(format!("{name}: {ty}"));
+    }
+    parts.join(", ")
+}
+
+pub fn infer_task_spec_from_plans_and_sig(
+    task: &str,
+    plans: &[MatchedCodePlan],
+    observed: Option<ObservedSignature>,
+) -> Option<InferredTaskSpec> {
+    if plans.is_empty() && observed.is_none() {
         return None;
     }
     let clean = task.trim();
+    if let Some(sig) = observed {
+        let target = sig.file.clone();
+        let mut inputs = format_observed_inputs(&sig);
+        let outputs = sig.return_type.clone().unwrap_or_else(|| "()".to_string());
+        let mut acceptance = Vec::new();
+        let mut tests = Vec::new();
+        let mut matched_forms = Vec::new();
+        let mut assumptions = vec![format!(
+            "Observed real signature: {}fn {}{}{}({}) -> {}",
+            if sig.is_pub { "pub " } else { "" },
+            if sig.is_async { "async " } else { "" },
+            sig.symbol,
+            "",
+            inputs,
+            outputs
+        )];
+        for plan in plans {
+            matched_forms.push(plan.shape.clone());
+            match plan.shape.as_str() {
+                "lookup_or_compute_cache" => {
+                    let key_names: Vec<&str> = sig.params.iter().map(|(n, _)| n.as_str()).collect();
+                    let key_desc = if key_names.is_empty() {
+                        "()".to_string()
+                    } else {
+                        format!("({})", key_names.join(", "))
+                    };
+                    if sig.receiver.as_deref() == Some("&self") {
+                        assumptions.push(
+                            "Receiver is `&self`: caching needs `&mut self` OR interior mutability (`Mutex`/`RwLock`)."
+                                .to_string(),
+                        );
+                    }
+                    for (name, ty) in &sig.params {
+                        if ty.starts_with("&mut ") {
+                            assumptions.push(format!(
+                                "Parameter `{name}: {ty}` is mutable and not directly hashable as a cache key."
+                            ));
+                        }
+                    }
+                    if let (Some(ok_ty), Some(err_ty)) = (&sig.result_ok, &sig.result_err) {
+                        acceptance.push(format!(
+                            "cache keyed by {key_desc} stores `Ok({ok_ty})` only; transient `Err({err_ty})` bypasses cache"
+                        ));
+                        tests.push("cache_hits_same_args_without_recomputing".to_string());
+                        tests.push("cache_misses_on_distinct_args".to_string());
+                        tests.push("cache_does_not_store_err".to_string());
+                    } else if let Some(inner) = &sig.option_inner {
+                        acceptance.push(format!(
+                            "cache keyed by {key_desc} returns `Option<{inner}>`; confirm whether `None` is cached"
+                        ));
+                        tests.push("cache_hits_same_args_without_recomputing".to_string());
+                        tests.push("cache_misses_on_distinct_args".to_string());
+                        tests.push("cache_handles_none_policy".to_string());
+                    } else {
+                        acceptance.push(format!(
+                            "cache keyed by {key_desc} returns `{outputs}` without recomputing on hit"
+                        ));
+                        tests.push("cache_hits_same_args_without_recomputing".to_string());
+                        tests.push("cache_misses_on_distinct_args".to_string());
+                    }
+                    assumptions.push(
+                        "Eviction defaults to a bounded cap (`MAX_CACHE_ENTRIES`) unless TTL/LRU is specified."
+                            .to_string(),
+                    );
+                }
+                "bounded_retry_loop" => {
+                    if !inputs.contains("max_attempts") {
+                        inputs = if inputs.is_empty() {
+                            "max_attempts: usize".to_string()
+                        } else {
+                            format!("{inputs}, max_attempts: usize")
+                        };
+                    }
+                    acceptance.push(
+                        "retries up to max_attempts, returns first Ok, returns Err when exhausted"
+                            .to_string(),
+                    );
+                    tests.push("stops_on_first_success".to_string());
+                    tests.push("fails_after_max_attempts".to_string());
+                }
+                other => {
+                    if let Some(spec) = CODE_FORMS.iter().find(|cf| cf.shape == other) {
+                        acceptance.push(spec.default_acceptance.to_string());
+                        for t in spec.default_tests {
+                            tests.push((*t).to_string());
+                        }
+                    }
+                }
+            }
+        }
+        if acceptance.is_empty() {
+            acceptance.push(format!("preserves signature `({inputs}) -> {outputs}`"));
+            tests.push("preserves_observed_signature".to_string());
+        }
+        let acceptance_str = acceptance.join("; ");
+        let generate_code_prompt = format!(
+            "Feature: {clean}\nTarget: {target}\nInputs: {inputs}\nOutputs: {outputs}\nAcceptance: {acceptance_str}"
+        );
+        return Some(InferredTaskSpec {
+            feature: clean.to_string(),
+            target,
+            source_basis: "observed".to_string(),
+            observed_signature: Some(sig),
+            inputs,
+            outputs,
+            acceptance: acceptance_str,
+            tests,
+            matched_forms,
+            assumptions,
+            generate_code_prompt,
+        });
+    }
     let module = infer_module_name(clean);
     let target = format!("src/{module}.rs");
     let mut inputs = Vec::new();
@@ -2013,6 +2410,8 @@ pub fn infer_task_spec_from_plans(
     Some(InferredTaskSpec {
         feature: clean.to_string(),
         target,
+        source_basis: "inferred".to_string(),
+        observed_signature: None,
         inputs: inputs_str,
         outputs: outputs_str,
         acceptance: acceptance_str,
@@ -3775,6 +4174,79 @@ mod tests {
                 .iter()
                 .any(|p| !p.governing_laws.is_empty()),
             "expected governing active laws paired with code form: {diag:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v19_observes_real_sql_query_signature_for_caching_task() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-v19-sql-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(
+            dir.join("SQL.rs"),
+            r#"
+pub struct Db;
+impl Db {
+    pub async fn query(
+        &self,
+        sql: &str,
+        params: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Vec<String>, DbError> {
+        Ok(vec![])
+    }
+}
+"#,
+        )
+        .unwrap();
+        enfold_source(
+            &models,
+            "library",
+            "library:cache.md",
+            "prose",
+            "Use a cache keyed by stamp.",
+        )
+        .unwrap();
+
+        let task = "add data caching to query method in SQL.rs";
+        assert!(looks_like_coding_task(task));
+        let diag = diagnose_unsolved_task_at(task, Some(&dir), Some(&models));
+        assert_eq!(diag.reason_code, "missing_knowledge", "{diag:?}");
+        let spec = diag
+            .inferred_spec
+            .as_ref()
+            .expect("must derive spec from real SQL.rs signature");
+        assert_eq!(spec.source_basis, "observed");
+        assert_eq!(spec.target, "SQL.rs");
+        assert_eq!(
+            spec.inputs,
+            "&self, sql: &str, params: &BTreeMap<String, Vec<u8>>"
+        );
+        assert_eq!(spec.outputs, "Result<Vec<String>, DbError>");
+        assert!(
+            spec.tests.contains(&"cache_does_not_store_err".to_string()),
+            "{:?}",
+            spec.tests
+        );
+        assert!(
+            spec.assumptions
+                .iter()
+                .any(|a| a.contains("&self") && a.contains("Mutex")),
+            "{:?}",
+            spec.assumptions
+        );
+        assert!(
+            spec.acceptance
+                .contains("transient `Err(DbError)` bypasses cache"),
+            "{}",
+            spec.acceptance
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1763,16 +1763,23 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
         if let Some(reason) = crate::ask::read_only_refusal(&args.question) {
             if rheo_host::holon_router::looks_like_coding_task(&args.question) {
                 let model_dir = rheo_host::privacy::model_dir_for(Some(&root_path));
-                let diag = rheo_host::holon_router::diagnose_unsolved_task(
+                let diag = rheo_host::holon_router::diagnose_unsolved_task_at(
                     &args.question,
+                    Some(&root_path),
                     model_dir.as_deref(),
                 );
                 let mut lines = vec![format!("refused ({}): {}", diag.reason_code, diag.summary)];
                 if let Some(ref spec) = diag.inferred_spec {
-                    lines.push(format!("  target: {} (inferred)", spec.target));
-                    lines.push(format!("  inputs: {} (inferred)", spec.inputs));
-                    lines.push(format!("  outputs: {} (inferred)", spec.outputs));
+                    lines.push(format!("  target: {} ({})", spec.target, spec.source_basis));
+                    lines.push(format!("  inputs: {} ({})", spec.inputs, spec.source_basis));
+                    lines.push(format!(
+                        "  outputs: {} ({})",
+                        spec.outputs, spec.source_basis
+                    ));
                     lines.push(format!("  self-verify tests: {}", spec.tests.join(", ")));
+                    for note in &spec.assumptions {
+                        lines.push(format!("  note: {note}"));
+                    }
                 } else {
                     for item in &diag.missing {
                         lines.push(format!("  - missing: {item}"));
