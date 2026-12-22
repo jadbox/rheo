@@ -3847,7 +3847,12 @@ pub fn comparison_answer(question: &str, document: &str) -> Result<Reply, String
 
 /// `how is X different to Y?` / `what is the difference between X and Y?`.
 fn comparison_terms(lower: &str) -> Option<(String, String)> {
-    let question = lower.trim().trim_end_matches(['?', '.', '!']).trim();
+    let expanded = lower
+        .replace("what's ", "what is ")
+        .replace("what’s ", "what is ")
+        .replace("how's ", "how is ")
+        .replace("how’s ", "how is ");
+    let question = expanded.trim().trim_end_matches(['?', '.', '!']).trim();
     // `... in similarities and differences` / `... similarities and
     // differences` is an aspect suffix on a relation comparison, not a third
     // term.
@@ -9502,6 +9507,17 @@ mod tests {
         assert_eq!(singular("virus"), "virus");
         assert_eq!(singular("bronchitis"), "bronchitis");
         assert_eq!(singular("symptoms"), "symptom");
+    }
+
+    #[test]
+    fn a_contracted_comparison_question_parses_both_sides() {
+        let document = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n\n=== page 2 ===\nThe kidney is a bean shaped organ that filters blood.\n";
+        let reply = comparison_answer("what's the difference between liver and kidney?", document)
+            .expect("comparison answer");
+        let rendered = reply.to_string();
+        assert!(rendered.contains("large gland in the abdomen"), "{rendered}");
+        assert!(rendered.contains("filters blood"), "{rendered}");
+        assert!(rendered.contains("each side's attested"), "{rendered}");
     }
 
     #[test]
