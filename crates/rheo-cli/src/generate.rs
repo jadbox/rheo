@@ -84,6 +84,9 @@ pub(crate) struct GenerationReport {
     pub test_report: Option<Value>,
     pub test_report_text: Option<String>,
     pub test_report_path: Option<PathBuf>,
+    /// V21.4: contract-preserving preview synthesized from an observed
+    /// signature + learned `code_form` (read-only, no placeholders).
+    pub synthesized: Option<Value>,
 }
 
 impl GenerationReport {
@@ -168,6 +171,7 @@ impl GenerationReport {
             "test_plan": self.test_plan,
             "test_report": self.test_report,
             "test_report_path": self.test_report_path.as_ref().map(|path| path.display().to_string()),
+            "synthesized": self.synthesized,
             "clarify": self.clarifications.first(),
             "clarifications": self.clarifications,
             "refusals": self.refusals,
@@ -179,6 +183,24 @@ impl GenerationReport {
         out.push_str(&format!("status: {}\n", self.status));
         out.push_str(&format!("source: {} {}\n", self.source_kind, self.source));
         out.push_str(&format!("root: {}\n", self.root.display()));
+        if let Some(preview) = &self.synthesized {
+            let target = preview["target"].as_str().unwrap_or("?");
+            let form = preview["form"].as_str().unwrap_or("?");
+            out.push_str(&format!("synthesized preview ({target} via {form}):\n"));
+            if let Some(code) = preview["preview_code"].as_str() {
+                out.push_str(code);
+                out.push('\n');
+            }
+            if let Some(tests) = preview["tests_code"].as_str() {
+                out.push_str(tests);
+                out.push('\n');
+            }
+            for note in preview["notes"].as_array().into_iter().flatten() {
+                if let Some(text) = note.as_str() {
+                    out.push_str(&format!("  note: {text}\n"));
+                }
+            }
+        }
         out.push_str(&format!(
             "features: {} total, {} defined; implemented {}, missing {}, broken {}, ambiguous {}\n",
             self.review.counts.features,
@@ -547,7 +569,7 @@ pub(crate) fn run_generate(
     input: Input,
     write: bool,
 ) -> Result<GenerationReport, String> {
-    let (text, label, source_kind, mut review) = match &input {
+    let (mut text, label, source_kind, mut review) = match &input {
         Input::Document { path, label } => {
             let text = std::fs::read_to_string(path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -559,6 +581,62 @@ pub(crate) fn run_generate(
             (prompt.clone(), "<prompt>".to_string(), "prompt", review)
         }
     };
+
+    // V21.4: if a prose prompt names an existing function/file and matches a
+    // learned `code_form`, synthesize a contract-preserving preview or inject
+    // the grounded `Feature:` spec instead of asking for boilerplate.
+    if source_kind == "prompt" {
+        let model_dir = rheo_host::privacy::model_dir_for(Some(root));
+        if let Some(outcome) =
+            rheo_host::holon_kernel::evaluate(&rheo_host::holon_kernel::TurnInput {
+                prompt: &text,
+                source: None,
+                root,
+                model_dir: model_dir.as_deref(),
+                party: "generate",
+                allow_write: write,
+            })
+        {
+            if let Some(preview) = outcome
+                .payload
+                .get("synthesized_preview")
+                .filter(|value| !value.is_null())
+                .cloned()
+            {
+                return Ok(GenerationReport {
+                    status: "preview",
+                    source_kind: "prompt",
+                    source: text,
+                    root: root.to_path_buf(),
+                    review,
+                    plans: Vec::new(),
+                    changes: Vec::new(),
+                    plan_id: None,
+                    plan_hash: None,
+                    plan: None,
+                    clarifications: Vec::new(),
+                    refusals: Vec::new(),
+                    receipt: None,
+                    model_id: None,
+                    model_shapes: Vec::new(),
+                    construction: None,
+                    test_plan: None,
+                    test_report: None,
+                    test_report_text: None,
+                    test_report_path: None,
+                    synthesized: Some(preview),
+                });
+            } else if let Some(spec_prompt) = outcome
+                .payload
+                .pointer("/inferred_spec/generate_code_prompt")
+                .and_then(Value::as_str)
+                .filter(|spec| !spec.trim().is_empty())
+            {
+                text = spec_prompt.to_string();
+                review = review_prompt(root, &text).1;
+            }
+        }
+    }
 
     let mut plans = Vec::new();
     let mut changes = Vec::new();
@@ -741,6 +819,7 @@ pub(crate) fn run_generate(
             test_report: None,
             test_report_text: None,
             test_report_path: None,
+            synthesized: None,
         });
     } else {
         for row in &review.rows {
@@ -1195,6 +1274,7 @@ pub(crate) fn run_generate(
         test_report: test_report_json,
         test_report_text,
         test_report_path,
+        synthesized: None,
     })
 }
 
@@ -1770,6 +1850,58 @@ mod tests {
         let root = scratch("missing");
         let error = classify_positional(&root, "missing.md").expect_err("missing");
         assert!(error.contains("document not found"), "{error}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn v21_4_generate_grounds_observed_signature_and_synthesizes_preview() {
+        let root = scratch("v21-4");
+        let models = root.join("models");
+        fs::create_dir_all(&models).expect("models");
+        rheo_host::holon_router::enfold_source(
+            &models,
+            "library",
+            "library:cache.md",
+            "prose",
+            "Use a cache keyed by stamp.",
+        )
+        .expect("prose");
+        rheo_host::holon_router::enfold_source(
+            &models,
+            "alice",
+            "session:alice",
+            "code",
+            "fn helper() { let _ = mtime; let _ = cache; }",
+        )
+        .expect("code");
+        fs::write(
+            root.join("SQL.rs"),
+            r#"
+pub struct Db;
+impl Db {
+    pub async fn query(&self, sql: &str, params: &str) -> Result<Vec<String>, DbError> {
+        Ok(vec![])
+    }
+}
+"#,
+        )
+        .expect("sql");
+        let report = run_generate(
+            &root,
+            Input::Prompt("add data caching to query method in SQL.rs".to_string()),
+            false,
+        )
+        .expect("preview");
+        assert_eq!(report.status, "preview", "{report:?}");
+        let preview = report.synthesized.as_ref().expect("synthesized preview");
+        let code = preview["preview_code"].as_str().unwrap_or("");
+        assert!(code.contains("pub async fn query_cached"), "{code}");
+        assert!(code.contains("Result<Vec<String>, DbError>"), "{code}");
+        let rendered = report.render_text();
+        assert!(
+            rendered.contains("synthesized preview (SQL.rs via lookup_or_compute_cache)"),
+            "{rendered}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

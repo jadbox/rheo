@@ -1032,7 +1032,7 @@ fn read_report_with_cache(
                         "slice sits inside `{name}` (lines {first}-{last}); pass `function:\"{name}\"` for full contract and impact"
                     ),
                 }));
-            } else if let Some(name) = focus {
+            } else if let Some(ref name) = focus {
                 let name = name.as_str();
                 let found = audit.iter().find(|function| function.name == name);
                 let line = found.map(|function| function.line).unwrap_or(0);
@@ -1203,6 +1203,18 @@ fn read_report_with_cache(
                     "tool": "review",
                     "arguments": {"path": relative_path, "mode": "explain", "root": root.display().to_string()},
                     "why": "explain every function's contract and mechanism",
+                }));
+            }
+            // V21.3: quiet semantic annotation on focused/ranged reads only.
+            if (options.function.is_some()
+                || options.start_line.is_some()
+                || options.end_line.is_some())
+                && let Some(semantic) =
+                    rust_semantic_line(root, &relative_path, &source, focus.as_deref())
+            {
+                insights.push(json!({
+                    "kind": "semantic",
+                    "text": semantic,
                 }));
             }
         } else {
@@ -1963,14 +1975,36 @@ fn grep_report_with_cache(
                 ),
             }));
         }
-        files.push(json!({
+        // V21.3: attach at most 2 active matched code_form hints per grep file.
+        let matched_forms: Vec<String> = if relative_path.ends_with(".rs") {
+            let names: Vec<&str> = symbols
+                .iter()
+                .filter_map(|symbol| symbol["name"].as_str())
+                .collect();
+            let query = format!("{relative_path} {}", names.join(" "));
+            crate::privacy::model_dir_for(Some(root))
+                .map(|dir| crate::holon_router::match_code_forms(&dir, &query))
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|plan| plan.activity == "active")
+                .map(|plan| plan.shape)
+                .take(2)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut file_json = json!({
             "path": relative_path,
             "kind": classify_kind(&path, adapter),
             "language": language.map(|language| language.name()),
             "matches": matches,
             "insights": insights,
             "symbols": symbols,
-        }));
+        });
+        if !matched_forms.is_empty() {
+            file_json["forms"] = json!(matched_forms);
+        }
+        files.push(file_json);
     }
     let mut next = Vec::new();
     let mut seen_ranges = std::collections::BTreeSet::new();
@@ -2114,6 +2148,61 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// V21.3: compact language-neutral semantic annotation for a Rust function
+/// (receiver access, return effect, up to 2 active matched `code_form`s).
+fn rust_semantic_line(
+    root: &Path,
+    relative_path: &str,
+    source: &str,
+    focus: Option<&str>,
+) -> Option<String> {
+    if !relative_path.ends_with(".rs") {
+        return None;
+    }
+    let symbol = focus.map(str::to_string).or_else(|| {
+        source.lines().find_map(|line| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                return None;
+            }
+            let pos = trimmed.find("fn ")?;
+            let rest = &trimmed[pos + 3..];
+            let name: String = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect();
+            (!name.is_empty()).then_some(name)
+        })
+    })?;
+    let sig = crate::holon_router::parse_rust_signature(relative_path, source, &symbol)?;
+    let recv = match sig.receiver_access {
+        crate::holon_router::ReceiverAccess::None => "free",
+        crate::holon_router::ReceiverAccess::Shared => "shared_recv",
+        crate::holon_router::ReceiverAccess::Exclusive => "exclusive_recv",
+    };
+    let ret = match &sig.return_effect {
+        crate::holon_router::ReturnEffect::Value => "value".to_string(),
+        crate::holon_router::ReturnEffect::Optional { inner } => format!("optional({inner})"),
+        crate::holon_router::ReturnEffect::Fallible { ok, err } => {
+            format!("fallible({ok} / {})", err.as_deref().unwrap_or("Err"))
+        }
+    };
+    let mut line = format!("{symbol}: {recv}, {ret}");
+    if let Some(dir) = crate::privacy::model_dir_for(Some(root)) {
+        let query = format!("{relative_path} {symbol}");
+        let forms: Vec<String> = crate::holon_router::match_code_forms(&dir, &query)
+            .into_iter()
+            .filter(|plan| plan.activity == "active")
+            .map(|plan| plan.shape)
+            .take(2)
+            .collect();
+        if !forms.is_empty() {
+            line.push_str(&format!(" — forms: {}", forms.join(", ")));
+        }
+    }
+    Some(line)
 }
 
 /// Human-readable rendering of a read report for CLI and MCP text content.
@@ -2297,6 +2386,12 @@ pub fn render_grep(report: &Value) -> String {
         .flatten()
     {
         let path = file.get("path").and_then(Value::as_str).unwrap_or("?");
+        if let Some(forms) = file.get("forms").and_then(Value::as_array)
+            && !forms.is_empty()
+        {
+            let names: Vec<&str> = forms.iter().filter_map(Value::as_str).collect();
+            out.push_str(&format!("forms: {}\n", names.join(", ")));
+        }
         let mut last_group: Option<String> = None;
         for entry in file
             .get("matches")
@@ -3205,6 +3300,76 @@ mod tests {
         let hashes = report["function_hashes"].as_object().expect("hashes");
         assert!(hashes.contains_key("alpha"), "{hashes:?}");
         assert!(!hashes.contains_key("beta"), "{hashes:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v21_3_read_emits_semantic_line_and_grep_attaches_active_form() {
+        let dir = scratch("v21-3-semantic");
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).expect("models");
+        crate::holon_router::enfold_source(
+            &models,
+            "library",
+            "library:cache.md",
+            "prose",
+            "Use a cache keyed by stamp.",
+        )
+        .expect("prose fold");
+        crate::holon_router::enfold_source(
+            &models,
+            "alice",
+            "session:alice",
+            "code",
+            "fn helper() { let _ = mtime; let _ = cache; }",
+        )
+        .expect("code fold");
+        std::fs::write(
+            dir.join("SQL.rs"),
+            r#"
+pub struct Db;
+impl Db {
+    pub async fn query(&self, sql: &str, params: &str) -> Result<Vec<String>, DbError> {
+        Ok(vec![])
+    }
+}
+"#,
+        )
+        .expect("sql");
+
+        let read = read_report(
+            &dir,
+            "SQL.rs",
+            &ReadOptions {
+                function: Some("query".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("read");
+        let semantic = read["insights"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["kind"] == "semantic")
+            .unwrap_or_else(|| panic!("expected semantic insight: {read}"));
+        let text = semantic["text"].as_str().unwrap_or("");
+        assert!(text.contains("shared_recv"), "{text}");
+        assert!(text.contains("fallible(Vec<String> / DbError)"), "{text}");
+        assert!(text.contains("lookup_or_compute_cache"), "{text}");
+
+        let grep = grep_report(&dir, "query", &GrepOptions::default()).expect("grep");
+        let forms = grep["files"][0]["forms"].as_array().expect("forms");
+        assert!(
+            forms
+                .iter()
+                .any(|form| form.as_str() == Some("lookup_or_compute_cache")),
+            "{grep}"
+        );
+        let rendered = render_grep(&grep);
+        assert!(
+            rendered.contains("forms: lookup_or_compute_cache"),
+            "{rendered}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
