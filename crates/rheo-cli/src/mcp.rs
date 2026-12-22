@@ -125,6 +125,22 @@ fn record_mcp_chain(
         let _ =
             rheo_host::holon_router::record_causal_rule(root, model_dir.as_deref(), party, &rule);
     }
+    if !is_error
+        && canonical == "read"
+        && let Some(model_dir) = rheo_host::privacy::model_dir_for(Some(root))
+        && let Some(path) = structured.get("path").and_then(Value::as_str)
+    {
+        let source_kind = if path.ends_with(".rs") {
+            Some("code")
+        } else if path.ends_with(".md") || path.ends_with(".txt") {
+            Some("prose")
+        } else {
+            None
+        };
+        if let Some(kind) = source_kind {
+            let _ = rheo_host::holon_router::enfold_from_content(&model_dir, party, kind, content);
+        }
+    }
     let history = sessions.recent_acts.entry(key).or_default();
     let refused_tag = format!("{canonical}:refused");
     if is_error {

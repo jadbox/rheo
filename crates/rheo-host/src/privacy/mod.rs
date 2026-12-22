@@ -25,8 +25,9 @@ pub use scope::{
 };
 pub use scrub::{ScrubReport, scrub_model_dir};
 pub use staging::{
-    MAX_PROMOTION_DEPTH, MAX_PROMOTION_PARTIES, MAX_PROMOTION_SLOTS, StageOutcome, StagingPool,
-    StagingRecord, load_staging, promote_candidate_to_model, promote_staging, save_staging,
+    CorroborationChannel, FormActivity, MAX_PROMOTION_DEPTH, MAX_PROMOTION_PARTIES,
+    MAX_PROMOTION_SLOTS, StageOutcome, StagingPool, StagingRecord, enfold_form, field_counts,
+    load_staging, promote_candidate_to_model, promote_staging, quiet_form, save_staging,
     stage_candidate,
 };
 pub use utility::{PromotionReport, ablate_form_causality, promote_bounded, record_form_ablation};

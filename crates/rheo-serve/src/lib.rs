@@ -4317,7 +4317,14 @@ impl Server {
                     let rules =
                         rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")
                             .unwrap_or_default();
-                    let text = rheo_host::holon_router::render_causal_rules(&rules, "serve");
+                    let mut text = rheo_host::holon_router::render_causal_rules(&rules, "serve");
+                    let field = rheo_host::privacy::model_dir_for(Some(self.host.root()))
+                        .map(|dir| rheo_host::holon_router::render_field_summary(&dir))
+                        .unwrap_or_default();
+                    if !field.is_empty() {
+                        text.push('\n');
+                        text.push_str(&field);
+                    }
                     return Some(if json {
                         Intent::Direct(json!({
                             "status": "ok",

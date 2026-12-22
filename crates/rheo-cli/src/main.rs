@@ -1283,7 +1283,13 @@ fn session_command(args: &[String]) -> Result<ExitCode, String> {
                 }
             }
             let rules = rheo_host::holon_router::recall_causal_rules(&root, &party)?;
+            let field = rheo_host::privacy::model_dir_for(Some(&root))
+                .map(|dir| rheo_host::holon_router::render_field_summary(&dir))
+                .unwrap_or_default();
             if as_json {
+                let (latent, active, quiescent) = rheo_host::privacy::model_dir_for(Some(&root))
+                    .and_then(|dir| rheo_host::privacy::field_counts(&dir).ok())
+                    .unwrap_or((0, 0, 0));
                 println!(
                     "{}",
                     serde_json::json!({
@@ -1291,6 +1297,7 @@ fn session_command(args: &[String]) -> Result<ExitCode, String> {
                         "party": party,
                         "count": rules.len(),
                         "rules": rules,
+                        "field": {"latent": latent, "active": active, "quiescent": quiescent},
                     })
                 );
             } else {
@@ -1298,6 +1305,9 @@ fn session_command(args: &[String]) -> Result<ExitCode, String> {
                     "{}",
                     rheo_host::holon_router::render_causal_rules(&rules, &party)
                 );
+                if !field.is_empty() {
+                    println!("{field}");
+                }
             }
             return Ok(ExitCode::SUCCESS);
         }

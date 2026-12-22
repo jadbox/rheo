@@ -1131,7 +1131,8 @@ pub enum TaskIntent {
     },
 }
 
-/// Shared text format for session-local 1-shot `CausalRule`s.
+/// Shared text format for session-local 1-shot `CausalRule`s plus the
+/// enfolded universal field counts (`latent` / `active` / `quiescent`).
 pub fn render_causal_rules(rules: &[CausalRule], party: &str) -> String {
     if rules.is_empty() {
         return format!("rules ({party}): 0");
@@ -1150,6 +1151,203 @@ pub fn render_causal_rules(rules: &[CausalRule], party: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Extract strictly delexicalized universal forms from prose or Rust code at
+/// `k = 1` (no unit test required, zero raw paths/symbols/quotes).
+pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCandidate> {
+    let lower = text.to_ascii_lowercase();
+    let mut forms = Vec::new();
+    let mut push = |kind: &str, shape: &str, principle: &str, tag: &str| {
+        forms.push(BlindedCandidate {
+            kind: kind.to_string(),
+            pattern: json!({
+                "shape": shape,
+                "principle": principle,
+                "source_kind": source_kind,
+            }),
+            tags: BTreeSet::from([tag.to_string(), shape.to_string()]),
+        });
+    };
+    if source_kind == "prose" {
+        if (lower.contains("unknown") || lower.contains("abstain"))
+            && (lower.contains("refus") || lower.contains("soundness"))
+        {
+            push(
+                "epistemic_law",
+                "abstain_without_evidence",
+                "when evidence is absent or contradictory, refuse with Unknown instead of guessing",
+                "soundness",
+            );
+        }
+        if lower.contains("form, not magnitude")
+            || (lower.contains("repetition") && lower.contains("truth"))
+        {
+            push(
+                "epistemic_law",
+                "form_not_magnitude",
+                "repeating a claim adds spans, never truth; a single contradiction overrides volume",
+                "soundness",
+            );
+        }
+        if lower.contains("observed") && lower.contains("inferred") {
+            push(
+                "epistemic_law",
+                "tier_separation",
+                "keep Observed facts separate from Inferred conclusions and Hypothetical assumptions",
+                "epistemic",
+            );
+        }
+        if lower.contains("certificate") && lower.contains("replay") {
+            push(
+                "verification_law",
+                "replay_over_trust",
+                "verify certificates by replaying each step instead of trusting producer claims",
+                "contract",
+            );
+        }
+        if lower.contains("privacy") || lower.contains("delexicaliz") || lower.contains("hmac") {
+            push(
+                "privacy_law",
+                "blind_boundary_membrane",
+                "separate private facts from shared forms at the boundary via typed holes and blind refs",
+                "privacy",
+            );
+        }
+        if lower.contains("preview") && lower.contains("write") {
+            push(
+                "safety_law",
+                "preview_before_write",
+                "default mutations to read-only preview; commit only under explicit write intent and gate",
+                "safety",
+            );
+        }
+        if lower.contains("atomic") || (lower.contains("rollback") || lower.contains("revert")) {
+            push(
+                "durability_law",
+                "atomic_or_revert",
+                "stage writes atomically and revert completely when an oracle fails",
+                "durability",
+            );
+        }
+    } else if source_kind == "code" {
+        if text.contains("-> Result<") && text.contains("Err(") {
+            push(
+                "code_contract",
+                "fail_closed_result",
+                "surface failures explicitly via typed Result/Err rather than silent fallback",
+                "contract",
+            );
+        }
+        if (text.contains("write: bool") || text.contains("if !write")) && text.contains("preview")
+        {
+            push(
+                "safety_law",
+                "preview_before_write",
+                "default mutations to read-only preview; commit only under explicit write intent and gate",
+                "safety",
+            );
+        }
+        if text.contains(".tmp") && text.contains("rename(") {
+            push(
+                "durability_law",
+                "atomic_or_revert",
+                "stage writes atomically via temp file + rename so partial writes never persist",
+                "durability",
+            );
+        }
+        if text.contains("blind_party")
+            || text.contains("hmac_sha256")
+            || text.contains("is_public_source")
+        {
+            push(
+                "privacy_law",
+                "blind_boundary_membrane",
+                "separate private facts from shared forms at the boundary via typed holes and blind refs",
+                "privacy",
+            );
+        }
+        if text.contains("return None") || text.contains("let Some(") {
+            push(
+                "epistemic_law",
+                "abstain_without_evidence",
+                "return None / abstain early when required premises are missing",
+                "soundness",
+            );
+        }
+    }
+    forms
+}
+
+/// Enfold universal forms extracted from `text` directly into the shared
+/// staging field (Bohm & Hiley §5.2, §15.12). First encounter enters as
+/// `Latent` (`k = 1`, no unit test needed); a matching tag from the opposite
+/// channel (`prose` <-> `code`) activates `Latent -> Active` via `DocCodeMatch`.
+pub fn enfold_from_content(
+    model_dir: &Path,
+    party: &str,
+    source_kind: &str,
+    text: &str,
+) -> Result<Vec<(String, privacy::FormActivity)>, String> {
+    let extracted = extract_structural_forms(source_kind, text);
+    let existing_pool = privacy::load_staging(model_dir)?;
+    let mut outcomes = Vec::with_capacity(extracted.len());
+    for candidate in extracted {
+        let shape = candidate
+            .pattern
+            .get("shape")
+            .and_then(Value::as_str)
+            .unwrap_or(&candidate.kind)
+            .to_string();
+        let opposite_channel_match = existing_pool.records.iter().any(|rec| {
+            let other_kind = rec
+                .candidate
+                .pattern
+                .get("source_kind")
+                .and_then(Value::as_str);
+            let same_shape = rec.candidate.pattern.get("shape") == candidate.pattern.get("shape");
+            other_kind.is_some_and(|k| k != source_kind)
+                && (same_shape || !rec.candidate.tags.is_disjoint(&candidate.tags))
+        });
+        let channel = opposite_channel_match.then_some(privacy::CorroborationChannel::DocCodeMatch);
+        let activity = privacy::enfold_form(model_dir, party, &candidate, channel)?;
+        outcomes.push((shape, activity));
+    }
+    Ok(outcomes)
+}
+
+/// Render a compact summary of the shared enfolded field (`latent`, `active`,
+/// `quiescent` counts plus active universal principles).
+pub fn render_field_summary(model_dir: &Path) -> String {
+    let Ok(pool) = privacy::load_staging(model_dir) else {
+        return String::new();
+    };
+    let (mut latent, mut active, mut quiescent) = (0usize, 0usize, 0usize);
+    let mut active_principles = BTreeSet::new();
+    for mut rec in pool.records {
+        rec.recompute_activity();
+        match rec.activity {
+            privacy::FormActivity::Latent => latent += 1,
+            privacy::FormActivity::Active => {
+                active += 1;
+                if let (Some(shape), Some(principle)) = (
+                    rec.candidate.pattern.get("shape").and_then(Value::as_str),
+                    rec.candidate
+                        .pattern
+                        .get("principle")
+                        .and_then(Value::as_str),
+                ) {
+                    active_principles.insert(format!("  - [active] {shape}: {principle}"));
+                }
+            }
+            privacy::FormActivity::Quiescent => quiescent += 1,
+        }
+    }
+    let mut lines = vec![format!(
+        "field: {latent} latent, {active} active, {quiescent} quiescent"
+    )];
+    lines.extend(active_principles);
+    lines.join("\n")
 }
 
 fn parse_natural_replace(raw: &str) -> Option<(String, String, String)> {
@@ -2322,5 +2520,95 @@ mod tests {
                 new: "new".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn holon_field_enfolds_whitepaper_and_activates_with_code() {
+        let dir = std::env::temp_dir().join(format!(
+            "rheo-holon-field-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let models = dir.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let whitepaper = std::fs::read_to_string(repo_root.join("docs/whitepaper.md"))
+            .expect("read docs/whitepaper.md");
+        let staging_rs =
+            std::fs::read_to_string(repo_root.join("crates/rheo-host/src/privacy/staging.rs"))
+                .expect("read staging.rs");
+        let router_rs =
+            std::fs::read_to_string(repo_root.join("crates/rheo-host/src/holon_router.rs"))
+                .expect("read holon_router.rs");
+
+        // 1. Prose alone enfolds immediately at k = 1 as Latent (no unit test needed).
+        let prose_res = enfold_from_content(&models, "reader_a", "prose", &whitepaper).unwrap();
+        assert!(!prose_res.is_empty(), "expected prose forms");
+        assert!(
+            prose_res
+                .iter()
+                .all(|(_, state)| *state == privacy::FormActivity::Latent),
+            "single-channel prose must start Latent: {prose_res:?}"
+        );
+        let (l1, a1, q1) = privacy::field_counts(&models).unwrap();
+        assert!(l1 >= 4 && a1 == 0 && q1 == 0, "{l1}/{a1}/{q1}");
+
+        // 2. Code channel constructively activates overlapping forms via DocCodeMatch.
+        let code_res = enfold_from_content(&models, "reader_a", "code", &staging_rs).unwrap();
+        let code_res2 = enfold_from_content(&models, "reader_a", "code", &router_rs).unwrap();
+        assert!(
+            code_res
+                .iter()
+                .chain(code_res2.iter())
+                .any(|(_, state)| *state == privacy::FormActivity::Active),
+            "expected DocCodeMatch activation: {code_res:?} {code_res2:?}"
+        );
+        let (_, a2, _) = privacy::field_counts(&models).unwrap();
+        assert!(a2 >= 2, "expected multiple Active forms, got {a2}");
+
+        // 3. Privacy check: no raw repo paths or file names leak into shape-staging.rheom.
+        let raw_pool = std::fs::read_to_string(models.join("shape-staging.rheom")).unwrap();
+        assert!(!raw_pool.contains("docs/whitepaper.md"));
+        assert!(!raw_pool.contains("staging.rs"));
+        assert!(!raw_pool.contains("holon_router.rs"));
+
+        // 4. Reflective quieting: counterexample demotes Active -> Quiescent without deleting.
+        let first_active = privacy::load_staging(&models)
+            .unwrap()
+            .records
+            .into_iter()
+            .find(|r| r.activity == privacy::FormActivity::Active)
+            .expect("active record");
+        assert!(
+            privacy::quiet_form(
+                &models,
+                &first_active.candidate,
+                "counterexample:shadow_check"
+            )
+            .unwrap()
+        );
+        let (_, _, q3) = privacy::field_counts(&models).unwrap();
+        assert_eq!(q3, 1);
+
+        // Even re-reading the same form with DocCodeMatch keeps it Quiescent.
+        let rechecked = privacy::enfold_form(
+            &models,
+            "reader_b",
+            &first_active.candidate,
+            Some(privacy::CorroborationChannel::DocCodeMatch),
+        )
+        .unwrap();
+        assert_eq!(rechecked, privacy::FormActivity::Quiescent);
+
+        let summary = render_field_summary(&models);
+        assert!(
+            summary.contains("active") && summary.contains("1 quiescent"),
+            "{summary}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
