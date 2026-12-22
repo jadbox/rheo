@@ -249,6 +249,90 @@ pub fn synthesize_preview_patch(
             notes: spec.assumptions.clone(),
         });
     }
+
+    if spec
+        .matched_forms
+        .iter()
+        .any(|f| f == "atomic_stage_commit")
+    {
+        let sym = sig.symbol.as_str();
+        let preview_code = [
+            format!("{vis}{async_kw}fn {sym}_atomic({recv}{params}) -> Result<(), String> {{"),
+            "    if let Some(parent) = path.parent() {".to_string(),
+            "        std::fs::create_dir_all(parent).map_err(|e| format!(\"{}: {e}\", parent.display()))?;".to_string(),
+            "    }".to_string(),
+            "    let tmp = path.with_extension(\"tmp\");".to_string(),
+            "    std::fs::write(&tmp, payload).map_err(|e| format!(\"{}: {e}\", tmp.display()))?;".to_string(),
+            "    std::fs::rename(&tmp, path).map_err(|e| format!(\"{}: {e}\", path.display()))".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
+        let tests_code = [
+            "#[cfg(test)]".to_string(),
+            "mod atomic_tests {".to_string(),
+            "    #[test]".to_string(),
+            "    fn atomic_write_persists_exact_bytes() {".to_string(),
+            format!("        // Call `{sym}_atomic`; assert target bytes match payload."),
+            "    }".to_string(),
+            "    #[test]".to_string(),
+            "    fn atomic_write_leaves_no_tmp_file() {".to_string(),
+            "        // Assert sibling `.tmp` file does not exist after commit.".to_string(),
+            "    }".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
+        return Some(SynthesizedPreview {
+            target: sig.file.clone(),
+            form: "atomic_stage_commit".to_string(),
+            preview_code,
+            tests_code,
+            notes: spec.assumptions.clone(),
+        });
+    }
+
+    if spec
+        .matched_forms
+        .iter()
+        .any(|f| f == "load_parse_validate_default")
+    {
+        let sym = sig.symbol.as_str();
+        let ok_ty = match &sig.return_effect {
+            ReturnEffect::Fallible { ok, .. } => ok.clone(),
+            ReturnEffect::Optional { inner } => inner.clone(),
+            ReturnEffect::Value => ret.to_string(),
+        };
+        let preview_code = [
+            format!("{vis}{async_kw}fn {sym}_or_default({recv}{params}) -> {ret} {{"),
+            "    if !path.exists() {".to_string(),
+            format!("        return Ok({ok_ty}::default());"),
+            "    }".to_string(),
+            "    let raw = std::fs::read_to_string(path).map_err(|e| format!(\"{}: {e}\", path.display()))?;".to_string(),
+            format!("    serde_json::from_str::<{ok_ty}>(&raw).map_err(|e| format!(\"{{}}: {{e}}\", path.display()))"),
+            "}".to_string(),
+        ]
+        .join("\n");
+        let tests_code = [
+            "#[cfg(test)]".to_string(),
+            "mod loader_tests {".to_string(),
+            "    #[test]".to_string(),
+            "    fn missing_source_returns_default() {".to_string(),
+            format!("        // Call `{sym}_or_default` on absent path; assert default returned."),
+            "    }".to_string(),
+            "    #[test]".to_string(),
+            "    fn malformed_source_returns_err() {".to_string(),
+            "        // Write invalid JSON; assert typed Err includes path context.".to_string(),
+            "    }".to_string(),
+            "}".to_string(),
+        ]
+        .join("\n");
+        return Some(SynthesizedPreview {
+            target: sig.file.clone(),
+            form: "load_parse_validate_default".to_string(),
+            preview_code,
+            tests_code,
+            notes: spec.assumptions.clone(),
+        });
+    }
     None
 }
 
@@ -259,6 +343,9 @@ pub fn evaluate(input: &TurnInput<'_>) -> Option<TurnOutcome> {
     if let Some(intent) = holon_router::classify_task_intent(input.prompt, input.source) {
         return match intent {
             TaskIntent::RecallRules => {
+                if let Some(d) = input.model_dir {
+                    let _ = crate::holon_ledger::replay_if_missing(d);
+                }
                 let rules =
                     holon_router::recall_causal_rules(input.root, input.party).unwrap_or_default();
                 let mut text = holon_router::render_causal_rules(&rules, input.party);

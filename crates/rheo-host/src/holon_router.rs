@@ -3378,13 +3378,17 @@ pub fn render_forms_report(model_dir: &Path) -> String {
 /// Render a compact summary of the shared enfolded field (`latent`, `active`,
 /// `quiescent` counts plus active universal principles).
 pub fn render_field_summary(model_dir: &Path) -> String {
+    let _ = crate::holon_ledger::replay_if_missing(model_dir);
     let Ok(pool) = privacy::load_staging(model_dir) else {
         return String::new();
     };
-    let (mut latent, mut active, mut quiescent) = (0usize, 0usize, 0usize);
+    let (mut latent, mut active, mut quiescent, mut induced) = (0usize, 0usize, 0usize, 0usize);
     let mut active_principles = BTreeSet::new();
     for mut rec in pool.records {
         rec.recompute_activity();
+        if rec.candidate.kind == "induced_code_form" {
+            induced += 1;
+        }
         match rec.activity {
             privacy::FormActivity::Latent => latent += 1,
             privacy::FormActivity::Active => {
@@ -3402,9 +3406,14 @@ pub fn render_field_summary(model_dir: &Path) -> String {
             privacy::FormActivity::Quiescent => quiescent += 1,
         }
     }
-    let mut lines = vec![format!(
-        "field: {latent} latent, {active} active, {quiescent} quiescent"
-    )];
+    let header = if induced > 0 {
+        format!(
+            "field: {latent} latent, {active} active, {quiescent} quiescent ({induced} induced)"
+        )
+    } else {
+        format!("field: {latent} latent, {active} active, {quiescent} quiescent")
+    };
+    let mut lines = vec![header];
     lines.extend(active_principles);
     lines.join("\n")
 }

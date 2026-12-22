@@ -171,10 +171,16 @@ fn extract_rust_functions(source: &str) -> Vec<(String, String)> {
 }
 
 /// Anti-unify two control-step sequences, keeping identical steps and
-/// replacing differing positions with typed `?step_N` holes. Refuses if the
-/// result has fewer than `MIN_SHARED_STEPS` concrete steps or more than
-/// `MAX_INDUCED_HOLES` holes.
+/// replacing differing positions with typed `?step_N` holes. Enforces Bohm's
+/// *form over magnitude*:
+/// - length difference <= 2 (don't pair a tiny helper with a huge orchestrator)
+/// - at least `MIN_SHARED_STEPS` shared concrete steps
+/// - at least 2 *distinct* concrete step kinds (no `branch -> branch`)
+/// - strict majority concrete steps (`shared > holes`)
 pub fn lgg_steps(left: &[String], right: &[String]) -> Option<(Vec<String>, usize, usize)> {
+    if left.len().abs_diff(right.len()) > 2 {
+        return None;
+    }
     let len = left.len().min(right.len());
     if len < MIN_SHARED_STEPS {
         return None;
@@ -182,8 +188,10 @@ pub fn lgg_steps(left: &[String], right: &[String]) -> Option<(Vec<String>, usiz
     let mut out = Vec::with_capacity(len);
     let mut shared = 0usize;
     let mut holes = 0usize;
+    let mut distinct = BTreeSet::new();
     for idx in 0..len {
         if left[idx] == right[idx] {
+            distinct.insert(left[idx].as_str());
             out.push(left[idx].clone());
             shared += 1;
         } else {
@@ -194,7 +202,7 @@ pub fn lgg_steps(left: &[String], right: &[String]) -> Option<(Vec<String>, usiz
             holes += 1;
         }
     }
-    if shared < MIN_SHARED_STEPS {
+    if shared < MIN_SHARED_STEPS || distinct.len() < 2 || shared <= holes {
         return None;
     }
     Some((out, shared, holes))
@@ -290,6 +298,17 @@ pub fn enfold_induced_into_pool(
         {
             existing.parties.insert(party_ref.clone());
             existing.source_refs.insert(safe_origin.clone());
+            // Recurring hole-free or tight induced skeleton gains internal coherence.
+            let is_tight = candidate
+                .pattern
+                .get("principle")
+                .and_then(Value::as_str)
+                .is_some_and(|p| p.contains("0 holes") || p.contains("1 holes"));
+            if is_tight {
+                existing
+                    .channels
+                    .insert(privacy::CorroborationChannel::InternalCoherence);
+            }
             existing.recompute_activity();
             continue;
         }
@@ -374,6 +393,26 @@ pub fn load_beta_private(file: &Path) -> Result<usize, String> {
                 .source_refs
                 .iter()
                 .all(|s| s.starts_with("session:"))
+        );
+
+        // Sparse skeleton (more holes than shared steps) must be rejected.
+        let a: Vec<String> = ["loop", "branch", "read_source", "parse", "write_sink"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let b: Vec<String> = ["loop", "branch", "dispatch", "error_wrap", "accumulate"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        assert!(
+            lgg_steps(&a, &b).is_none(),
+            "shared=2 <= holes=3 must be rejected"
+        );
+        // Length mismatch > 2 must be rejected.
+        let short: Vec<String> = ["loop", "branch"].into_iter().map(str::to_string).collect();
+        assert!(
+            lgg_steps(&short, &a).is_none(),
+            "len diff > 2 must be rejected"
         );
     }
 }
