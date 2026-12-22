@@ -1153,127 +1153,221 @@ pub fn render_causal_rules(rules: &[CausalRule], party: &str) -> String {
         .join("\n")
 }
 
+struct FormLaw {
+    kind: &'static str,
+    shape: &'static str,
+    tag: &'static str,
+    principle: &'static str,
+    prose_all: &'static [&'static str],
+    code_any: &'static [&'static str],
+}
+
+/// Declarative table of universal structural laws distilled from Rheo's
+/// whitepaper and codebase. Every row is strictly delexicalized (zero raw
+/// paths/symbols/quotes) and paired across prose and code channels so
+/// `DocCodeMatch` activates `Latent -> Active` symmetrically.
+const FORM_LAWS: &[FormLaw] = &[
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "abstain_without_evidence",
+        tag: "soundness",
+        principle: "when evidence is absent or contradictory, refuse with Unknown instead of guessing",
+        prose_all: &["unknown", "refus"],
+        code_any: &["return None", "let Some(", "Ok(None)"],
+    },
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "form_not_magnitude",
+        tag: "soundness",
+        principle: "repeating a claim adds spans, never truth; a single contradiction overrides volume",
+        prose_all: &["repetition", "truth"],
+        code_any: &["BTreeSet", "dedup("],
+    },
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "tier_separation",
+        tag: "epistemic",
+        principle: "keep Observed facts separate from Inferred conclusions and Hypothetical assumptions",
+        prose_all: &["observed", "inferred"],
+        code_any: &["Tier::", "FormActivity::"],
+    },
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "identity_is_provenance",
+        tag: "provenance",
+        principle: "branch on schema, relation, interval, and provenance rather than entity names",
+        prose_all: &["identity is provenance"],
+        code_any: &["source_ref", "compute_id("],
+    },
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "provenance_not_veracity",
+        tag: "provenance",
+        principle: "traceability records where a claim came from, not whether it is true",
+        prose_all: &["provenance", "span"],
+        code_any: &["provenance", "citation"],
+    },
+    FormLaw {
+        kind: "epistemic_law",
+        shape: "exact_syntactic_identity",
+        tag: "precision",
+        principle: "match names and claims by attested containment or exact syntax, not fuzzy similarity",
+        prose_all: &["embedding", "never"],
+        code_any: &["eq_ignore_ascii_case", "strip_prefix("],
+    },
+    FormLaw {
+        kind: "verification_law",
+        shape: "replay_over_trust",
+        tag: "contract",
+        principle: "verify certificates by replaying each step instead of trusting producer claims",
+        prose_all: &["certificate", "replay"],
+        code_any: &["verify_", "expect_hashes"],
+    },
+    FormLaw {
+        kind: "code_contract",
+        shape: "fail_closed_result",
+        tag: "contract",
+        principle: "surface failures explicitly via typed Result/Err rather than silent fallback",
+        prose_all: &["named refusal"],
+        code_any: &["-> Result<", "return Err("],
+    },
+    FormLaw {
+        kind: "privacy_law",
+        shape: "blind_boundary_membrane",
+        tag: "privacy",
+        principle: "separate private facts from shared forms at the boundary via typed holes and blind refs",
+        prose_all: &["privacy"],
+        code_any: &["blind_party", "hmac_sha256", "is_public_source"],
+    },
+    FormLaw {
+        kind: "safety_law",
+        shape: "preview_before_write",
+        tag: "safety",
+        principle: "default mutations to read-only preview; commit only under explicit write intent and gate",
+        prose_all: &["preview", "write"],
+        code_any: &["write: bool", "if !write"],
+    },
+    FormLaw {
+        kind: "durability_law",
+        shape: "atomic_or_revert",
+        tag: "durability",
+        principle: "stage writes atomically via temp file + rename or revert completely on failure",
+        prose_all: &["revert"],
+        code_any: &[".tmp", "fs::rename("],
+    },
+    FormLaw {
+        kind: "algebra_law",
+        shape: "idempotent_projection",
+        tag: "idempotence",
+        principle: "queries and projections are idempotent observers that do not mutate the underlying complex",
+        prose_all: &["idempotent"],
+        code_any: &["read_only", "fn normalize("],
+    },
+    FormLaw {
+        kind: "durability_law",
+        shape: "append_only_ledger",
+        tag: "ledger",
+        principle: "derive views as projections of one append-only ledger instead of manually syncing stores",
+        prose_all: &["append-only", "ledger"],
+        code_any: &["append_", "LearningEvent::"],
+    },
+    FormLaw {
+        kind: "algebra_law",
+        shape: "non_commuting_order",
+        tag: "order",
+        principle: "preserve operation order when transformations do not commute (verify then heal != heal then verify)",
+        prose_all: &["order", "movement"],
+        code_any: &["OperatorChain", "steps: Vec"],
+    },
+    FormLaw {
+        kind: "compression_law",
+        shape: "exact_compaction_witness",
+        tag: "compaction",
+        principle: "compact by removing only entailed/redundant distinctions while keeping every witness valid",
+        prose_all: &["compaction", "witness"],
+        code_any: &["compact_", "subsumption"],
+    },
+    FormLaw {
+        kind: "verification_law",
+        shape: "falsifier_per_claim",
+        tag: "testing",
+        principle: "every capability or change carries an explicit falsifier that fails when the invariant breaks",
+        prose_all: &["falsifier"],
+        code_any: &["#[test]", "assert_eq!"],
+    },
+    FormLaw {
+        kind: "verification_law",
+        shape: "mutant_killed_oracle",
+        tag: "testing",
+        principle: "a green test is only live when it fails on the reverted or mutated production body",
+        prose_all: &["red-before"],
+        code_any: &["red_before", "OracleVerdict::"],
+    },
+    FormLaw {
+        kind: "performance_law",
+        shape: "bounded_budget",
+        tag: "bounds",
+        principle: "enforce explicit caps on reads, matches, retries, and latency budgets instead of unbounded loops",
+        prose_all: &["bound"],
+        code_any: &["MAX_", "budget"],
+    },
+    FormLaw {
+        kind: "temporal_law",
+        shape: "state_change_not_contradiction",
+        tag: "time",
+        principle: "separate state change over time from logical contradiction using intervals or revisions",
+        prose_all: &["interval"],
+        code_any: &["as_of", "mtime_nanos"],
+    },
+    FormLaw {
+        kind: "architecture_law",
+        shape: "single_source_of_truth",
+        tag: "simplicity",
+        principle: "prefer one undivided representation and ledger over parallel subsystems joined by sync hooks",
+        prose_all: &["sync hook"],
+        code_any: &["pub use ", "canonical_name"],
+    },
+    FormLaw {
+        kind: "architecture_law",
+        shape: "thin_adapter_boundary",
+        tag: "modularity",
+        principle: "keep adapters strictly syntactic; place semantic laws in the shared language-neutral core",
+        prose_all: &["adapter"],
+        code_any: &["adapter_for", "source_kind"],
+    },
+    FormLaw {
+        kind: "learning_law",
+        shape: "counterexample_revocation",
+        tag: "learning",
+        principle: "treat learned forms as revocable hypotheses; a single verified counterexample quiets them",
+        prose_all: &["feedback", "revis"],
+        code_any: &["counterexamples", "quiet_form"],
+    },
+];
+
 /// Extract strictly delexicalized universal forms from prose or Rust code at
 /// `k = 1` (no unit test required, zero raw paths/symbols/quotes).
 pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCandidate> {
     let lower = text.to_ascii_lowercase();
     let mut forms = Vec::new();
-    let mut push = |kind: &str, shape: &str, principle: &str, tag: &str| {
-        forms.push(BlindedCandidate {
-            kind: kind.to_string(),
-            pattern: json!({
-                "shape": shape,
-                "principle": principle,
-                "source_kind": source_kind,
-            }),
-            tags: BTreeSet::from([tag.to_string(), shape.to_string()]),
-        });
-    };
-    if source_kind == "prose" {
-        if (lower.contains("unknown") || lower.contains("abstain"))
-            && (lower.contains("refus") || lower.contains("soundness"))
-        {
-            push(
-                "epistemic_law",
-                "abstain_without_evidence",
-                "when evidence is absent or contradictory, refuse with Unknown instead of guessing",
-                "soundness",
-            );
-        }
-        if lower.contains("form, not magnitude")
-            || (lower.contains("repetition") && lower.contains("truth"))
-        {
-            push(
-                "epistemic_law",
-                "form_not_magnitude",
-                "repeating a claim adds spans, never truth; a single contradiction overrides volume",
-                "soundness",
-            );
-        }
-        if lower.contains("observed") && lower.contains("inferred") {
-            push(
-                "epistemic_law",
-                "tier_separation",
-                "keep Observed facts separate from Inferred conclusions and Hypothetical assumptions",
-                "epistemic",
-            );
-        }
-        if lower.contains("certificate") && lower.contains("replay") {
-            push(
-                "verification_law",
-                "replay_over_trust",
-                "verify certificates by replaying each step instead of trusting producer claims",
-                "contract",
-            );
-        }
-        if lower.contains("privacy") || lower.contains("delexicaliz") || lower.contains("hmac") {
-            push(
-                "privacy_law",
-                "blind_boundary_membrane",
-                "separate private facts from shared forms at the boundary via typed holes and blind refs",
-                "privacy",
-            );
-        }
-        if lower.contains("preview") && lower.contains("write") {
-            push(
-                "safety_law",
-                "preview_before_write",
-                "default mutations to read-only preview; commit only under explicit write intent and gate",
-                "safety",
-            );
-        }
-        if lower.contains("atomic") || (lower.contains("rollback") || lower.contains("revert")) {
-            push(
-                "durability_law",
-                "atomic_or_revert",
-                "stage writes atomically and revert completely when an oracle fails",
-                "durability",
-            );
-        }
-    } else if source_kind == "code" {
-        if text.contains("-> Result<") && text.contains("Err(") {
-            push(
-                "code_contract",
-                "fail_closed_result",
-                "surface failures explicitly via typed Result/Err rather than silent fallback",
-                "contract",
-            );
-        }
-        if (text.contains("write: bool") || text.contains("if !write")) && text.contains("preview")
-        {
-            push(
-                "safety_law",
-                "preview_before_write",
-                "default mutations to read-only preview; commit only under explicit write intent and gate",
-                "safety",
-            );
-        }
-        if text.contains(".tmp") && text.contains("rename(") {
-            push(
-                "durability_law",
-                "atomic_or_revert",
-                "stage writes atomically via temp file + rename so partial writes never persist",
-                "durability",
-            );
-        }
-        if text.contains("blind_party")
-            || text.contains("hmac_sha256")
-            || text.contains("is_public_source")
-        {
-            push(
-                "privacy_law",
-                "blind_boundary_membrane",
-                "separate private facts from shared forms at the boundary via typed holes and blind refs",
-                "privacy",
-            );
-        }
-        if text.contains("return None") || text.contains("let Some(") {
-            push(
-                "epistemic_law",
-                "abstain_without_evidence",
-                "return None / abstain early when required premises are missing",
-                "soundness",
-            );
+    for law in FORM_LAWS {
+        let matched = if source_kind == "prose" {
+            law.prose_all.iter().all(|cue| lower.contains(cue))
+        } else if source_kind == "code" {
+            law.code_any.iter().any(|cue| text.contains(cue))
+        } else {
+            false
+        };
+        if matched {
+            forms.push(BlindedCandidate {
+                kind: law.kind.to_string(),
+                pattern: json!({
+                    "shape": law.shape,
+                    "principle": law.principle,
+                    "source_kind": source_kind,
+                }),
+                tags: BTreeSet::from([law.tag.to_string(), law.shape.to_string()]),
+            });
         }
     }
     forms
@@ -1281,8 +1375,9 @@ pub fn extract_structural_forms(source_kind: &str, text: &str) -> Vec<BlindedCan
 
 /// Enfold universal forms extracted from `text` directly into the shared
 /// staging field (Bohm & Hiley §5.2, §15.12). First encounter enters as
-/// `Latent` (`k = 1`, no unit test needed); a matching tag from the opposite
-/// channel (`prose` <-> `code`) activates `Latent -> Active` via `DocCodeMatch`.
+/// `Latent` (`k = 1`, no unit test needed); a matching shape/tag from the
+/// opposite channel (`prose` <-> `code`) activates BOTH records via
+/// `DocCodeMatch` unless a counterexample has quieted them.
 pub fn enfold_from_content(
     model_dir: &Path,
     party: &str,
@@ -1290,8 +1385,9 @@ pub fn enfold_from_content(
     text: &str,
 ) -> Result<Vec<(String, privacy::FormActivity)>, String> {
     let extracted = extract_structural_forms(source_kind, text);
-    let existing_pool = privacy::load_staging(model_dir)?;
+    let mut pool = privacy::load_staging(model_dir)?;
     let mut outcomes = Vec::with_capacity(extracted.len());
+    let mut dirty = false;
     for candidate in extracted {
         let shape = candidate
             .pattern
@@ -1299,18 +1395,34 @@ pub fn enfold_from_content(
             .and_then(Value::as_str)
             .unwrap_or(&candidate.kind)
             .to_string();
-        let opposite_channel_match = existing_pool.records.iter().any(|rec| {
+        let mut opposite_channel_match = false;
+        for rec in &mut pool.records {
             let other_kind = rec
                 .candidate
                 .pattern
                 .get("source_kind")
                 .and_then(Value::as_str);
             let same_shape = rec.candidate.pattern.get("shape") == candidate.pattern.get("shape");
-            other_kind.is_some_and(|k| k != source_kind)
+            if other_kind.is_some_and(|k| k != source_kind)
                 && (same_shape || !rec.candidate.tags.is_disjoint(&candidate.tags))
-        });
+            {
+                opposite_channel_match = true;
+                if rec
+                    .channels
+                    .insert(privacy::CorroborationChannel::DocCodeMatch)
+                {
+                    dirty = true;
+                }
+                rec.recompute_activity();
+            }
+        }
+        if dirty {
+            privacy::save_staging(model_dir, &pool)?;
+            dirty = false;
+        }
         let channel = opposite_channel_match.then_some(privacy::CorroborationChannel::DocCodeMatch);
         let activity = privacy::enfold_form(model_dir, party, &candidate, channel)?;
+        pool = privacy::load_staging(model_dir)?;
         outcomes.push((shape, activity));
     }
     Ok(outcomes)
@@ -2547,7 +2659,11 @@ mod tests {
 
         // 1. Prose alone enfolds immediately at k = 1 as Latent (no unit test needed).
         let prose_res = enfold_from_content(&models, "reader_a", "prose", &whitepaper).unwrap();
-        assert!(!prose_res.is_empty(), "expected prose forms");
+        assert!(
+            prose_res.len() >= 15,
+            "expected 15+ whitepaper laws, got {}",
+            prose_res.len()
+        );
         assert!(
             prose_res
                 .iter()
@@ -2555,9 +2671,9 @@ mod tests {
             "single-channel prose must start Latent: {prose_res:?}"
         );
         let (l1, a1, q1) = privacy::field_counts(&models).unwrap();
-        assert!(l1 >= 4 && a1 == 0 && q1 == 0, "{l1}/{a1}/{q1}");
+        assert!(l1 >= 15 && a1 == 0 && q1 == 0, "{l1}/{a1}/{q1}");
 
-        // 2. Code channel constructively activates overlapping forms via DocCodeMatch.
+        // 2. Code channel constructively activates overlapping forms symmetrically via DocCodeMatch.
         let code_res = enfold_from_content(&models, "reader_a", "code", &staging_rs).unwrap();
         let code_res2 = enfold_from_content(&models, "reader_a", "code", &router_rs).unwrap();
         assert!(
@@ -2568,7 +2684,7 @@ mod tests {
             "expected DocCodeMatch activation: {code_res:?} {code_res2:?}"
         );
         let (_, a2, _) = privacy::field_counts(&models).unwrap();
-        assert!(a2 >= 2, "expected multiple Active forms, got {a2}");
+        assert!(a2 >= 10, "expected 10+ Active forms, got {a2}");
 
         // 3. Privacy check: no raw repo paths or file names leak into shape-staging.rheom.
         let raw_pool = std::fs::read_to_string(models.join("shape-staging.rheom")).unwrap();
