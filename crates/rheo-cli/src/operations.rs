@@ -647,7 +647,9 @@ pub(crate) fn canonical_cli_verb(word: &str) -> Option<&'static str> {
 /// Canonical operation name for a tool alias; `None` means unknown.
 pub(crate) fn canonical_name(name: &str) -> Option<&'static str> {
     match name {
-        "ask" | "rheo_ask" | "rheo-ask" => Some("ask"),
+        "ask" | "rheo_ask" | "rheo-ask" | "agent_task" | "rheo_agent_task" | "rheo-agent-task" => {
+            Some("ask")
+        }
         "read" | "rheo_read" | "rheo-read" => Some("read"),
         "grep" | "rheo_grep" | "rheo-grep" => Some("grep"),
         "review" | "rheo_review" | "rheo-review" | "code_review" => Some("review"),
@@ -1195,7 +1197,10 @@ pub(crate) fn parse(name: &str, arguments: &Value) -> Result<Operation, String> 
     }
     let operation = match canonical {
         "ask" => Operation::Ask(AskArgs {
-            question: required_text(arguments, "question")?,
+            question: optional_text(arguments, "question")
+                .or_else(|| optional_text(arguments, "task"))
+                .or_else(|| optional_text(arguments, "prompt"))
+                .ok_or_else(|| "`question` (or `task`) is required".to_string())?,
             source: optional_text(arguments, "source"),
             panels: optional_panels(arguments)?,
             region: optional_text(arguments, "region"),
@@ -2842,6 +2847,23 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                         "root": root_property()
                     }),
                     &["question"],
+                )
+            },
+        },
+        ToolSpec {
+            name: "agent_task",
+            description: "Alias for `ask` for single prose tasks (code/doc requests, `train ./`, `learn src/`, `compare a and b`, `replace \"old\" with \"new\" in file`, `solve next open task` with `source: tasks.md`). Returns either the grounded result or a structured refusal naming what was uninterpretable or what knowledge is missing.",
+            read_only: true,
+            schema: || {
+                (
+                    json!({
+                        "task": {"type": "string", "description": "Single task prompt (`question` also accepted)."},
+                        "question": {"type": "string", "description": "Alias for `task`."},
+                        "source": {"type": "string", "description": "Optional document, code, or `tasks.md` path relative to `root`."},
+                        "session": {"type": "string", "description": "Optional session key; defaults to `default`."},
+                        "root": root_property()
+                    }),
+                    &[],
                 )
             },
         },

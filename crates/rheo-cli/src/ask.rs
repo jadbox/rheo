@@ -1386,10 +1386,67 @@ fn maybe_holon_ask(args: &[String]) -> Result<Option<ExitCode>, String> {
         _ => return Ok(None),
     };
     let Some(intent) = rheo_host::holon_router::classify_task_intent(question, source) else {
+        if source.is_none() && rheo_host::holon_router::looks_like_coding_task(question) {
+            let root = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
+            let model_dir = rheo_host::privacy::model_dir_for(Some(&root));
+            let diag =
+                rheo_host::holon_router::diagnose_unsolved_task(question, model_dir.as_deref());
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": "refused",
+                        "kind": "unknown",
+                        "reason_code": diag.reason_code,
+                        "task": diag.task,
+                        "missing": diag.missing,
+                        "field": diag.field_summary,
+                        "next": diag.missing,
+                    }),
+                    &root,
+                )?;
+            } else {
+                println!(
+                    "refused ({}): cannot solve task logically without missing inputs:",
+                    diag.reason_code
+                );
+                for item in &diag.missing {
+                    println!("  - missing: {item}");
+                }
+                println!("{}", diag.field_summary);
+            }
+            return Ok(Some(ExitCode::from(1)));
+        }
         return Ok(None);
     };
     let root = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
     match intent {
+        rheo_host::holon_router::TaskIntent::Learn { path } => {
+            let model_dir = rheo_host::privacy::model_dir_for(Some(&root))
+                .unwrap_or_else(|| root.join("models"));
+            let report =
+                rheo_host::holon_router::learn_directory(&root, &model_dir, &party, &path)?;
+            if as_json {
+                crate::json_out::print(
+                    serde_json::json!({
+                        "status": "ok",
+                        "kind": "learn",
+                        "target": report.target,
+                        "files_scanned": report.files_scanned,
+                        "forms_enfolded": report.forms_enfolded,
+                        "field": {
+                            "latent": report.latent,
+                            "active": report.active,
+                            "quiescent": report.quiescent,
+                        },
+                        "digest": report.digest,
+                    }),
+                    &root,
+                )?;
+            } else {
+                println!("{}", report.digest);
+            }
+            Ok(Some(ExitCode::SUCCESS))
+        }
         rheo_host::holon_router::TaskIntent::RecallRules => {
             let rules = rheo_host::holon_router::recall_causal_rules(&root, &party)?;
             let field = rheo_host::privacy::model_dir_for(Some(&root))

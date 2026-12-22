@@ -4313,6 +4313,34 @@ impl Server {
         let trimmed = user.trim();
         if let Some(intent) = rheo_host::holon_router::classify_task_intent(trimmed, None) {
             match intent {
+                rheo_host::holon_router::TaskIntent::Learn { path } => {
+                    let model_dir = rheo_host::privacy::model_dir_for(Some(self.host.root()))
+                        .unwrap_or_else(|| self.host.root().join("models"));
+                    let report = rheo_host::holon_router::learn_directory(
+                        self.host.root(),
+                        &model_dir,
+                        "serve",
+                        &path,
+                    )
+                    .ok()?;
+                    return Some(if json {
+                        Intent::Direct(json!({
+                            "status": "ok",
+                            "kind": "learn",
+                            "target": report.target,
+                            "files_scanned": report.files_scanned,
+                            "forms_enfolded": report.forms_enfolded,
+                            "field": {
+                                "latent": report.latent,
+                                "active": report.active,
+                                "quiescent": report.quiescent,
+                            },
+                            "answer": report.digest,
+                        }))
+                    } else {
+                        Intent::Observed(report.digest)
+                    });
+                }
                 rheo_host::holon_router::TaskIntent::RecallRules => {
                     let rules =
                         rheo_host::holon_router::recall_causal_rules(self.host.root(), "serve")

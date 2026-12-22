@@ -1761,6 +1761,33 @@ fn call(params: &Value, sessions: &mut SessionCache) -> Result<Value, String> {
             }
         }
         if let Some(reason) = crate::ask::read_only_refusal(&args.question) {
+            if rheo_host::holon_router::looks_like_coding_task(&args.question) {
+                let model_dir = rheo_host::privacy::model_dir_for(Some(&root_path));
+                let diag = rheo_host::holon_router::diagnose_unsolved_task(
+                    &args.question,
+                    model_dir.as_deref(),
+                );
+                let mut lines = vec![format!("refused ({}): {reason}", diag.reason_code)];
+                for item in &diag.missing {
+                    lines.push(format!("  - missing: {item}"));
+                }
+                lines.push(diag.field_summary.clone());
+                log_usage(canonical, 0, true, args.root.as_deref());
+                return Ok(json!({
+                    "content": [{"type": "text", "text": lines.join("\n")}],
+                    "structuredContent": {
+                        "status": "refused",
+                        "kind": "unknown",
+                        "reason_code": diag.reason_code,
+                        "reason": reason,
+                        "task": diag.task,
+                        "missing": diag.missing,
+                        "field": diag.field_summary,
+                        "next": diag.missing,
+                    },
+                    "isError": true
+                }));
+            }
             return Ok(read_only_ask_refusal(
                 canonical,
                 reason,

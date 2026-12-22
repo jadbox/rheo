@@ -1124,11 +1124,207 @@ pub enum TaskIntent {
         path: String,
     },
     RecallRules,
+    Learn {
+        path: String,
+    },
     SolveQueue {
         path: String,
         all: bool,
         id: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnDirReport {
+    pub target: String,
+    pub files_scanned: usize,
+    pub forms_enfolded: usize,
+    pub latent: usize,
+    pub active: usize,
+    pub quiescent: usize,
+    pub digest: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsolvedTaskDiagnosis {
+    pub reason_code: String,
+    pub task: String,
+    pub missing: Vec<String>,
+    pub field_summary: String,
+}
+
+const SKIP_LEARN_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    ".rheo",
+    "models",
+    "tmpagent",
+    "tmpagents",
+];
+const MAX_LEARN_FILES: usize = 256;
+const MAX_LEARN_BYTES: u64 = 256 * 1024;
+
+fn walk_learn_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    if out.len() >= MAX_LEARN_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if out.len() >= MAX_LEARN_FILES {
+            return;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if path.is_dir() {
+            if SKIP_LEARN_DIRS.contains(&name) {
+                continue;
+            }
+            walk_learn_files(&path, out);
+        } else if path.is_file() {
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if matches!(ext, "rs" | "md" | "txt")
+                && std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_LEARN_BYTES)
+            {
+                out.push(path);
+            }
+        }
+    }
+}
+
+/// Scan a file or directory (respecting skipped dirs and bounded caps) and
+/// enfold all extracted universal forms into `model_dir` at `k = 1`.
+pub fn learn_directory(
+    root: &Path,
+    model_dir: &Path,
+    party: &str,
+    target: &str,
+) -> Result<LearnDirReport, String> {
+    let target_path = if Path::new(target).is_absolute() {
+        std::path::PathBuf::from(target)
+    } else {
+        root.join(target)
+    };
+    if !target_path.exists() {
+        return Err(format!(
+            "learn: path does not exist: {}",
+            target_path.display()
+        ));
+    }
+    let mut files = Vec::new();
+    if target_path.is_file() {
+        files.push(target_path);
+    } else {
+        walk_learn_files(&target_path, &mut files);
+    }
+    let mut files_scanned = 0usize;
+    let mut forms_enfolded = 0usize;
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let kind = if ext == "rs" { "code" } else { "prose" };
+        let outcomes = enfold_from_content(model_dir, party, kind, &text)?;
+        files_scanned += 1;
+        forms_enfolded += outcomes.len();
+    }
+    let (latent, active, quiescent) = privacy::field_counts(model_dir)?;
+    let digest = format!(
+        "learned `{target}`: {files_scanned} file(s), {forms_enfolded} form observation(s) -> field: {latent} latent, {active} active, {quiescent} quiescent"
+    );
+    Ok(LearnDirReport {
+        target: target.to_string(),
+        files_scanned,
+        forms_enfolded,
+        latent,
+        active,
+        quiescent,
+        digest,
+    })
+}
+
+/// Return true when a prompt reads like an imperative prose coding task
+/// (used to emit a structured gap diagnosis instead of falling through to
+/// unrelated library search).
+pub fn looks_like_coding_task(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    [
+        "build ",
+        "implement ",
+        "create ",
+        "add a ",
+        "write a ",
+        "refactor ",
+        "optimize ",
+        "generate a ",
+        "design a ",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
+/// Explain concretely why a prose task could not be solved logically right now:
+/// what could not be interpreted and what attested knowledge/forms are missing.
+pub fn diagnose_unsolved_task(task: &str, model_dir: Option<&Path>) -> UnsolvedTaskDiagnosis {
+    let lower = task.trim().to_ascii_lowercase();
+    let mut missing = Vec::new();
+    let has_path = task.contains(".rs")
+        || task.contains(".md")
+        || task.contains(".wgsl")
+        || task.contains('/');
+    if !has_path {
+        missing.push("target file or module path (e.g. `src/lib.rs`)".to_string());
+    }
+    let has_contract = lower.contains("inputs:")
+        || lower.contains("outputs:")
+        || lower.contains("fn ")
+        || lower.contains("returns ")
+        || lower.contains("->");
+    if !has_contract {
+        missing.push(
+            "typed signature or explicit Inputs:/Outputs: contract for deterministic synthesis"
+                .to_string(),
+        );
+    }
+    let has_falsifier = lower.contains("falsifier:")
+        || lower.contains("test")
+        || lower.contains("assert")
+        || lower.contains("acceptance:");
+    if !has_falsifier {
+        missing.push(
+            "executable falsifier or acceptance check (e.g. `Falsifier: cargo test ...`)"
+                .to_string(),
+        );
+    }
+    let has_concrete_op = lower.contains("replace ")
+        || lower.contains("compare ")
+        || lower.contains("check ")
+        || lower.contains("solve ");
+    let reason_code = if has_concrete_op {
+        "missing_knowledge".to_string()
+    } else {
+        missing.push(
+            "no learned 1-shot CausalRule or deterministic template covers this task phrasing"
+                .to_string(),
+        );
+        "uninterpretable_task".to_string()
+    };
+    let field_summary = model_dir
+        .map(render_field_summary)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "field: empty".to_string());
+    UnsolvedTaskDiagnosis {
+        reason_code,
+        task: task.trim().to_string(),
+        missing,
+        field_summary,
+    }
 }
 
 /// Shared text format for session-local 1-shot `CausalRule`s plus the
@@ -1343,6 +1539,54 @@ const FORM_LAWS: &[FormLaw] = &[
         prose_all: &["feedback", "revis"],
         code_any: &["counterexamples", "quiet_form"],
     },
+    FormLaw {
+        kind: "normalization_law",
+        shape: "canonical_normalization",
+        tag: "precision",
+        principle: "normalize layout, casing, and whitespace before matching or hashing so spelling noise never splits identity",
+        prose_all: &["normalize"],
+        code_any: &["to_ascii_lowercase", ".trim()"],
+    },
+    FormLaw {
+        kind: "error_law",
+        shape: "explicit_error_context",
+        tag: "contract",
+        principle: "wrap errors with path and operation context so every refusal tells the caller what failed and where",
+        prose_all: &["diagnostic", "refusal"],
+        code_any: &["map_err(", "format!(\"{}: {error}\""],
+    },
+    FormLaw {
+        kind: "determinism_law",
+        shape: "deterministic_ordering",
+        tag: "determinism",
+        principle: "use ordered maps/sets and explicit sorts so outputs and digests never depend on hash randomization",
+        prose_all: &["deterministic", "order-independent"],
+        code_any: &["BTreeMap", "sort_by("],
+    },
+    FormLaw {
+        kind: "clarity_law",
+        shape: "guard_early_return",
+        tag: "simplicity",
+        principle: "reject missing or invalid cases immediately with flat early returns rather than deep nested branches",
+        prose_all: &["early", "refus"],
+        code_any: &["else {", "continue;"],
+    },
+    FormLaw {
+        kind: "caching_law",
+        shape: "single_pass_cache",
+        tag: "bounds",
+        principle: "cache parsed metadata keyed by content stamp and discard safely; caches accelerate, never decide truth",
+        prose_all: &["cache", "disposable"],
+        code_any: &["file_cache", "mtime_nanos", "catalog_digest"],
+    },
+    FormLaw {
+        kind: "termination_law",
+        shape: "bounded_recursion",
+        tag: "bounds",
+        principle: "cap recursion depth, fuel, and scan size explicitly so every analysis terminates with a named refusal",
+        prose_all: &["fuel cap"],
+        code_any: &["MAX_", "depth("],
+    },
 ];
 
 /// Extract strictly delexicalized universal forms from prose or Rust code at
@@ -1507,6 +1751,30 @@ pub fn classify_task_intent(text: &str, source: Option<&str>) -> Option<TaskInte
     ) {
         return Some(TaskIntent::RecallRules);
     }
+    if let Some(rest) = lower
+        .strip_prefix("train ")
+        .or_else(|| lower.strip_prefix("learn from "))
+        .or_else(|| lower.strip_prefix("scan and learn "))
+        .or_else(|| lower.strip_prefix("learn "))
+    {
+        let offset = clean.len() - rest.len();
+        let target = clean[offset..]
+            .split_whitespace()
+            .next()?
+            .trim_matches(['`', ',', ';']);
+        if !target.is_empty()
+            && (target.contains('/')
+                || target.contains('.')
+                || target == "crates"
+                || target == "src"
+                || target == "docs"
+                || Path::new(target).exists())
+        {
+            return Some(TaskIntent::Learn {
+                path: target.to_string(),
+            });
+        }
+    }
     let queue_path = source
         .filter(|s| {
             let l = s.to_ascii_lowercase();
@@ -1640,7 +1908,7 @@ pub fn extract_task_action(task: &TaskItem) -> Option<TaskAction> {
         TaskIntent::Compare { left, right } => Some(TaskAction::Compare { left, right }),
         TaskIntent::Check { path } => Some(TaskAction::Check { path }),
         TaskIntent::Replace { path, old, new } => Some(TaskAction::Replace { path, old, new }),
-        TaskIntent::RecallRules | TaskIntent::SolveQueue { .. } => None,
+        TaskIntent::RecallRules | TaskIntent::Learn { .. } | TaskIntent::SolveQueue { .. } => None,
     }
 }
 
@@ -2595,6 +2863,21 @@ mod tests {
             classify_task_intent("What have you learned?", None),
             Some(TaskIntent::RecallRules)
         );
+        assert_eq!(
+            classify_task_intent("train ./", None),
+            Some(TaskIntent::Learn {
+                path: "./".to_string()
+            })
+        );
+        assert_eq!(
+            classify_task_intent("learn src/", None),
+            Some(TaskIntent::Learn {
+                path: "src/".to_string()
+            })
+        );
+        let diag = diagnose_unsolved_task("build a distributed neural cache optimizer", None);
+        assert_eq!(diag.reason_code, "uninterpretable_task");
+        assert!(diag.missing.len() >= 3, "{diag:?}");
         assert_eq!(
             classify_task_intent("solve next open task", Some("tasks.md")),
             Some(TaskIntent::SolveQueue {

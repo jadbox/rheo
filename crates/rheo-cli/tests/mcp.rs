@@ -917,6 +917,61 @@ fn mcp_ask_solves_tasks_and_recalls_rules() {
 }
 
 #[test]
+fn mcp_agent_task_trains_dir_and_refuses_uninterpretable_codegen() {
+    let dir = git_crate("mcp-agent-task");
+    std::fs::create_dir_all(dir.join("models")).expect("models");
+    let root = dir.to_string_lossy().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rheo"))
+        .args(["mcp", "serve"])
+        .env("RHEO_MCP_LOG", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rheo-mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for request in [
+        json!({
+            "jsonrpc":"2.0",
+            "id":1,
+            "method":"tools/call",
+            "params":{"name":"agent_task","arguments":{"root":root,"task":"train src/"}}
+        }),
+        json!({
+            "jsonrpc":"2.0",
+            "id":2,
+            "method":"tools/call",
+            "params":{"name":"agent_task","arguments":{"root":root,"task":"build a distributed neural cache optimizer"}}
+        }),
+    ] {
+        writeln!(stdin, "{request}").expect("write request");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("rheo-mcp output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let responses: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("json response"))
+        .collect();
+    assert_eq!(responses.len(), 2, "{responses:?}");
+
+    let train_text = responses[0]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(train_text.contains("learned `src/`"), "{train_text}");
+
+    let refuse_text = responses[1]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        refuse_text.contains("uninterpretable_task") && refuse_text.contains("missing:"),
+        "{refuse_text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn mcp_records_and_recalls_one_shot_operator_chain_on_repeated_refusal() {
     let dir = git_crate("mcp-op-chain");
     std::fs::create_dir_all(dir.join("models")).expect("models");
