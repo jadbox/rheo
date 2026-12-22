@@ -1145,13 +1145,55 @@ pub struct LearnDirReport {
     pub digest: String,
 }
 
+/// Language-neutral receiver access mode (Bohm & Hiley: implicate semantic
+/// form prior to language-specific syntax like `&self` vs `this` vs `(d *Db)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReceiverAccess {
+    #[default]
+    None,
+    Shared,
+    Exclusive,
+}
+
+/// Language-neutral parameter access mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamAccess {
+    #[default]
+    Immutable,
+    Mutable,
+}
+
+/// Language-neutral return effect shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum ReturnEffect {
+    #[default]
+    Value,
+    Optional {
+        inner: String,
+    },
+    Fallible {
+        ok: String,
+        err: Option<String>,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObservedSignature {
+    pub language: String,
     pub file: String,
     pub symbol: String,
     pub receiver: Option<String>,
+    #[serde(default)]
+    pub receiver_access: ReceiverAccess,
     pub params: Vec<(String, String)>,
+    #[serde(default)]
+    pub param_access: Vec<ParamAccess>,
     pub return_type: Option<String>,
+    #[serde(default)]
+    pub return_effect: ReturnEffect,
     pub is_async: bool,
     pub is_pub: bool,
     pub result_ok: Option<String>,
@@ -1347,12 +1389,45 @@ pub fn parse_rust_signature(file: &str, source: &str, symbol: &str) -> Option<Ob
     let option_inner = return_type
         .as_deref()
         .and_then(|rt| unwrap_generic(rt, "Option"));
+    // Project syntax -> language-neutral semantic roles (adapter boundary).
+    let receiver_access = match receiver.as_deref() {
+        Some("&self") => ReceiverAccess::Shared,
+        Some("&mut self") | Some("self") | Some("mut self") => ReceiverAccess::Exclusive,
+        Some(_) => ReceiverAccess::Shared,
+        None => ReceiverAccess::None,
+    };
+    let param_access = params
+        .iter()
+        .map(|(_, ty)| {
+            if ty.trim_start().starts_with("&mut ") {
+                ParamAccess::Mutable
+            } else {
+                ParamAccess::Immutable
+            }
+        })
+        .collect();
+    let return_effect = if let Some(ref ok) = result_ok {
+        ReturnEffect::Fallible {
+            ok: ok.clone(),
+            err: result_err.clone(),
+        }
+    } else if let Some(ref inner) = option_inner {
+        ReturnEffect::Optional {
+            inner: inner.clone(),
+        }
+    } else {
+        ReturnEffect::Value
+    };
     Some(ObservedSignature {
+        language: "rust".to_string(),
         file: file.to_string(),
         symbol: symbol.to_string(),
         receiver,
+        receiver_access,
         params,
+        param_access,
         return_type,
+        return_effect,
         is_async,
         is_pub,
         result_ok,
@@ -2249,11 +2324,11 @@ pub fn infer_task_spec_from_plans_and_sig(
         let mut tests = Vec::new();
         let mut matched_forms = Vec::new();
         let mut assumptions = vec![format!(
-            "Observed real signature: {}fn {}{}{}({}) -> {}",
+            "Observed real signature: {}{}{}fn {}({}) -> {}",
             if sig.is_pub { "pub " } else { "" },
             if sig.is_async { "async " } else { "" },
-            sig.symbol,
             "",
+            sig.symbol,
             inputs,
             outputs
         )];
@@ -2267,39 +2342,45 @@ pub fn infer_task_spec_from_plans_and_sig(
                     } else {
                         format!("({})", key_names.join(", "))
                     };
-                    if sig.receiver.as_deref() == Some("&self") {
+                    // Language-neutral semantic checks over ReceiverAccess / ParamAccess / ReturnEffect.
+                    if sig.receiver_access == ReceiverAccess::Shared {
                         assumptions.push(
-                            "Receiver is `&self`: caching needs `&mut self` OR interior mutability (`Mutex`/`RwLock`)."
+                            "Shared/read-only receiver: caching requires mutable receiver access OR interior mutability (e.g. `Mutex`/`RwLock` in Rust, internal map field in TS/Go/Python)."
                                 .to_string(),
                         );
                     }
-                    for (name, ty) in &sig.params {
-                        if ty.starts_with("&mut ") {
+                    for ((name, ty), access) in sig.params.iter().zip(&sig.param_access) {
+                        if *access == ParamAccess::Mutable {
                             assumptions.push(format!(
-                                "Parameter `{name}: {ty}` is mutable and not directly hashable as a cache key."
+                                "Parameter `{name}: {ty}` is mutable/exclusive and not directly keyable by value."
                             ));
                         }
                     }
-                    if let (Some(ok_ty), Some(err_ty)) = (&sig.result_ok, &sig.result_err) {
-                        acceptance.push(format!(
-                            "cache keyed by {key_desc} stores `Ok({ok_ty})` only; transient `Err({err_ty})` bypasses cache"
-                        ));
-                        tests.push("cache_hits_same_args_without_recomputing".to_string());
-                        tests.push("cache_misses_on_distinct_args".to_string());
-                        tests.push("cache_does_not_store_err".to_string());
-                    } else if let Some(inner) = &sig.option_inner {
-                        acceptance.push(format!(
-                            "cache keyed by {key_desc} returns `Option<{inner}>`; confirm whether `None` is cached"
-                        ));
-                        tests.push("cache_hits_same_args_without_recomputing".to_string());
-                        tests.push("cache_misses_on_distinct_args".to_string());
-                        tests.push("cache_handles_none_policy".to_string());
-                    } else {
-                        acceptance.push(format!(
-                            "cache keyed by {key_desc} returns `{outputs}` without recomputing on hit"
-                        ));
-                        tests.push("cache_hits_same_args_without_recomputing".to_string());
-                        tests.push("cache_misses_on_distinct_args".to_string());
+                    match &sig.return_effect {
+                        ReturnEffect::Fallible { ok, err } => {
+                            let err_label = err.as_deref().unwrap_or("Err");
+                            acceptance.push(format!(
+                                "cache keyed by {key_desc} stores `Ok({ok})` only; transient `Err({err_label})` bypasses cache"
+                            ));
+                            tests.push("cache_hits_same_args_without_recomputing".to_string());
+                            tests.push("cache_misses_on_distinct_args".to_string());
+                            tests.push("cache_does_not_store_err".to_string());
+                        }
+                        ReturnEffect::Optional { inner } => {
+                            acceptance.push(format!(
+                                "cache keyed by {key_desc} returns optional `{inner}`; confirm whether absent/None values are cached"
+                            ));
+                            tests.push("cache_hits_same_args_without_recomputing".to_string());
+                            tests.push("cache_misses_on_distinct_args".to_string());
+                            tests.push("cache_handles_none_policy".to_string());
+                        }
+                        ReturnEffect::Value => {
+                            acceptance.push(format!(
+                                "cache keyed by {key_desc} returns `{outputs}` without recomputing on hit"
+                            ));
+                            tests.push("cache_hits_same_args_without_recomputing".to_string());
+                            tests.push("cache_misses_on_distinct_args".to_string());
+                        }
                     }
                     assumptions.push(
                         "Eviction defaults to a bounded cap (`MAX_CACHE_ENTRIES`) unless TTL/LRU is specified."
@@ -4238,7 +4319,14 @@ impl Db {
         assert!(
             spec.assumptions
                 .iter()
-                .any(|a| a.contains("&self") && a.contains("Mutex")),
+                .any(|a| a.contains("Shared/read-only receiver") && a.contains("Mutex")),
+            "{:?}",
+            spec.assumptions
+        );
+        assert!(
+            spec.assumptions
+                .iter()
+                .any(|a| a.contains("pub async fn query")),
             "{:?}",
             spec.assumptions
         );
@@ -4247,6 +4335,49 @@ impl Db {
                 .contains("transient `Err(DbError)` bypasses cache"),
             "{}",
             spec.acceptance
+        );
+
+        // Prove transducer is language-neutral: same laws fire on a non-Rust semantic AST.
+        let ts_sig = ObservedSignature {
+            language: "typescript".to_string(),
+            file: "db.ts".to_string(),
+            symbol: "fetch".to_string(),
+            receiver: Some("this".to_string()),
+            receiver_access: ReceiverAccess::Shared,
+            params: vec![
+                ("id".to_string(), "string".to_string()),
+                ("buf".to_string(), "MutableBuffer".to_string()),
+            ],
+            param_access: vec![ParamAccess::Immutable, ParamAccess::Mutable],
+            return_type: Some("Promise<Row | Error>".to_string()),
+            return_effect: ReturnEffect::Fallible {
+                ok: "Row".to_string(),
+                err: Some("Error".to_string()),
+            },
+            is_async: true,
+            is_pub: true,
+            result_ok: None,
+            result_err: None,
+            option_inner: None,
+        };
+        let ts_spec = infer_task_spec_from_plans_and_sig(
+            "add caching to fetch",
+            &diag.matched_plans,
+            Some(ts_sig),
+        )
+        .expect("ts spec");
+        assert!(
+            ts_spec
+                .tests
+                .contains(&"cache_does_not_store_err".to_string())
+        );
+        assert!(
+            ts_spec
+                .assumptions
+                .iter()
+                .any(|a| a.contains("buf: MutableBuffer") && a.contains("not directly keyable")),
+            "{:?}",
+            ts_spec.assumptions
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
