@@ -4212,6 +4212,13 @@ pub(crate) fn heal_diff(request: DiffWrite<'_>) -> Result<ExitCode, String> {
             },
         };
         let check = crate::receipt::goal_check(file, source, name, &claim);
+        let explicit_goal = goal.is_some() && named.as_deref() == Some(name.as_str());
+        if !explicit_goal
+            && check.status() == "refused"
+            && check.reason() == Some("goal text did not parse as a claim or mechanism")
+        {
+            continue;
+        }
         if check.status() == "contradicted" {
             return diff_refused(patch_arg, check.summary().as_str(), None, 2, as_json);
         }

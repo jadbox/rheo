@@ -857,15 +857,30 @@ fn read_report_with_cache(
                         "summary": summary,
                     }));
                 }
-                let slice = slice_ranges
-                    .get(&function.name)
-                    .and_then(|(at, end_at)| source.get(*at..*end_at))
-                    .or_else(|| code_reader::function_source(language, &source, &function.name));
-                if let Some(slice) = slice {
-                    function_hashes.insert(
-                        function.name.clone(),
-                        json!(content_digest(slice.as_bytes())),
-                    );
+                let in_requested_slice = if let Some(target_fn) = &options.function {
+                    function.name == *target_fn
+                        || function.name.ends_with(&format!("::{target_fn}"))
+                        || function.name.ends_with(&format!(".{target_fn}"))
+                } else if options.start_line.is_some() || options.end_line.is_some() {
+                    let req_start = options.start_line.unwrap_or(1);
+                    let req_end = options.end_line.unwrap_or(usize::MAX);
+                    range.is_some_and(|(s, e)| s <= req_end && e >= req_start)
+                } else {
+                    true
+                };
+                if in_requested_slice {
+                    let slice = slice_ranges
+                        .get(&function.name)
+                        .and_then(|(at, end_at)| source.get(*at..*end_at))
+                        .or_else(|| {
+                            code_reader::function_source(language, &source, &function.name)
+                        });
+                    if let Some(slice) = slice {
+                        function_hashes.insert(
+                            function.name.clone(),
+                            json!(content_digest(slice.as_bytes())),
+                        );
+                    }
                 }
             }
             if audit.len() > MAX_OUTLINE {
@@ -2046,7 +2061,7 @@ fn grep_report_with_cache(
                 format!("no matches for `{pattern}` under {scope_label}; try ignore_case, regex, or a broader path")
             }
         } else if capped_total {
-            format!("{total} match(es) in {files_count} file(s); capped at max_total_matches={max_total} — narrow path/pattern or raise max_total_matches (max {MAX_TOTAL_MATCHES_CAP})")
+            format!("{total} match(es) in {files_count} file(s); capped at max_total_matches={max_total} — retry with max_total_matches:{} (max {MAX_TOTAL_MATCHES_CAP}) or narrow path/pattern", (max_total * 2).min(MAX_TOTAL_MATCHES_CAP))
         } else if truncated {
             format!("{total} match(es) in {files_count} file(s); response capped, narrow the pattern or path")
         } else {
@@ -3163,6 +3178,31 @@ mod tests {
         let rendered = render_grep_batch(&batch);
         assert!(rendered.contains("2 ok, 1 error(s) of 3"), "{rendered}");
         assert!(rendered.contains("rheo grep error"), "{rendered}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ranged_read_scopes_function_hashes_to_overlapping_slice() {
+        let dir = scratch("range-hashes");
+        std::fs::write(
+            dir.join("sample.rs"),
+            "pub fn alpha() -> i32 {\n    1\n}\n\npub fn beta() -> i32 {\n    2\n}\n",
+        )
+        .expect("sample");
+        let report = read_report(
+            &dir,
+            "sample.rs",
+            &ReadOptions {
+                start_line: Some(1),
+                end_line: Some(3),
+                function: None,
+                meta_only: false,
+            },
+        )
+        .expect("read");
+        let hashes = report["function_hashes"].as_object().expect("hashes");
+        assert!(hashes.contains_key("alpha"), "{hashes:?}");
+        assert!(!hashes.contains_key("beta"), "{hashes:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
