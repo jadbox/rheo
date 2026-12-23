@@ -2164,6 +2164,10 @@ pub fn ask_scope(
             .cmp(&title_hits(left))
             .then_with(|| term_tier(&right.sentence).cmp(&term_tier(&left.sentence)))
             .then_with(|| kind_rank(left.kind).cmp(&kind_rank(right.kind)))
+            .then_with(|| {
+                witness_quality_tier(&title_tokens, &right.sentence)
+                    .cmp(&witness_quality_tier(&title_tokens, &left.sentence))
+            })
             .then_with(|| left.document.cmp(&right.document))
             .then_with(|| left_order.cmp(right_order))
             .then_with(|| left.page.cmp(&right.page))
@@ -2375,6 +2379,84 @@ fn ground_atom(text: &str) -> Result<rheo_reason::GroundAtom, String> {
     })
 }
 
+fn witness_quality_tier(title_tokens: &[String], sentence: &str) -> u8 {
+    let lower = sentence.to_lowercase();
+    let trimmed = lower.trim_start();
+    let folded: String = lower
+        .chars()
+        .filter(|ch| {
+            !matches!(
+                ch,
+                '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}'
+            )
+        })
+        .collect();
+    let is_dialogue = trimmed.starts_with('"')
+        || trimmed.starts_with('\u{201c}')
+        || lower.contains(".\" he ")
+        || lower.contains(".\" she ")
+        || lower.contains(".\" they ");
+    let has_explanatory_cue = [
+        " is a ",
+        " is an ",
+        " is the ",
+        " are ",
+        " defined as ",
+        " refers to ",
+        " means ",
+        " consists of ",
+        " which ",
+        "excrete",
+        "filter",
+        "regulat",
+        "produc",
+        "secret",
+        "convert",
+        "pump",
+        "store",
+        "transport",
+        "absorb",
+        "protect",
+        "generat",
+        "transmit",
+        "detect",
+        "maintain",
+        "control",
+        "balanc",
+        "break down",
+        "works by",
+        "used for",
+        "used to",
+        "responsible for",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    let headword_shaped = title_tokens.iter().any(|token| {
+        let folded_tok: String = token
+            .chars()
+            .filter(|ch| {
+                !matches!(
+                    ch,
+                    '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}'
+                )
+            })
+            .collect();
+        !folded_tok.is_empty()
+            && folded.starts_with(&folded_tok)
+            && sentence.contains('[')
+            && sentence.contains(']')
+    });
+    if is_dialogue {
+        0
+    } else if headword_shaped && has_explanatory_cue {
+        3
+    } else if has_explanatory_cue {
+        2
+    } else {
+        1
+    }
+}
+
 fn kind_rank(kind: &str) -> u8 {
     match kind {
         "definition" => 0,
@@ -2488,6 +2570,19 @@ mod tests {
         assert!(kind_rank("passage") < kind_rank("mention"));
         assert!(kind_rank("mention") < kind_rank("witness"));
         assert!(kind_rank("witness") < kind_rank("coverage"));
+    }
+
+    #[test]
+    fn witness_quality_ranks_headword_and_mechanism_above_fiction_mention() {
+        let tokens = vec!["kidney".to_string()];
+        let headword = "kid'ney [A. S. cwith, neere, kidney.] One of the two organs (L. ren) which excrete the urine.";
+        let explanatory = "The kidney filters blood and regulates fluid balance.";
+        let plain = "The etymology mentions kidney alongside wallet.";
+        let dialogue = "Right here.\" He touched a place over his left kidney.";
+        assert_eq!(witness_quality_tier(&tokens, headword), 3);
+        assert_eq!(witness_quality_tier(&tokens, explanatory), 2);
+        assert_eq!(witness_quality_tier(&tokens, plain), 1);
+        assert_eq!(witness_quality_tier(&tokens, dialogue), 0);
     }
 
     fn scope_witness(document: &str) -> ScopeWitness {

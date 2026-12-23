@@ -2806,7 +2806,15 @@ impl Server {
         if documents.is_empty() && target.is_none() {
             let paths = self.library_text_paths().unwrap_or_default();
             if !paths.is_empty() {
-                return match self.reader_answer_paths(&paths, question, documents, json, None) {
+                let normalized = rheo_host::holon_router::NormalizedPrompt::parse(question);
+                let query_question =
+                    if !normalized.explicit_writing && normalized.requested_shape.is_some() {
+                        normalized.canonical.as_str()
+                    } else {
+                        question
+                    };
+                return match self.reader_answer_paths(&paths, query_question, documents, json, None)
+                {
                     Ok(answer) if json => {
                         // The chat API's JSON mode is the clean envelope, not the
                         // reader's wire form: the rows' details are the answer and
@@ -2892,7 +2900,12 @@ impl Server {
                                 )
                                 .is_ok()
                             {
-                                Ok(Intent::Observed(format!("source: global library\n{retry}")))
+                                let shaped = shape_scope_reply(
+                                    retry.trim(),
+                                    normalized.requested_shape.as_deref(),
+                                    normalized.requested_count,
+                                );
+                                Ok(Intent::Observed(format!("source: global library\n{shaped}")))
                             } else {
                                 Ok(Intent::Refuse(format!(
                                     "unknown: {}\nnext: {}",
@@ -2900,8 +2913,13 @@ impl Server {
                                 )))
                             }
                         } else {
+                            let shaped = shape_scope_reply(
+                                &answer,
+                                normalized.requested_shape.as_deref(),
+                                normalized.requested_count,
+                            );
                             Ok(Intent::Observed(format!(
-                                "source: global library\n{answer}"
+                                "source: global library\n{shaped}"
                             )))
                         }
                     }
@@ -8523,6 +8541,59 @@ fn compare_claim_to_sentence(claim: &CrossCheckClaim, sentence: &str) -> Option<
     }
 }
 
+/// Shape a plain multi-book scope reply into grounded paragraphs when the user
+/// requested a trailing shape (`in 3 paragraphs`), or append an explicit note
+/// explaining why an unsupported shape was not applied.
+fn shape_scope_reply(answer: &str, shape: Option<&str>, count: Option<usize>) -> String {
+    let Some(shape) = shape else {
+        return answer.to_string();
+    };
+    let shape_label = match count {
+        Some(n) if n != 1 => format!("{n} {shape}s"),
+        Some(n) => format!("{n} {shape}"),
+        None => shape.to_string(),
+    };
+    let is_paragraph = shape.eq_ignore_ascii_case("paragraph");
+    let Some(requested) = count.filter(|&n| is_paragraph && n > 0) else {
+        return format!(
+            "{answer}\n\nnote: requested shape `{shape_label}` was not applied: no grounded writing form matched; returning attested answer as-is"
+        );
+    };
+    let witnesses: Vec<&str> = answer
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("- "))
+        .filter(|line| line.contains(" — "))
+        .collect();
+    if witnesses.is_empty() {
+        return format!(
+            "{answer}\n\nnote: requested shape `{shape_label}` was not applied: no witness lines to shape; returning attested answer as-is"
+        );
+    }
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for witness in witnesses {
+        if paragraphs.len() >= requested {
+            break;
+        }
+        let Some((cite, body)) = witness.split_once(" — ") else {
+            continue;
+        };
+        let normalized_body = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !seen.insert(normalized_body.clone()) {
+            continue;
+        }
+        paragraphs.push(format!("{cite}: {normalized_body}"));
+    }
+    let mut out = paragraphs.join("\n\n");
+    if paragraphs.len() < requested {
+        out.push_str(&format!(
+            "\n\nnote: requested {shape_label}; {} grounded paragraph(s) emitted from attested witnesses (no unattested prose invented)",
+            paragraphs.len()
+        ));
+    }
+    out
+}
+
 fn reader_envelope_view(value: &Value) -> (String, Vec<String>) {
     let mut lines = Vec::new();
     let mut cites = Vec::new();
@@ -11867,5 +11938,16 @@ mod tests {
             compare_claim_to_sentence(&claims[0], "Geometric algebra has blades."),
             None
         );
+    }
+
+    #[test]
+    fn shape_scope_reply_builds_paragraphs_and_notes_shortfalls() {
+        let raw = "yes: 2 witness(es) (coverage 2/2)\n  - a.txt p1 — First attested sentence. [Observed]\n  - b.txt p2 — Second attested sentence. [Observed]";
+        let three = shape_scope_reply(raw, Some("paragraph"), Some(3));
+        assert!(three.contains("a.txt p1: First attested sentence."), "{three}");
+        assert!(three.contains("b.txt p2: Second attested sentence."), "{three}");
+        assert!(three.contains("requested 3 paragraphs; 2 grounded paragraph(s) emitted"), "{three}");
+        let haiku = shape_scope_reply(raw, Some("haiku"), Some(2));
+        assert!(haiku.contains("requested shape `2 haikus` was not applied"), "{haiku}");
     }
 }

@@ -107,6 +107,42 @@ fn any_and_all_fold_per_document() {
 }
 
 #[test]
+fn scope_ranks_headword_definition_ahead_of_alphabetical_fiction_mention() {
+    let Some(wordnet_dir) = wordnet_dir() else {
+        eprintln!("skip: WordNet not found");
+        return;
+    };
+    let wordnet = WordNet::load_cached(&wordnet_dir, Some(&rheo_read::wordnet::shared_cache_dir()))
+        .expect("wordnet");
+    let roster = roster();
+    let fiction = "=== page 1 ===\n\"Right here.\" He touched a place over his left kidney.\n";
+    let dict = "=== page 1 ===\nkid'ney [A. S. cwith, neere, kidney.] One of the two organs (L. ren, G. nephros) which excrete the urine.\n";
+    let built = [
+        build("a_fiction.txt", fiction, &roster, &wordnet),
+        build("z_dictionary.txt", dict, &roster, &wordnet),
+    ];
+    let docs: Vec<ScopedDocument<'_>> = built
+        .iter()
+        .map(|(id, text, index, graph)| ScopedDocument {
+            id: id.clone(),
+            text,
+            index,
+            graph,
+            indexed: true,
+        })
+        .collect();
+    let reply = ask_scope(
+        "What does a kidney do?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    let first = reply.witnesses().first().expect("first witness");
+    assert_eq!(first.document, "z_dictionary.txt", "{reply}");
+}
+
+#[test]
 fn cross_document_contradiction_cites_both_sources() {
     let Some(wordnet_dir) = wordnet_dir() else {
         eprintln!("skip: WordNet not found");
