@@ -297,6 +297,20 @@ const DEFINITION_CUES: &[&str] = &[
     "definition:",
 ];
 
+/// Fold apostrophes and smart quotes when matching a subject inside dictionary
+/// or OCR witness lines (`kid'ney` matches `kidney`).
+fn fold_fit_text(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .chars()
+        .filter(|ch| {
+            !matches!(
+                ch,
+                '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}'
+            )
+        })
+        .collect()
+}
+
 /// Unified `"inclinate"` question-act fit gate across text, JSON, and CLI
 /// surfaces. Covers mechanism (`what does X do`, `how does X work`) and
 /// definition (`what is X`, `what are X`) questions.
@@ -319,7 +333,10 @@ pub fn check_question_answer_fit(question: &str, answer: &str) -> Result<(), Mec
         .lines()
         .filter(|line| {
             let t = line.trim_start();
-            t.starts_with("- ") || t.contains(" — ") || t.contains(" p")
+            t.starts_with("- ")
+                || t.starts_with("definition:")
+                || t.contains(" — ")
+                || t.contains(" p")
         })
         .collect();
     let haystack = if witness_lines.is_empty() {
@@ -327,9 +344,11 @@ pub fn check_question_answer_fit(question: &str, answer: &str) -> Result<(), Mec
     } else {
         witness_lines
     };
+    let folded_subject = fold_fit_text(&subject);
     let has_definition = haystack.iter().any(|line| {
         let lower = line.to_ascii_lowercase();
-        lower.contains(&subject)
+        let folded = fold_fit_text(&lower);
+        folded.contains(&folded_subject)
             && (DEFINITION_CUES.iter().any(|cue| lower.contains(cue))
                 || MECHANISM_VERBS.iter().any(|verb| lower.contains(verb)))
     });
@@ -375,9 +394,11 @@ pub fn check_mechanism_fit(question: &str, answer: &str) -> Result<(), Mechanism
     } else {
         witness_lines
     };
+    let folded_subject = fold_fit_text(&subject);
     let has_mechanism = haystack.iter().any(|line| {
         let lower = line.to_ascii_lowercase();
-        lower.contains(&subject) && MECHANISM_VERBS.iter().any(|verb| lower.contains(verb))
+        let folded = fold_fit_text(&lower);
+        folded.contains(&folded_subject) && MECHANISM_VERBS.iter().any(|verb| lower.contains(verb))
     });
     if has_mechanism {
         Ok(())
@@ -4608,6 +4629,12 @@ mod tests {
         let phys_reply = "yes: 1 witness(es)\n  - Physiology p42 — The kidney filters waste products from the blood and regulates fluid balance. [Observed]";
         check_mechanism_fit("What does a kidney do?", phys_reply)
             .expect("mechanism clause must pass");
+        let ocr_dict = "  - kidney — p546 — \"kid'ney [A. S. cwith, neere, kidney.] One of the two organs (L. ren, G. nephros) which excrete the urine.\"";
+        check_mechanism_fit("What does a kidney do in 3 paragraphs?", ocr_dict)
+            .expect("OCR headword with mechanism verb must pass");
+        let ocr_def = "  - p546 — \"kid'ney [A. S. cwith.] One of the two organs (L. ren) which excrete the urine.\"";
+        check_question_answer_fit("What is kidney?", ocr_def)
+            .expect("OCR headword definition must pass");
     }
 
     #[test]

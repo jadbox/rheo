@@ -359,7 +359,19 @@ pub fn reply_with_plugins(
     }
     let tokens = tokenize(&lower);
     let shape = classify(&lower, &tokens);
-    let frame_reply = frames::reply(&text, graph, wordnet, document);
+    let mut frame_reply = frames::reply(&text, graph, wordnet, document);
+    if let Some(ref mut reply) = frame_reply
+        && let Some(doc) = document
+        && reply
+            .notes
+            .iter()
+            .any(|note| note == "attested clauses for the subject; not a definition")
+        && let Verdict::Passages { term, rows } = &mut reply.verdict
+        && let Some(entry) = headword_entry_row(doc, term, term)
+    {
+        rows.retain(|row| !(row.page == entry.page && row.sentence == entry.sentence));
+        rows.insert(0, entry);
+    }
     let yes_no_shape = matches!(shape, Shape::YesNo);
     // A deictic who-question (`Who wrote this?`) asks about the document
     // itself, which the ledger does not index as content: no fallback.
@@ -8525,7 +8537,16 @@ fn add_definition_candidate(
     field: &crate::field::FieldReport,
 ) -> Verdict {
     let term = definition_term(question);
-    let Some(candidate) = definition_candidate(&term, document, field) else {
+    let headword = headword_entry_row(document, &term, &term).map(|row| {
+        let object = predicate_after(&row.sentence, &term);
+        Definition {
+            page: row.page,
+            sentence: row.sentence,
+            subject: term.clone(),
+            object,
+        }
+    });
+    let Some(candidate) = headword.or_else(|| definition_candidate(&term, document, field)) else {
         return verdict;
     };
     if crate::prose_filters::is_code_like(&candidate.sentence) {
