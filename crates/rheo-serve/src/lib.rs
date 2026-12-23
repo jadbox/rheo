@@ -2365,6 +2365,14 @@ impl Server {
         // A writing request is planned from attested model/library findings
         // on every surface; it owns the turn even when a reference attachment
         // is present, and renders plain text unless JSON mode was requested.
+        let pending_shape = {
+            let norm = rheo_host::holon_router::NormalizedPrompt::parse(&user);
+            if !norm.explicit_writing && norm.requested_shape.is_some() {
+                Some((norm.requested_shape, norm.requested_count))
+            } else {
+                None
+            }
+        };
         if let Some(intent) = self.writing_answer(&mut user, documents, json) {
             return Ok(intent);
         }
@@ -2806,14 +2814,24 @@ impl Server {
         if documents.is_empty() && target.is_none() {
             let paths = self.library_text_paths().unwrap_or_default();
             if !paths.is_empty() {
-                let normalized = rheo_host::holon_router::NormalizedPrompt::parse(question);
-                let query_question =
-                    if !normalized.explicit_writing && normalized.requested_shape.is_some() {
-                        normalized.canonical.as_str()
-                    } else {
-                        question
-                    };
-                return match self.reader_answer_paths(&paths, query_question, documents, json, None)
+                let (requested_shape, requested_count) = match &pending_shape {
+                    Some((shape, count)) => (shape.clone(), *count),
+                    None => {
+                        let norm = rheo_host::holon_router::NormalizedPrompt::parse(question);
+                        if !norm.explicit_writing && norm.requested_shape.is_some() {
+                            (norm.requested_shape, norm.requested_count)
+                        } else {
+                            (None, None)
+                        }
+                    }
+                };
+                let query_question = if requested_shape.is_some() {
+                    rheo_reason::form_document::question_without_writing_shape(question)
+                        .unwrap_or_else(|| question.to_string())
+                } else {
+                    question.to_string()
+                };
+                return match self.reader_answer_paths(&paths, &query_question, documents, json, None)
                 {
                     Ok(answer) if json => {
                         // The chat API's JSON mode is the clean envelope, not the
@@ -2902,8 +2920,8 @@ impl Server {
                             {
                                 let shaped = shape_scope_reply(
                                     retry.trim(),
-                                    normalized.requested_shape.as_deref(),
-                                    normalized.requested_count,
+                                    requested_shape.as_deref(),
+                                    requested_count,
                                 );
                                 Ok(Intent::Observed(format!("source: global library\n{shaped}")))
                             } else {
@@ -2915,8 +2933,8 @@ impl Server {
                         } else {
                             let shaped = shape_scope_reply(
                                 &answer,
-                                normalized.requested_shape.as_deref(),
-                                normalized.requested_count,
+                                requested_shape.as_deref(),
+                                requested_count,
                             );
                             Ok(Intent::Observed(format!(
                                 "source: global library\n{shaped}"
