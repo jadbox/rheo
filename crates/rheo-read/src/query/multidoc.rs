@@ -184,13 +184,14 @@ impl ScopeReply {
 
     pub fn status(&self) -> &'static str {
         match &self.verdict {
-            // An empty exists fold is a "no" answer only to a yes/no question
-            // (or a contradiction check). A wh/term/property question with no
-            // witness is Unknown, never supported.
+            // An empty exists fold is a "no" answer only to a yes/no question,
+            // a contradiction check, or a ground-atom branch query. A
+            // wh/term/property question with no witness is Unknown, never supported.
             ScopeVerdict::Exists { witnesses }
                 if witnesses.is_empty()
                     && !super::is_yes_no_question(&self.question)
-                    && self.answer_kind != Some("contradiction") =>
+                    && self.answer_kind != Some("contradiction")
+                    && self.assumption.is_none() =>
             {
                 "unknown"
             }
@@ -699,7 +700,8 @@ impl fmt::Display for ScopeReply {
                 )
             }
             ScopeVerdict::Exists { witnesses }
-                if witnesses.is_empty() && super::is_yes_no_question(&self.question) =>
+                if witnesses.is_empty()
+                    && (super::is_yes_no_question(&self.question) || self.assumption.is_some()) =>
             {
                 write!(
                     formatter,

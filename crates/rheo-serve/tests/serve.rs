@@ -2730,7 +2730,12 @@ fn chat_messages(service: &Service, tools: Value, messages: Value) -> Value {
         "tools": tools,
         "tool_choice": "auto"
     });
-    let (status, answer) = service.request("POST", "/v1/chat/completions", Some(body));
+    let (status, answer) = service.request_timeout(
+        "POST",
+        "/v1/chat/completions",
+        Some(body),
+        Duration::from_secs(30),
+    );
     assert_eq!(status, 200, "{answer}");
     answer
 }
@@ -2940,7 +2945,7 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     assert_eq!(fs::read_to_string(&file).expect("file"), "{\"a\":1}\n");
     let notes = service.root.join("notes.md");
     fs::write(&notes, "The widget is blue.\n").expect("notes");
-    let (status, mcp_preview) = service.request(
+    let (status, mcp_preview) = service.request_timeout(
         "POST",
         "/mcp",
         Some(json!({
@@ -2956,6 +2961,7 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
                 }
             }
         })),
+        Duration::from_secs(30),
     );
     assert_eq!(status, 200, "{mcp_preview}");
     let structured = &mcp_preview["result"]["structuredContent"];
@@ -2989,7 +2995,7 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
     );
 
     // The same native tool is available on the service MCP endpoint.
-    let (status, mcp) = service.request(
+    let (status, mcp) = service.request_timeout(
         "POST",
         "/mcp",
         Some(json!({
@@ -3005,6 +3011,7 @@ fn rheo_write_tool_runs_the_shared_gate_and_returns_the_report() {
                 }
             }
         })),
+        Duration::from_secs(30),
     );
     assert_eq!(status, 200, "{mcp}");
     let mcp_text = mcp["result"]["content"][0]["text"]

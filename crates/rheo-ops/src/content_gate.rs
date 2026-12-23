@@ -403,7 +403,11 @@ fn structured_output(
     if as_json {
         crate::json_out::print(value, Path::new(file))?;
     } else {
-        println!("heal: {status}");
+        if status == "written" {
+            println!("status: {status}");
+        } else {
+            println!("heal: {status}");
+        }
         println!("file: {file}");
         println!("format: {format}");
         println!("reason: {reason}");

@@ -1717,7 +1717,7 @@ fn strip_report_duplicates(object: &mut serde_json::Map<String, Value>) {
     }
 }
 
-fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
+fn attach_receipt_fields(mut structured: Value, stdout: &str, root: Option<&str>) -> Value {
     let Some(receipt) = receipt_value(stdout) else {
         return structured;
     };
@@ -1726,6 +1726,11 @@ fn attach_receipt_fields(mut structured: Value, stdout: &str) -> Value {
         return structured;
     };
     strip_report_duplicates(object);
+    if let Some(root) = root
+        && !object.contains_key("root")
+    {
+        object.insert("root".to_string(), json!(root));
+    }
     for key in ["changed_units", "checks"] {
         if !object.contains_key(key)
             && let Some(value) = receipt.get(key)
@@ -1755,7 +1760,7 @@ fn attach_preview_fields(mut structured: Value, preview: &Value, root: Option<&s
     let Some(object) = structured.as_object_mut() else {
         return structured;
     };
-    if let Some(source) = preview.as_object() {
+    if let Some(source) = preview_with_root.as_object() {
         for (key, value) in source {
             if key == "report" {
                 continue;
@@ -2229,7 +2234,7 @@ pub(crate) fn call_with_options(
         let structured = if let Some(preview) = &preview_json {
             attach_preview_fields(structured, preview, root)
         } else {
-            attach_receipt_fields(structured, &result.stdout)
+            attach_receipt_fields(structured, &result.stdout, root)
         };
         let structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
         let snapshot = if attaches_snapshot {
@@ -2399,7 +2404,7 @@ pub(crate) fn call_with_options(
     }
     let (content, structured) = attach_suite_warning(content, structured, &operation);
     let structured = attach_edit_intent(structured, &operation);
-    let structured = attach_receipt_fields(structured, &stdout_text);
+    let structured = attach_receipt_fields(structured, &stdout_text, operation.root());
     let mut structured = attach_conversation(structured, sessions, pending_conversation.as_ref());
     let guidance_question = pending_conversation
         .as_ref()

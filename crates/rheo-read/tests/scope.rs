@@ -455,8 +455,20 @@ fn a_clean_negative_over_every_member_is_not_unknown() {
         "two books",
         &wordnet,
     );
-    assert_eq!(any.status(), "answer", "{any}");
+    assert_eq!(any.status(), "unknown", "{any}");
     let text = any.to_string();
+    assert!(text.starts_with("unknown:"), "{text}");
+    assert!(text.contains("coverage 2/2"), "{text}");
+
+    let polar = ask_scope(
+        "did anyone kill Agarves?",
+        &docs,
+        Quantifier::Any,
+        "two books",
+        &wordnet,
+    );
+    assert_eq!(polar.status(), "answer", "{polar}");
+    let text = polar.to_string();
     assert!(text.starts_with("no:"), "{text}");
     assert!(text.contains("coverage 2/2"), "{text}");
 }
