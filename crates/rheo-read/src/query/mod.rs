@@ -20,7 +20,7 @@ pub mod whatif;
 pub use reply::{
     ConsistencyKind, Contrast, Definition, EntityRow, EntityView, Evidence, Group, Inconsistency,
     Optimization, Outcome, ProcedureStep, Reply, Row, Scope, TemporalConflict, Value, Verdict,
-    Witness,
+    Witness, render_with_shape,
 };
 pub use whatif::{AnswerView, WhatIfReport, what_if_prompt, what_if_with_text};
 
