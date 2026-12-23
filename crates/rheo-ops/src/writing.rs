@@ -33,6 +33,18 @@ const VALUE_FLAGS: &[&str] = &[
     "--top",
 ];
 
+const BOOL_FLAGS: &[&str] = &[
+    "--explain",
+    "--why",
+    "--quiet",
+    "--refresh",
+    "--suggest",
+    "--any",
+    "--all",
+    "--model-only",
+    "--library-only",
+];
+
 struct ParsedWriteArgs {
     question: String,
     json: bool,
@@ -48,6 +60,8 @@ fn parse_args(args: &[String]) -> Option<ParsedWriteArgs> {
         let arg = args[index].as_str();
         if arg == "--json" {
             json = true;
+            index += 1;
+        } else if BOOL_FLAGS.contains(&arg) {
             index += 1;
         } else if arg == "--model-dir" {
             model_dir = Some(PathBuf::from(args.get(index + 1)?));
@@ -112,6 +126,18 @@ fn rewrite_question_argument(args: &mut [String], question: &str, replacement: &
             return;
         }
     }
+}
+
+/// Extract a trailing writing-shape request (`in 3 paragraphs`, `in 2 haikus`)
+/// before `maybe_answer` strips the cue for reader/library fallback.
+pub(crate) fn requested_shape(args: &[String]) -> Option<(Option<usize>, String)> {
+    let parsed = parse_args(args)?;
+    if rheo_build::code_request(&parsed.question) {
+        return None;
+    }
+    let normalized = rheo_host::holon_router::NormalizedPrompt::parse(&parsed.question);
+    let shape = normalized.requested_shape?;
+    Some((normalized.requested_count, shape))
 }
 
 pub(crate) fn maybe_answer(args: &mut [String]) -> Result<Option<ExitCode>, String> {
@@ -217,5 +243,17 @@ mod tests {
     fn code_generation_prompts_are_not_prose_shapes() {
         let mut args = vec!["write a hello world program in Rust".to_string()];
         assert!(maybe_answer(&mut args).unwrap().is_none());
+    }
+
+    #[test]
+    fn requested_shape_keeps_trailing_count_even_with_ask_flags() {
+        let args = vec![
+            "what's the difference between liver and kidney in 3 paragraphs?".to_string(),
+            "--explain".to_string(),
+        ];
+        assert_eq!(
+            requested_shape(&args),
+            Some((Some(3), "paragraph".to_string()))
+        );
     }
 }

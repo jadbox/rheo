@@ -1621,6 +1621,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
     if let Some(code) = crate::complex_answer::maybe_answer(args)? {
         return Ok(code);
     }
+    let requested_shape = crate::writing::requested_shape(args);
     if let Some(code) = crate::writing::maybe_answer(args)? {
         return Ok(code);
     }
@@ -1809,7 +1810,7 @@ pub(crate) fn ask_command(args: &[String]) -> Result<ExitCode, String> {
                 continue;
             }
         }
-        let code = ask_one(&mut options)?;
+        let code = with_requested_shape(requested_shape.clone(), || ask_one(&mut options))?;
         if !options.json
             && code == 0
             && should_observe_inline_ledger()
@@ -4553,6 +4554,31 @@ fn maybe_cross_order_question(args: &[String]) -> Result<Option<u8>, String> {
     }
 }
 
+thread_local! {
+    static REQUESTED_SHAPE: std::cell::RefCell<Option<(Option<usize>, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn with_requested_shape<T>(
+    shape: Option<(Option<usize>, String)>,
+    action: impl FnOnce() -> T,
+) -> T {
+    let previous = REQUESTED_SHAPE.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), shape));
+    struct Guard(Option<(Option<usize>, String)>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            REQUESTED_SHAPE.with(|slot| *slot.borrow_mut() = prev);
+        }
+    }
+    let _guard = Guard(previous);
+    action()
+}
+
+fn current_requested_shape() -> Option<(Option<usize>, String)> {
+    REQUESTED_SHAPE.with(|slot| slot.borrow().clone())
+}
+
 fn ask_one(options: &mut Options) -> Result<u8, String> {
     // A construction outside the grammar's goal set names the boundary; it is
     // never read as a document question, so no missing source can shadow it.
@@ -4828,7 +4854,14 @@ fn ask_one(options: &mut Options) -> Result<u8, String> {
         // A consistency refusal is the reader's answer; every other shape
         // yields on Unknown so the profile plan can own it.
         if answered || shape == rheo_read::query::ReaderShape::Consistency {
-            println!("{reply}");
+            if let Some((count, shape_name)) = current_requested_shape() {
+                print!(
+                    "{}",
+                    rheo_read::query::render_with_shape(&reply, &shape_name, count)
+                );
+            } else {
+                println!("{reply}");
+            }
             return Ok(if reply.contradicted() {
                 2
             } else if answered {
