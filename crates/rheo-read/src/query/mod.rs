@@ -3852,7 +3852,12 @@ fn comparison_terms(lower: &str) -> Option<(String, String)> {
         .replace("what’s ", "what is ")
         .replace("how's ", "how is ")
         .replace("how’s ", "how is ");
-    let question = expanded.trim().trim_end_matches(['?', '.', '!']).trim();
+    let without_shape = rheo_reason::form_document::question_without_writing_shape(&expanded)
+        .unwrap_or_else(|| expanded.clone());
+    let question = without_shape
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .trim();
     // `... in similarities and differences` / `... similarities and
     // differences` is an aspect suffix on a relation comparison, not a third
     // term.
@@ -9512,9 +9517,13 @@ mod tests {
     #[test]
     fn a_contracted_comparison_question_parses_both_sides() {
         let document = "=== page 1 ===\nThe liver is a large gland in the abdomen.\n\n=== page 2 ===\nThe kidney is a bean shaped organ that filters blood.\n";
-        let reply = comparison_answer("what's the difference between liver and kidney?", document)
-            .expect("comparison answer");
+        let reply = comparison_answer(
+            "what's the difference between liver and kidney in 3 paragraphs?",
+            document,
+        )
+        .expect("comparison answer");
         let rendered = reply.to_string();
+        assert!(rendered.contains("passages: liver / kidney"), "{rendered}");
         assert!(rendered.contains("large gland in the abdomen"), "{rendered}");
         assert!(rendered.contains("filters blood"), "{rendered}");
         assert!(rendered.contains("each side's attested"), "{rendered}");

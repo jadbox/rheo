@@ -983,6 +983,116 @@ pub struct Evidence {
     pub support: Support,
 }
 
+/// Render a reply while honoring a requested trailing shape (`in 3 paragraphs`)
+/// strictly from attested rows, or explicitly noting why the shape could not
+/// be applied. Never invents unattested prose and never drops the request
+/// silently.
+pub fn render_with_shape(reply: &Reply, shape: &str, count: Option<usize>) -> String {
+    let shape_label = match count {
+        Some(n) if n != 1 => format!("{n} {shape}s"),
+        Some(n) => format!("{n} {shape}"),
+        None => shape.to_string(),
+    };
+    let is_paragraph = shape.eq_ignore_ascii_case("paragraph");
+    if is_paragraph
+        && let Some(requested) = count
+        && requested > 0
+        && let Verdict::Passages { term, rows } = &reply.verdict
+        && !rows.is_empty()
+    {
+        let source_name = reply.source.as_deref().unwrap_or("the source");
+        let is_comparison_fallback = term.contains(" / ");
+        let mut paragraphs: Vec<String> = Vec::new();
+        let mut trailing_notes: Vec<String> = Vec::new();
+        if is_comparison_fallback {
+            let mut seen = std::collections::BTreeSet::new();
+            for row in rows {
+                if paragraphs.len() >= requested {
+                    break;
+                }
+                if !seen.insert(row.label.as_str()) {
+                    continue;
+                }
+                let quote = row.sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+                paragraphs.push(format!(
+                    "On p{}, {source_name} states for `{}`: \"{}\"",
+                    row.page, row.label, quote
+                ));
+            }
+            let comparison_note = reply
+                .notes
+                .iter()
+                .find(|note| note.contains("no attested sentence compares"));
+            if let Some(note) = comparison_note {
+                if paragraphs.len() < requested {
+                    let sides: Vec<&str> = term.split(" / ").map(str::trim).collect();
+                    if sides.len() == 2 {
+                        paragraphs.push(format!(
+                            "No single sentence in {source_name} directly compares `{}` and `{}`; the paragraphs above present each side's attested entry separately rather than an unattested synthesis of their difference.",
+                            sides[0], sides[1]
+                        ));
+                    } else {
+                        paragraphs.push(format!("{note}."));
+                    }
+                } else {
+                    trailing_notes.push(note.clone());
+                }
+            }
+            for note in &reply.notes {
+                if !note.contains("no attested sentence compares") {
+                    trailing_notes.push(note.clone());
+                }
+            }
+        } else {
+            for row in rows.iter().take(requested) {
+                let quote = row.sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+                let label = if row.label.is_empty() {
+                    term.as_str()
+                } else {
+                    row.label.as_str()
+                };
+                paragraphs.push(format!(
+                    "On p{}, {source_name} states for `{label}`: \"{quote}\"",
+                    row.page
+                ));
+            }
+            trailing_notes.extend(reply.notes.iter().cloned());
+        }
+        if paragraphs.len() < requested {
+            trailing_notes.push(format!(
+                "requested {shape_label}; {} grounded paragraph(s) emitted from attested passages (no unattested prose invented)",
+                paragraphs.len()
+            ));
+        }
+        let mut out = String::new();
+        out.push_str(&format!("question: {}\n", reply.question));
+        if let Some(source) = &reply.source {
+            out.push_str(&format!("source: {source}\n"));
+        }
+        out.push('\n');
+        out.push_str(&paragraphs.join("\n\n"));
+        out.push('\n');
+        if !trailing_notes.is_empty() {
+            out.push('\n');
+            for note in trailing_notes {
+                out.push_str(&format!("note: {note}\n"));
+            }
+        }
+        if let Some(hint) = &reply.hint {
+            out.push_str(&format!("hint: {hint}\n"));
+        }
+        return out;
+    }
+    let mut out = reply.to_string();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "note: requested shape `{shape_label}` was not applied: no grounded writing form matched; returning attested answer as-is\n"
+    ));
+    out
+}
+
 impl fmt::Display for Reply {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.verdict.headed() {
@@ -1500,6 +1610,48 @@ mod tests {
         reply.support_profile = Some(SupportProfile::english());
         reply.retry_support();
         assert!(matches!(reply.verdict, Verdict::Unknown(_)));
+    }
+
+    #[test]
+    fn render_with_shape_builds_three_grounded_comparison_paragraphs_and_notes_shortfalls() {
+        let mut reply = Reply::new(
+            "what's the difference between liver and kidney?",
+            Verdict::Passages {
+                term: "liver / kidney".to_string(),
+                rows: vec![
+                    Row {
+                        label: "liver".to_string(),
+                        page: 590,
+                        sentence: "The liver is the largest gland of the body. It secretes bile.".to_string(),
+                        proof: None,
+                    },
+                    Row {
+                        label: "kidney".to_string(),
+                        page: 546,
+                        sentence: "The kidney excretes urine and lies behind the peritoneum.".to_string(),
+                        proof: None,
+                    },
+                ],
+            },
+        );
+        reply.source = Some("Stedman.txt".to_string());
+        reply.notes.push(
+            "no attested sentence compares `liver` and `kidney`; each side's attested definition or passages, not a definition of the difference"
+                .to_string(),
+        );
+
+        let three = render_with_shape(&reply, "paragraph", Some(3));
+        assert!(three.contains("On p590, Stedman.txt states for `liver`:"), "{three}");
+        assert!(three.contains("On p546, Stedman.txt states for `kidney`:"), "{three}");
+        assert!(three.contains("No single sentence in Stedman.txt directly compares `liver` and `kidney`"), "{three}");
+        let body = three.split_once("\n\n").unwrap().1.trim();
+        assert_eq!(body.split("\n\n").count(), 3, "{three}");
+
+        let five = render_with_shape(&reply, "paragraph", Some(5));
+        assert!(five.contains("requested 5 paragraphs; 3 grounded paragraph(s) emitted"), "{five}");
+
+        let haiku = render_with_shape(&reply, "haiku", Some(2));
+        assert!(haiku.contains("requested shape `2 haikus` was not applied"), "{haiku}");
     }
 
     fn definition(page: usize, sentence: &str) -> Definition {
